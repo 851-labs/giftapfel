@@ -31,7 +31,7 @@ struct State {
     look: ui.Appearance = .System
     wide: f32 = 1240.0
     chrome: giftapfel.Chrome = frame_of(true)
-    list: kit.navigation.State = kit.navigation.State.new("Sections", top: kit.navigation.UNDER_SEARCH)
+    list: kit.navigation.State = kit.navigation.State.new("Sections", top: kit.navigation.UNDER_SEARCH, fades: true)
     query: str = ""
     /// The packages whose sections the list hides.
     folded: Vec<str> = []

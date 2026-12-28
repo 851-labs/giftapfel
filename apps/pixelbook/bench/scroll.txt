@@ -1,9 +1,9 @@
-# Scrolls through the whole page and back as fingers do, then glides from end to end by keyboard.
+# Flings through the whole page and back as fingers do, then glides from end to end by keyboard.
 # The pointer stands in the margin, where no list inside the page takes the wheel.
 0 settle
 0.05 move 265 400
-0.1 wheel 0 -9500 4.5
-4.8 wheel 0 9500 4.5
+0.1 wheel 0 -46000 5
+5.4 wheel 0 46000 4
 9.6 key end
 10.6 key home
 11.6 key down
