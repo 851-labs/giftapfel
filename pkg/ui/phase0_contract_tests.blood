@@ -201,16 +201,9 @@ test "phase0: icons, paint_rect, shared, spring_size, slide_text, tri, canvas, f
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, contract_surface_app_draw)
     assert w.surfaces_changed() && (w.surface(7u32) is .None)
 
-    // ImageId.external + SurfaceMode configured variants + Color.srgb.
-    let .Some(s1) = ui.ExternalSlot.new(1u32) else { assert false; return }
-    let .Some(s2) = ui.ExternalSlot.new(2u32) else { assert false; return }
-    let i1 = ui.ImageId.external(s1)
-    let i2 = ui.ImageId.external(s2)
-    assert i1 != i2 && (i1.raw & ui.IMAGE_EXTERNAL) == ui.IMAGE_EXTERNAL
-
-    let hud = ui.SurfaceMode.OverlayHud { start_hidden: true, ignores_mouse: true }
+    // SurfaceMode.Standard's options and Color.srgb.
     let std_m = ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true }
-    assert hud != ui.SurfaceMode.OverlayHud {} && std_m != ui.SurfaceMode.Standard {}
+    assert std_m != ui.SurfaceMode.Standard {}
     let c = ui.Color.srgb(255u8, 0u8, 128u8, 0.5)
     assert c.r == 1.0 && c.g == 0.0 && c.a == 0.5
 }
@@ -399,7 +392,6 @@ test "phase0: 1000-step pure input replay is deterministic" {
 test "phase0: core struct sizes remain pinned" {
     assert std.mem.size_of<ui.Box>() == 64u64
     assert std.mem.size_of<ui.StyleId>() == 4u64
-    assert std.mem.size_of<ui.Capabilities>() == 8u64
     assert std.mem.size_of<ui.ImeCursor>() == 32u64
     assert std.mem.size_of<ui.Style>() == 448u64
 }

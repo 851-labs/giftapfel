@@ -330,22 +330,9 @@ test "txc size_pt_to_milli keeps exact 1/16 pt precision with no bucketing" {
     assert ui.engine.icon_run(ui.Rect.zero(), ui.Rect.zero(), 0u32, 0u32, 20.3, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8).size_milli == 325u16
 }
 
-test "the external slot enums have C constants for every case, and the instances one size" {
+test "quads and images have one size in C" {
     let h: str = ui.engine.abi_c_header()
-    assert h.contains("enum { ExternalSource_MetalTexture = 0, ExternalSource_PixelBuffer = 1, ExternalSource_Surface = 2 };")
-    assert h.contains("enum { PixelOrder_Rgba8 = 0, PixelOrder_Bgra8 = 1 };")
     assert h.contains("_Static_assert(sizeof(QuadInst) == 80, \"QuadInst: size\");") && h.contains("_Static_assert(sizeof(ImageInst) == 64, \"ImageInst: size\");")
-}
-
-test "an external slot is 1 through MAX_EXTERNAL, its image id sets IMAGE_EXTERNAL, and an image box naming it encodes it unchanged" {
-    assert ui.ExternalSlot.new(0u32) is Option.None && ui.ExternalSlot.new(ui.MAX_EXTERNAL + 1u32) is Option.None
-    let slot = ui.ExternalSlot.new(3u32) ?? ui.ExternalSlot { raw: 0u32 }
-    let id = ui.ImageId.external(slot)
-    assert id.raw == 2147483651u32 && id.is_external() && !id.is_none()
-    let plain = ui.ImageId { raw: 3u32 }
-    assert !plain.is_external()
-    let im = ui.engine.image_inst(ui.Rect.new(1.0, 2.0, 30.0, 40.0), ui.Rect.zero(), id, 0u32, 1.0)
-    assert im.image == ui.IMAGE_EXTERNAL | 3u32
 }
 
 test "txc exact sizes saturate at 65535 past 4095.9375 pt and never wrap to a 0-point face" {
@@ -754,38 +741,6 @@ test "picks shared caret ink across the linear luminance threshold and NaN" {
     assert ui.engine.caret_ink_for_luma(0.214) == dark
     assert ui.engine.caret_ink_for_luma(1.0) == dark
     assert ui.engine.caret_ink_for_luma(nan) == light
-}
-
-@derive(Copy)
-priv struct PrewarmProbeApp { kind: ui.IconKind, overlay: bool }
-
-priv fn prewarm_probe_app_draw(s: PrewarmProbeApp, mut v: ui.View<u64>) {
-    v.col("pw_root", ui.Box { w: .Fixed(120.0), h: .Fixed(80.0) }, |mut v| {
-        v.icon("pw", "/Applications/Test.app", ui.Size { w: 24.0, h: 24.0 },
-            ui.IconSpec { kind: s.kind, overlay: s.overlay })
-    })
-}
-
-priv fn encode_icon_layers(kind: ui.IconKind, overlay: bool) -> (u64, u8, u8) {
-    let app = PrewarmProbeApp { kind, overlay }
-    let w = ui.Scene.open<u64>(16, 120.0, 80.0)
-    w.prefer(.Instant)
-    let sh = ui.Window.headless(.Dark)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, prewarm_probe_app_draw)
-    ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, ui.tokens.Theme.Dark, mut sh.core.fb)
-    let kind_out: u8 = if sh.core.fb.icons.len() > 0u64 { sh.core.fb.icons[0u64].kind } else { 0u8 }
-    (sh.core.fb.icons.len(), kind_out, sh.core.fb.glyph_layers)
-}
-
-test "skips glyph_layers for IconKind.Prewarm while keeping it for drawn icons" {
-    let (pw_n, pw_k, pw_layers) = encode_icon_layers(ui.IconKind.Prewarm, false)
-    assert pw_n == 1u64 && pw_k == ui.engine.ICON_PREWARM && pw_layers == 0u8
-    let (pwo_n, pwo_k, pwo_layers) = encode_icon_layers(ui.IconKind.Prewarm, true)
-    assert pwo_n == 1u64 && pwo_k == ui.engine.ICON_PREWARM && pwo_layers == 0u8
-    let (f_n, f_k, f_layers) = encode_icon_layers(ui.IconKind.File, false)
-    assert f_n == 1u64 && f_k == ui.engine.ICON_FILE && f_layers == 1u8
-    let (fo_n, fo_k, fo_layers) = encode_icon_layers(ui.IconKind.File, true)
-    assert fo_n == 1u64 && fo_k == (ui.engine.ICON_FILE | ui.engine.ICON_OVERLAY) && fo_layers == 2u8
 }
 
 priv fn srgb_u8_to_linear_ref(v: u8) -> f32 {

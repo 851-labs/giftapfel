@@ -1,4 +1,4 @@
-// Shared per-window IME helpers for the macOS and Linux native UI shells:
+// Shared per-window IME helpers for shell_mac.m:
 // forward RFC-3629 UTF-8 prefix validation/clamping and a FIFO queue of a fixed number of slots
 // for committed IME text (paired 1:1 with UI_EV_COMMIT HostEvents). Dictation, Services and
 // VoiceOver hand over whole texts in one call, so a slot is as large as its text.

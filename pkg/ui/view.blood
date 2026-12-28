@@ -1512,7 +1512,7 @@ pub struct InputEvent {
 /// Buttons and drag handles keep their own visual hover and left-button actions.
 /// A `Down` returning `.Send` or `.Take` captures the pointer until `Up` or `Cancel` and moves
 /// keyboard focus to the node. Non-left presses never click or drag a control and go to the
-/// nearest node with `on_input`. Key order is `on_key`, then non-`Hotkey` `on_input` (unless it
+/// nearest node with `on_input`. Key order is `on_key`, then `on_input` (unless it
 /// returns `.Pass`), then eligible focused editable single-line field keys (see `View.key`), then
 /// `key`, then remaining toolkit defaults; named keys (including `KeyIn.Space` for a plain space
 /// bar press) and shortcut chords arrive as `InputKind.Key`, while printable characters and IME
@@ -2672,7 +2672,7 @@ pub fn View.system_symbol_styled<Msg>(mut v: ui.View<Msg>, key: str, symbol: str
 }
 
 /// Sends `msg` when `key` is pressed with exactly `mods` held. Key order is matching `View.on_key`
-/// on the focused node, then non-`Hotkey` `View.on_input` (unless it returns `.Pass`), then an
+/// on the focused node, then `View.on_input` (unless it returns `.Pass`), then an
 /// admitted, unoccluded, focused scene-edited single-line field's typing and editing keys (not
 /// behind a full-viewport modal, and excluding `View.platform_field`), then `View.key`, then the
 /// remaining toolkit defaults (`Tab` focus traversal, `Enter` or `Space` button activation,

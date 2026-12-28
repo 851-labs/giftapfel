@@ -250,14 +250,4 @@ _Static_assert(offsetof(ClipRect, rect) == 0, "ClipRect.rect: offset");
 _Static_assert(offsetof(ClipRect, radii) == 16, "ClipRect.radii: offset");
 _Static_assert(offsetof(ClipRect, bend) == 32, "ClipRect.bend: offset");
 
-typedef uint32_t ExternalSource;
-enum { ExternalSource_MetalTexture = 0, ExternalSource_PixelBuffer = 1, ExternalSource_Surface = 2 };
-_Static_assert(sizeof(ExternalSource) == 4, "ExternalSource: size");
-_Static_assert(_Alignof(ExternalSource) == 4, "ExternalSource: align");
-
-typedef uint32_t PixelOrder;
-enum { PixelOrder_Rgba8 = 0, PixelOrder_Bgra8 = 1 };
-_Static_assert(sizeof(PixelOrder) == 4, "PixelOrder: size");
-_Static_assert(_Alignof(PixelOrder) == 4, "PixelOrder: align");
-
 #endif

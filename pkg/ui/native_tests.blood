@@ -34,7 +34,7 @@ priv fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
 }
 
 priv fn shown(mut w: ui.Scene<Msg>, s: App) -> ui.Window {
-    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
     sh
 }
@@ -163,7 +163,7 @@ test "is_scrolled tells when content went up past the top, and when it came back
 
 test "one part of segments can be off" {
     let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
-    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     let _ = w.step_with(App {}, mut sh, ui.OutlineText {}) { _, mut v =>
         v.native_segments("ways", "Go", ["A", "B", "C"], .None, .Momentary, ui.ControlLook { off: 5 }) { _ => Msg.Save }
     }
@@ -186,7 +186,7 @@ priv fn find_on(mut s: Finder, move msg: Find, move cmds: ui.Cmds<Find>) -> ui.C
 test "a search field sends its text, and the app's focus goes where its caret is" {
     let w = ui.Scene.open<Find>(64, 400.0, 300.0)
     let app = Finder {}
-    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, find_draw)
     let id = ui.key("bar").child("find")
     let slot = 0u32
@@ -224,7 +224,7 @@ test "dates before and after 2001 and colors come back as they were sent" {
     let start = std.time.DateTime { date: std.time.civil_from_days(11323), time: std.time.TimeOfDay {
         hour: std.time.Hour(0), minute: std.time.Minute(0), second: std.time.Second(0), nano: std.time.Nano(0) } }
     let app = Picker { at: start, color: ui.Color.from_rgb(0x336699, 1.0) }
-    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, pick_draw)
     let slots = [0u32, 0u32, 0u32]
     let n = 0u64
@@ -268,7 +268,7 @@ priv fn tools_on(mut s: Tools, move msg: Tool, move c: ui.Cmds<Tool>) -> ui.Cmds
 test "each part of a group sends its own message, and a menu that it opens belongs to it" {
     let w = ui.Scene.open<Tool>(64, 400.0, 300.0)
     let app = Tools {}
-    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, tools_draw)
     let slot = 0u32
     for s in w.slab.v.decl.surfaces { slot = s.slot_id }

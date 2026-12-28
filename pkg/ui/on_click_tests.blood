@@ -124,7 +124,7 @@ test "View.on_click routes clicks, nested child precedence, hover, replace-in-pl
     let row_id = body.child("row")
     let del_id = row_id.child("del")
     let card_id = body.child("card")
-    let inner_id = body.child("inner")
+    let nested_id = body.child("inner")
     let sc_id = body.child("sc")
     let tf_id = body.child("tf")
     let outer_id = body.child("outer")
@@ -181,8 +181,8 @@ test "View.on_click routes clicks, nested child precedence, hover, replace-in-pl
     click_at(mut w, mut app, cr.x + cr.w * 0.5, cr.y + cr.h * 0.5)
     assert app.clicks == 5u64
 
-    // Memoized col_rev keeps on_click across cached rebuilds.
-    let mr = rect_of(w, inner_id)
+    // A clickable container inside another has its own message.
+    let mr = rect_of(w, nested_id)
     click_at(mut w, mut app, mr.x + mr.w * 0.5, mr.y + mr.h * 0.5)
     assert app.last == .InnerRow && app.clicks == 6u64
 
@@ -335,8 +335,8 @@ test "View.on_click after a closed container binds to the container, not its las
     let in_first_id = inner_id.child("in_first")
     let in_last_id = inner_id.child("in_last")
     let leaf_btn_id = outer_id.child("leaf_btn")
-    let inner_id = root.child("after")
-    let inner_first_id = inner_id.child("m1")
+    let after_id = root.child("after")
+    let after_first_id = after_id.child("m1")
     let sc_id = root.child("sc_after")
     let sc_child_id = sc_id.child("sc_child")
 
@@ -381,9 +381,9 @@ test "View.on_click after a closed container binds to the container, not its las
     post_click(mut w, mut app, lb_r.x + lb_r.w * 0.5, lb_r.y + lb_r.h * 0.5)
     assert app.last == .LeafBtn && app.clicks == 9u64
 
-    // Memoized row_rev with post-container on_click works on miss AND cached replay.
-    let mf_r = post_rect(w, inner_first_id)
-    let mr_r = post_rect(w, inner_id)
+    // It works in the next draw too.
+    let mf_r = post_rect(w, after_first_id)
+    let mr_r = post_rect(w, after_id)
     post_click(mut w, mut app, mf_r.x + 2.0, mf_r.y + mf_r.h * 0.5)
     assert app.last == .InnerAfter && app.clicks == 10u64
     w.invalidate()

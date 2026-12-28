@@ -30,7 +30,7 @@ static NSRect place_on_displays(NSRect saved, const NSRect *visible, size_t coun
 uint64_t blood_ui_remember_place(uint64_t host, const uint8_t *name, uint64_t len) {
     BORROW_SHELL(s, host);
     // A replay always opens in the same place and leaves the person's alone.
-    if (!s || s->headless || !s->window || s->is_panel || !name || len == 0 || getenv("GIFTAPFEL_BACKGROUND")) return 0;
+    if (!s || s->headless || !s->window || !name || len == 0 || getenv("GIFTAPFEL_BACKGROUND")) return 0;
     @autoreleasepool {
         NSString *kind = [[NSString alloc] initWithBytes:name length:(NSUInteger)len encoding:NSUTF8StringEncoding];
         if (!kind) return 0;

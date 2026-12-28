@@ -31,7 +31,6 @@ fn txc_same_frame(a: ui.engine.FrameBuffers, b: ui.engine.FrameBuffers) {
     assert a.tris.len() == b.tris.len() && a.icons.len() == b.icons.len()
     assert a.glyphs.len() == b.glyphs.len() && a.strokes.len() == b.strokes.len()
     assert a.images.len() == b.images.len() && a.clips.len() == b.clips.len()
-    assert a.glyph_layers == b.glyph_layers
     for i in 0..a.quads.len() {
         let x = a.quads[i]
         let y = b.quads[i]
@@ -69,10 +68,8 @@ priv fn txc_empty_smoke() {
     assert fb.quads.len() == 0u64 && fb.tris.len() == 0u64 && fb.icons.len() == 0u64
     assert fb.runs.len() == 0u64 && fb.glyphs.len() == 0u64 && fb.strokes.len() == 0u64
     assert fb.images.len() == 0u64 && fb.clips.len() == 0u64
-    assert fb.glyph_layers == 0u8
     fb.clear()
     assert fb.quads.len() == 0u64 && fb.runs.len() == 0u64 && fb.clips.len() == 0u64
-    assert fb.glyph_layers == 0u8
 }
 
 test "txc FrameBuffers.empty reserves nothing, clears to a no-op, and ensure_for encodes like new" {

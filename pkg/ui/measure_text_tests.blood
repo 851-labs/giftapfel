@@ -9,7 +9,6 @@ namespace ui.engine
 fn make_synthetic_measure_window(handle: u64) -> ui.Window {
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     sh.core.handle = handle
-    sh.core.gpu.plan.device_gen = handle
     sh
 }
 
@@ -762,7 +761,7 @@ priv fn field_spec_app_draw(s: FieldSpecApp, mut v: ui.View<FieldSpecMsg>) {
         if s.always_note || mw >= 90.0 {
             v.field("note", "Note", s.text, ui.FieldSpec {}, set_spec_note)
         }
-        v.key(ui.KeyIn.Hotkey { id: 7u32 }, ui.Mods {}, .TriggerSpeculative)
+        v.key(ui.KeyIn.F { n: 7u8 }, ui.Mods {}, .TriggerSpeculative)
     })
 }
 
@@ -892,9 +891,9 @@ test "RouteDriver resolves dispatch measure misses before finish_refresh_live an
         let _ = w.step_host_text_measured_with(app, mut sh, sh.host_text(), field_spec_app_draw)
         assert w.eph.focus == note_id && app.text == "hi"
 
-        // Dispatch TriggerSpeculative via EV_HOTKEY through RouteDriver.after_route_draw_measured
+        // Dispatch TriggerSpeculative with F7 through RouteDriver.after_route_draw_measured
         // without changing pointer focus.
-        let hk = ui.engine.HostEvent { kind: ui.engine.EV_HOTKEY, mods: 0u32, a: 7, b: 0, t_ns: 1000u64 }
+        let hk = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0u32, a: 0xF70A, b: 0, t_ns: 1000u64 }
         let (rd, pump) = ui.engine.RouteDriver.begin_dispatch(sh, hk, mut w)
         let route_draws: u64 = 0u64
         loop {
@@ -984,7 +983,7 @@ priv fn reveal_focus_app_draw(s: RevealFocusApp, mut v: ui.View<RevealFocusMsg>)
             let lw = v.measure_text("late_miss", ui.Font.body())
             v.button_box("late", "Late", .Fixed(lw), .Fixed(30.0), ui.StyleId.none(), .SetNote)
         }
-        v.key(ui.KeyIn.Hotkey { id: 9u32 }, ui.Mods {}, .RevealLate)
+        v.key(ui.KeyIn.F { n: 9u8 }, ui.Mods {}, .RevealLate)
     })
 }
 
@@ -1117,7 +1116,7 @@ test "reveal-and-focus with unseen measure sets pending_focus via the window rou
         let _ = w.step_host_text_measured_with(app, mut sh, ht, reveal_focus_app_draw)
         assert app.b_text == "new"
 
-        let hk = ui.engine.HostEvent { kind: ui.engine.EV_HOTKEY, mods: 0u32, a: 9, b: 0, t_ns: 1000u64 }
+        let hk = ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0u32, a: 0xF70C, b: 0, t_ns: 1000u64 }
         let _ = ui.Window.headless(.Dark).route_event_with(hk, mut w, mut app, reveal_focus_app_draw, reveal_focus_app_on)
         assert w.staged && w.pending_focus is .Some(_) && w.needs_routes_step()
 

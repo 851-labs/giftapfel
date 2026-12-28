@@ -26,9 +26,7 @@
 #import <Carbon/Carbon.h>
 #import <objc/runtime.h>
 #import <CoreGraphics/CoreGraphics.h>
-#import <CoreVideo/CoreVideo.h>
 #import <ImageIO/ImageIO.h>
-#import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
@@ -108,106 +106,6 @@ static StrokeInst arc(float a0) {
     return s;
 }
 
-// An external slot's image box.
-static ImageInst ext_tile(uint32_t slot, float x) {
-    ImageInst t;
-    memset(&t, 0, sizeof(t));
-    t.rect = (blood_f32x4){ x, 180, 32, 32 };
-    t.uv = (blood_f32x4){ 0, 0, 1, 1 };
-    t.tint = (blood_f16x4){ 1, 1, 1, 1 };
-    t.image = UI_IMAGE_EXTERNAL | slot;
-    return t;
-}
-
-// 8x8 BGRA texels of one colour into an IOSurface (or the one under a CVPixelBuffer).
-static void fill_surface(IOSurfaceRef surf, uint8_t b, uint8_t g, uint8_t r) {
-    IOSurfaceLock(surf, 0, NULL);
-    uint8_t *base = IOSurfaceGetBaseAddress(surf);
-    size_t row = IOSurfaceGetBytesPerRow(surf);
-    for (size_t y = 0; y < 8; y++) for (size_t x = 0; x < 8; x++) {
-        uint8_t *c = base + y * row + x * 4;
-        c[0] = b; c[1] = g; c[2] = r; c[3] = 255;
-    }
-    IOSurfaceUnlock(surf, 0, NULL);
-}
-
-// Binds four slots by every route (pixels red, a Metal texture green, an IOSurface blue, a
-// CVPixelBuffer yellow), binds and clears a fifth, and refuses the bad calls; 1 when all of it went right.
-static bool bind_externals(uint64_t host) {
-    static uint8_t red[8 * 40];
-    for (uint32_t y = 0; y < 8; y++) for (uint32_t x = 0; x < 8; x++) {
-        uint8_t *c = red + y * 40 + x * 4;
-        c[0] = 0; c[1] = 0; c[2] = 255; c[3] = 255;
-    }
-    bool ok = blood_ui_upload_external_pixels(host, 1, red, sizeof(red), 8, 8, 40, PixelOrder_Bgra8) == 1;
-
-    id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:8 height:8 mipmapped:NO];
-    td.usage = MTLTextureUsageShaderRead;
-    id<MTLTexture> green = [dev newTextureWithDescriptor:td];
-    static uint8_t gpx[8 * 8 * 4];
-    for (uint32_t i = 0; i < 64; i++) { gpx[i * 4] = 0; gpx[i * 4 + 1] = 255; gpx[i * 4 + 2] = 0; gpx[i * 4 + 3] = 255; }
-    [green replaceRegion:MTLRegionMake2D(0, 0, 8, 8) mipmapLevel:0 withBytes:gpx bytesPerRow:32];
-    ok = ok && green && blood_mac_set_external_texture(host, 2, ExternalSource_MetalTexture, (uint64_t)(uintptr_t)(__bridge void *)green, 0) == 1;
-
-    NSDictionary *props = @{
-        (id)kIOSurfaceWidth: @8, (id)kIOSurfaceHeight: @8, (id)kIOSurfaceBytesPerElement: @4,
-        (id)kIOSurfacePixelFormat: @((uint32_t)kCVPixelFormatType_32BGRA),
-    };
-    IOSurfaceRef blue = IOSurfaceCreate((__bridge CFDictionaryRef)props);
-    if (blue) fill_surface(blue, 255, 0, 0);
-    ok = ok && blue && blood_mac_set_external_texture(host, 3, ExternalSource_Surface, (uint64_t)(uintptr_t)blue, 0) == 1;
-    if (blue) CFRelease(blue);
-
-    CVPixelBufferRef yellow = NULL;
-    NSDictionary *pb_attrs = @{ (id)kCVPixelBufferIOSurfacePropertiesKey: @{} };
-    CVPixelBufferCreate(NULL, 8, 8, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)pb_attrs, &yellow);
-    IOSurfaceRef ysurf = yellow ? CVPixelBufferGetIOSurface(yellow) : NULL;
-    if (ysurf) {
-        CFRetain(ysurf);
-        fill_surface(ysurf, 0, 255, 255);
-    }
-    ok = ok && yellow && blood_mac_set_external_texture(host, 4, ExternalSource_PixelBuffer, (uint64_t)(uintptr_t)yellow, 0) == 1;
-    if (yellow) CVPixelBufferRelease(yellow);
-    // Releasing the CVPixelBuffer right after bind must leave its IOSurface marked in-use so a
-    // CVPixelBufferPool cannot recycle it while the slot or an in-flight command buffer samples it.
-    ok = ok && ysurf && IOSurfaceIsInUse(ysurf);
-    if (ysurf) CFRelease(ysurf);
-
-    // Clearing a bound CVPixelBuffer slot before any frame samples it must release the owner and
-    // decrement the IOSurface use-count back to idle.
-    CVPixelBufferRef temp_pb = NULL;
-    CVPixelBufferCreate(NULL, 8, 8, kCVPixelFormatType_32BGRA, (__bridge CFDictionaryRef)pb_attrs, &temp_pb);
-    IOSurfaceRef tsurf = temp_pb ? CVPixelBufferGetIOSurface(temp_pb) : NULL;
-    if (tsurf) CFRetain(tsurf);
-    ok = ok && temp_pb && blood_mac_set_external_texture(host, 6, ExternalSource_PixelBuffer, (uint64_t)(uintptr_t)temp_pb, 0) == 1;
-    if (temp_pb) CVPixelBufferRelease(temp_pb);
-    ok = ok && tsurf && IOSurfaceIsInUse(tsurf);
-    ok = ok && blood_ui_clear_external_texture(host, 6) == 1;
-    ok = ok && tsurf && !IOSurfaceIsInUse(tsurf);
-    if (tsurf) CFRelease(tsurf);
-
-    ok = ok && blood_ui_upload_external_pixels(host, 5, red, sizeof(red), 8, 8, 40, PixelOrder_Bgra8) == 1;
-    ok = ok && blood_ui_clear_external_texture(host, 5) == 1 && blood_ui_clear_external_texture(host, 5) == 0;
-
-    NSString *not_texture = @"not a texture";
-    ok = ok && blood_mac_set_external_texture(host, 6, ExternalSource_MetalTexture, (uint64_t)(uintptr_t)(__bridge void *)not_texture, 0) == 0;
-    ok = ok && blood_mac_set_external_texture(host, 0, ExternalSource_MetalTexture, (uint64_t)(uintptr_t)(__bridge void *)green, 0) == 0;
-    ok = ok && blood_ui_upload_external_pixels(host, UI_MAX_EXTERNAL + 1, red, sizeof(red), 8, 8, 40, PixelOrder_Rgba8) == 0;
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, 16, 8, 8, 40, PixelOrder_Rgba8) == 0;
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, sizeof(red), 8, 8, 40, 9) == 0;
-    // Overflowing row_bytes ((h - 1) * row_bytes wraps 2^64 into <= sizeof(red)) must be rejected.
-    uint64_t wrap_stride = (UINT64_MAX / 7u) + 8u;
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, sizeof(red), 8, 8, wrap_stride, PixelOrder_Rgba8) == 0;
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, UINT64_MAX, 8, 8, (1uLL << 28) + 4u, PixelOrder_Rgba8) == 0;
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, sizeof(red), 8, 8, 28, PixelOrder_Rgba8) == 0;
-    // Non-4-byte-aligned row_bytes must be rejected even when the buffer is large enough.
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, sizeof(red), 8, 8, 8u * 4u + 1u, PixelOrder_Rgba8) == 0;
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, sizeof(red), 8, 8, 8u * 4u + 2u, PixelOrder_Bgra8) == 0;
-    ok = ok && blood_ui_upload_external_pixels(host, 7, red, sizeof(red), 8, 8, 8u * 4u + 3u, PixelOrder_Rgba8) == 0;
-    return ok;
-}
-
 // Pixel (x, y) of the PNG, as straight 8-bit RGBA in the image's own space.
 typedef struct { uint8_t *px; size_t w, h; } Png;
 
@@ -240,19 +138,15 @@ static bool load_png(const char *path, Png *out) {
     return ok;
 }
 
-// How many pixels of the point rect (x, y, w, h) at 2x have channel `hi` (0 r, 1 g, 2 b; 3 r and g)
-// above 150 and the rest under 90.
-static size_t tinted(const Png *p, float x, float y, float w, float h, int hi) {
-    size_t n = 0;
-    for (size_t py = (size_t)(y * 2); py < (size_t)((y + h) * 2) && py < p->h; py++) {
-        for (size_t px = (size_t)(x * 2); px < (size_t)((x + w) * 2) && px < p->w; px++) {
-            const uint8_t *c = p->px + (py * p->w + px) * 4;
-            bool r = c[0] > 150, g = c[1] > 150, b = c[2] > 150;
-            bool r0 = c[0] < 90, g0 = c[1] < 90, b0 = c[2] < 90;
-            if ((hi == 0 && r && g0 && b0) || (hi == 1 && g && r0 && b0) || (hi == 2 && b && r0 && g0) || (hi == 3 && r && g && b0)) n++;
-        }
-    }
-    return n;
+// The last frame of `host`, the same way. False before it has one.
+static bool host_pixels(uint64_t host, Png *out) {
+    uint64_t size = blood_ui_read_pixels(host, NULL, 0);
+    size_t w = (size_t)(size >> 32), h = (size_t)(size & 0xFFFFFFFFuLL), bytes = w * h * 4;
+    uint8_t *px = bytes ? calloc(1, bytes) : NULL;
+    if (!px || blood_ui_read_pixels(host, px, bytes) != bytes) { free(px); return false; }
+    for (size_t i = 0; i < bytes; i += 4) { uint8_t b = px[i]; px[i] = px[i + 2]; px[i + 2] = b; }
+    *out = (Png){ px, w, h };
+    return true;
 }
 
 // How many pixels of the point rect (x, y, w, h) are lit (any channel above 40), at 2x.
@@ -325,10 +219,6 @@ extern bool ui_metal_test_mono_postscript_name(UiMetal *m, float size_pt, char *
 extern bool ui_metal_test_tabular_colon(UiMetal *m, float size_pt, float *colon_center, float *zero_center);
 extern uint32_t ui_metal_test_overlay_state(UiMetal *m);
 
-static void signal_reload(void *ctx) {
-    dispatch_semaphore_signal((__bridge dispatch_semaphore_t)ctx);
-}
-
 // One solid patch and a dark horizontal ramp. Constant columns of the ramp
 // need dither, while a constant background must have exactly one colour.
 static bool verify_shader_startup(void) {
@@ -337,7 +227,7 @@ static bool verify_shader_startup(void) {
     QuadInst q[] = {quad(0, 0, 32, 32, 0.01, 0.01, 0.01), quad(32, 0, 32, 32, 0.01, 0.01, 0.01)};
     q[1].kind = 5;
     q[1].second_ink = (blood_f16x4){0.05, 0.05, 0.05, 1};
-    uint8_t before[32][64][4] = {0}, after[32][64][4] = {0};
+    uint8_t before[32][64][4] = {0};
     bool ok = ui_metal_test_device_id(m) == MTLCreateSystemDefaultDevice().registryID &&
         ui_metal_test_used_metallib(m) && ui_metal_test_instance_grows(m) == 0 &&
         ui_metal_render(m, q, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) > 0 &&
@@ -364,29 +254,6 @@ static bool verify_shader_startup(void) {
     }
     ok = ok && before[16][16][0] > 12 && hi > lo && max_span <= 2 && before[16][58][0] > hi;
 
-    // A valid MSL library missing an unused stage must not replace the working set.
-    char diag[512];
-    NSString *bad = [NSString stringWithFormat:@"#define icon_fs missing_icon\n%s", ui_shaders_msl];
-    ok = ok && !ui_metal_reload_shaders_from_source(m, bad.UTF8String, strlen(bad.UTF8String), diag, sizeof(diag)) &&
-        strstr(diag, "entrypoint") && ui_metal_test_pipeline_count(m) == 1;
-
-    // Replaying the last submission with the source-compiled shader must match
-    // the embedded library. Then an actual edit must change the replay.
-    ok = ok && ui_metal_reload_shaders_from_source(m, ui_shaders_msl, sizeof(ui_shaders_msl) - 1, diag, sizeof(diag)) &&
-        ui_metal_test_pipeline_count(m) == 9 &&
-        ui_metal_read_pixels(m, &after[0][0][0], sizeof(after)) == sizeof(after) &&
-        memcmp(before, after, sizeof(before)) == 0;
-    NSString *green = [NSString stringWithFormat:@"#define quad_fs old_quad_fs\n%s\n#undef quad_fs\n"
-        "fragment QuadFOut quad_fs(QuadVOut in [[stage_in]]) { return quad_over(float4(0, 1, 0, 1)); }\n",
-        ui_shaders_msl];
-    __attribute__((objc_precise_lifetime)) dispatch_semaphore_t ready = dispatch_semaphore_create(0);
-    ui_metal_set_shader_ready_cb(m, signal_reload, (__bridge void *)ready);
-    ok = ok && ui_metal_reload_shaders_async(m, (const uint8_t *)green.UTF8String, strlen(green.UTF8String)) &&
-        dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, 30 * NSEC_PER_SEC)) == 0 &&
-        ((ui_metal_shader_reload_status(m, NULL, 0) >> 32) & 15u) == 2 &&
-        ui_metal_read_pixels(m, &after[0][0][0], sizeof(after)) == sizeof(after) &&
-        after[16][16][1] == 255 && after[16][16][0] == 0;
-    ui_metal_set_shader_ready_cb(m, NULL, NULL);
     ui_metal_destroy(m);
     return ok;
 }
@@ -1469,24 +1336,11 @@ done:
     return ok;
 }
 
-static void count_post_pass(
-    void *ctx, void *mtl_device, void *mtl_cmd_buf, void *mtl_target_tex,
-    uint32_t w_pt, uint32_t h_pt, float scale
-) {
-    (void)mtl_device; (void)mtl_cmd_buf; (void)mtl_target_tex;
-    (void)w_pt; (void)h_pt; (void)scale;
-    uint32_t *calls = (uint32_t *)ctx;
-    if (calls) (*calls)++;
-}
-
-// Mutating or releasing an image/external slot referenced by last_frame must invalidate deferred
+// Mutating or releasing an image referenced by last_frame must invalidate deferred
 // offscreen replay without discarding an already-fresh offscreen_tex or eagerly replaying.
 static bool verify_offscreen_image_invalidation(void) {
     UiMetal *m = ui_metal_create(NULL, 16, 16, 1.0f, true);
     if (!m) return false;
-    uint32_t pp = 0u;
-    ui_metal_set_post_pass(m, count_post_pass, &pp);
-
     uint8_t red[4 * 4 * 4], blue[4 * 4 * 4], green[4 * 4 * 4];
     for (uint32_t i = 0; i < 16; i++) {
         red[i * 4 + 0] = 255; red[i * 4 + 1] = 0; red[i * 4 + 2] = 0; red[i * 4 + 3] = 255;
@@ -1506,80 +1360,46 @@ static bool verify_offscreen_image_invalidation(void) {
 
     // 1. Fresh render draws red; unreferenced, empty, and failed image mutations leave replay valid.
     (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
-    bool ok = id1 != 0u && id2 != 0u && id1 != id2 && ui_metal_dropped_frames(m) == 0 && pp == 1u &&
+    bool ok = id1 != 0u && id2 != 0u && id1 != id2 && ui_metal_dropped_frames(m) == 0 &&
         ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && px[ctr + 2] > 200 && px[ctr + 0] < 40;
-    ok = ok && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
+    ui_metal_set_clear(m, 0, 0, 0); // Makes the picture stale.
     ok = ok && ui_metal_upload_image(m, id2, blue, sizeof(blue), 4, 4) == id2;
     ui_metal_release_image(m, id2);
     ui_metal_release_image(m, 99u);
     ok = ok && ui_metal_upload_image(m, id1, blue, 1u, 4, 4) == 0u;
-    ok = ok && pp == 1u &&
-        ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && pp == 2u &&
+    ok = ok &&
+        ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) &&
         px[ctr + 2] > 200 && px[ctr + 0] < 40;
 
-    // 2. Replacing referenced image while stale invalidates replay (no eager replay or blue pixel).
-    ok = ok && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
-    ok = ok && ui_metal_upload_image(m, id1, blue, sizeof(blue), 4, 4) == id1 && pp == 2u;
+    // 2. Replacing referenced image while stale invalidates replay (no blue pixel).
+    ui_metal_set_clear(m, 0, 0, 0); // Makes the picture stale.
+    ok = ok && ui_metal_upload_image(m, id1, blue, sizeof(blue), 4, 4) == id1;
     ok = ok && ui_metal_read_pixels(m, NULL, 0u) == ((16uLL << 32) | 16uLL);
-    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u && pp == 2u;
+    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u;
 
     // 3. Releasing referenced image while fresh keeps cached pixels until offscreen becomes stale.
     (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
     ui_metal_release_image(m, id1);
-    ok = ok && pp == 3u &&
-        ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && pp == 3u &&
+    ok = ok &&
+        ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) &&
         px[ctr + 0] > 200 && px[ctr + 2] < 40;
-    ok = ok && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
-    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u && pp == 3u;
+    ui_metal_set_clear(m, 0, 0, 0); // Makes the picture stale.
+    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u;
 
-    // 4. Binding a slot that was unbound when rendered invalidates replay too.
+    // 4. Uploading an image that was gone when rendered invalidates replay too.
     (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
-    ok = ok && pp == 4u && ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && px[ctr + 3] == 0;
-    ok = ok && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
-    ok = ok && ui_metal_upload_image(m, id1, red, sizeof(red), 4, 4) == id1 && pp == 4u;
-    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u && pp == 4u;
+    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && px[ctr + 0] == 0 && px[ctr + 1] == 0 && px[ctr + 2] == 0;
+    ui_metal_set_clear(m, 0, 0, 0); // Makes the picture stale.
+    ok = ok && ui_metal_upload_image(m, id1, red, sizeof(red), 4, 4) == id1;
+    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u;
 
     // 5. Overlay image instances are covered as well.
     tile.flags = 4u;
     (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
-    ok = ok && pp == 5u && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
+    ui_metal_set_clear(m, 0, 0, 0);
     ui_metal_release_image(m, id1);
-    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u && pp == 5u;
+    ok = ok && ui_metal_read_pixels(m, px, sizeof(px)) == 0u;
 
-    // 6. External slots: unreferenced/empty mutations preserve replay; upload/set/clear invalidate.
-    tile.flags = 0u;
-    tile.image = UI_IMAGE_EXTERNAL | 1u;
-    ok = ok && ui_metal_upload_external(m, 1u, red, sizeof(red), 4, 4, 16, PixelOrder_Rgba8);
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
-    ok = ok && pp == 6u && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u);
-    ok = ok && !ui_metal_clear_external(m, 2u) &&
-        ui_metal_upload_external(m, 2u, green, sizeof(green), 4, 4, 16, PixelOrder_Rgba8) &&
-        ui_metal_clear_external(m, 2u) &&
-        !ui_metal_upload_external(m, 1u, blue, 1u, 4, 4, 16, PixelOrder_Rgba8);
-    ok = ok && pp == 6u && ui_metal_read_pixels(m, px, sizeof(px)) == sizeof(px) && pp == 7u &&
-        px[ctr + 2] > 200 && px[ctr + 0] < 40;
-
-    ok = ok && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u) &&
-        ui_metal_upload_external(m, 1u, blue, sizeof(blue), 4, 4, 16, PixelOrder_Rgba8) &&
-        pp == 7u && ui_metal_read_pixels(m, px, sizeof(px)) == 0u;
-
-    id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm_sRGB width:4 height:4 mipmapped:NO];
-    td.usage = MTLTextureUsageShaderRead;
-    id<MTLTexture> ext_tex = dev ? [dev newTextureWithDescriptor:td] : nil;
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
-    ok = ok && ext_tex != nil && pp == 8u &&
-        ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u) &&
-        ui_metal_set_external(m, 1u, ExternalSource_MetalTexture, (__bridge void *)ext_tex, 0u) &&
-        pp == 8u && ui_metal_read_pixels(m, px, sizeof(px)) == 0u;
-
-    (void)ui_metal_render(m, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &tile, 1, false, 0);
-    ok = ok && pp == 9u && ui_metal_register_material(m, 1u, NULL, 0u, NULL, 0u, NULL, 0u) &&
-        ui_metal_clear_external(m, 1u) && pp == 9u &&
-        ui_metal_read_pixels(m, px, sizeof(px)) == 0u &&
-        ui_metal_dropped_frames(m) == 0;
-
-    ui_metal_set_post_pass(m, NULL, NULL);
     ui_metal_destroy(m);
     return ok;
 }
@@ -1874,13 +1694,6 @@ static void glyph_budget_wake_cb(void *ctx) {
     GlyphBudgetWakeProbe *probe = (GlyphBudgetWakeProbe *)ctx;
     atomic_fetch_add_explicit(&probe->count, 1, memory_order_acq_rel);
     if (probe->sem) dispatch_semaphore_signal(probe->sem);
-}
-
-static void promote_ready_post_pass(void *ctx, void *mtl_device, void *mtl_cmd_buf,
-                                    void *mtl_target_tex, uint32_t w_pt, uint32_t h_pt, float scale) {
-    (void)mtl_device; (void)mtl_cmd_buf; (void)mtl_target_tex; (void)w_pt; (void)h_pt; (void)scale;
-    ui_metal_test_queue_ready_icon((UiMetal *)ctx, 99u, false);
-    (void)ui_metal_test_promote_ready_icon((UiMetal *)ctx, 99u);
 }
 
 static bool verify_glyph_budget_and_atlas_wake(void) {
@@ -2626,23 +2439,14 @@ static bool verify_glyph_budget_and_atlas_wake(void) {
                           ui_metal_test_last_atlas_reset_ns(live) == overflow_stamp &&
                           atomic_load_explicit(&lprobe.count, memory_order_acquire) == before_e;
 
-        // (f) A clean onscreen commit wakes when post-pass promotes a ready prewarm icon to urgent.
-        ui_metal_set_post_pass(live, promote_ready_post_pass, live);
-        int before_f = atomic_load_explicit(&lprobe.count, memory_order_acquire);
-        bool live_f = ui_metal_render(live, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, false, 0) > 0;
-        ui_metal_set_post_pass(live, NULL, NULL);
-        bool live_f_ok = live_f &&
-                         atomic_load_explicit(&lprobe.count, memory_order_acquire) == before_f + 1 &&
-                         ui_metal_test_immediate_wake_needed(live);
-
         bool live_ok = live_a_ok && live_b_ok && live_c_ok && live_c2_ok &&
-                       live_d1_ok && live_d2_ok && live_d3_ok && live_e1_ok && live_e2_ok && live_f_ok;
+                       live_d1_ok && live_d2_ok && live_d3_ok && live_e1_ok && live_e2_ok;
         ok = ok && live_ok;
         if (!live_ok) {
-            fprintf(stderr, "glyph_budget failed: live a=%d b=%d c=%d c2=%d d1=%d d2=%d d3=%d e1=%d e2=%d f=%d uploads=%llu emitted=%u short=%d shift=%u immediate=%d armed=%d count=%d\n",
+            fprintf(stderr, "glyph_budget failed: live a=%d b=%d c=%d c2=%d d1=%d d2=%d d3=%d e1=%d e2=%d uploads=%llu emitted=%u short=%d shift=%u immediate=%d armed=%d count=%d\n",
                     live_a_ok ? 1 : 0, live_b_ok ? 1 : 0, live_c_ok ? 1 : 0, live_c2_ok ? 1 : 0,
                     live_d1_ok ? 1 : 0, live_d2_ok ? 1 : 0, live_d3_ok ? 1 : 0,
-                    live_e1_ok ? 1 : 0, live_e2_ok ? 1 : 0, live_f_ok ? 1 : 0,
+                    live_e1_ok ? 1 : 0, live_e2_ok ? 1 : 0,
                     (unsigned long long)ui_metal_test_glyph_uploads(live),
                     ui_metal_test_last_emitted_glyphs(live),
                     ui_metal_test_glyph_budget_short(live) ? 1 : 0,
@@ -2965,54 +2769,6 @@ static bool verify_large_glyphs(const char *png) {
 }
 
 typedef struct {
-    uint32_t calls;
-    bool     args_ok;
-} PostPassProbe;
-
-static void smoke_post_pass(
-    void *ctx,
-    void *mtl_device,
-    void *mtl_cmd_buf,
-    void *mtl_target_tex,
-    uint32_t w_pt,
-    uint32_t h_pt,
-    float scale
-) {
-    PostPassProbe *p = (PostPassProbe *)ctx;
-    if (!p) return;
-    p->calls++;
-    if (!mtl_device || !mtl_cmd_buf || !mtl_target_tex || w_pt != W_PT || h_pt != H_PT || fabsf(scale - 2.0f) > 0.01f) {
-        p->args_ok = false;
-        return;
-    }
-    id<MTLDevice> dev = (__bridge id<MTLDevice>)mtl_device;
-    id<MTLCommandBuffer> cb = (__bridge id<MTLCommandBuffer>)mtl_cmd_buf;
-    id<MTLTexture> tex = (__bridge id<MTLTexture>)mtl_target_tex;
-    // Blit a 32x32 px magenta patch at (800, 520) px = (400, 260) pt @ 2x onto the target texture.
-    uint8_t patch[32 * 32 * 4];
-    for (size_t i = 0; i < 32 * 32; i++) {
-        patch[i * 4 + 0] = 240; // B
-        patch[i * 4 + 1] = 20;  // G
-        patch[i * 4 + 2] = 240; // R
-        patch[i * 4 + 3] = 255; // A
-    }
-    id<MTLBuffer> stage = [dev newBufferWithBytes:patch length:sizeof(patch) options:MTLResourceStorageModeShared];
-    id<MTLBlitCommandEncoder> blit = [cb blitCommandEncoder];
-    if (stage && blit && tex.width >= 832 && tex.height >= 552) {
-        [blit copyFromBuffer:stage
-                sourceOffset:0
-           sourceBytesPerRow:32 * 4
-         sourceBytesPerImage:sizeof(patch)
-                  sourceSize:MTLSizeMake(32, 32, 1)
-                   toTexture:tex
-            destinationSlice:0
-            destinationLevel:0
-           destinationOrigin:MTLOriginMake(800, 520, 0)];
-    }
-    [blit endEncoding];
-}
-
-typedef struct {
     uint64_t host;
     uint32_t calls;
     uint32_t max_depth;
@@ -3062,22 +2818,6 @@ typedef struct {
     uint64_t host;
     bool     ok;
 } PosterArg;
-
-static void smoke_close_in_post_pass(
-    void *ctx, void *mtl_device, void *mtl_cmd_buf, void *mtl_target_tex,
-    uint32_t w_pt, uint32_t h_pt, float scale
-) {
-    (void)mtl_device; (void)mtl_cmd_buf; (void)mtl_target_tex;
-    (void)w_pt; (void)h_pt; (void)scale;
-    uint64_t *hp = (uint64_t *)ctx;
-    if (hp && *hp != 0uLL) {
-        uint64_t h = *hp;
-        blood_ui_close(h);
-        // Repeat close while deferred is idempotent and borrows reject immediately.
-        blood_ui_close(h);
-        if (blood_ui_post_event(h, 1u, 0, 0, 0) != 0uLL) *hp = 0uLL;
-    }
-}
 
 static uint64_t smoke_close_in_live_cb(uint64_t target_host, const HostEvent *ev, uint64_t raw) {
     (void)ev;
@@ -3405,7 +3145,7 @@ static bool verify_fullscreen_toolbar_delegate(void) {
 
         static const char title[] = "FsTb";
         uint64_t h = blood_ui_open(64u, 64u, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_UNIFIED_TOOLBAR);
+            UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_UNIFIED_TOOLBAR);
         if (h == 0uLL) return false;
         bool ok = true;
 
@@ -3491,7 +3231,7 @@ static bool verify_fullscreen_toolbar_delegate(void) {
         [nc removeObserver:obs];
 
         uint64_t hClose = blood_ui_open(64u, 64u, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_UNIFIED_TOOLBAR);
+            UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_UNIFIED_TOOLBAR);
         ok = ok && hClose != 0uLL;
         if (hClose != 0uLL) {
             SmokeFakeWindow *cw = [[SmokeFakeWindow alloc] init];
@@ -3537,7 +3277,7 @@ static bool verify_fullscreen_toolbar_delegate(void) {
 
         // 8. Non-unified shell ignores even an empty blood.unified toolbar.
         uint64_t hPlain = blood_ui_open(64u, 64u, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON);
+            UI_WINDOW_HEADLESS_DAEMON);
         ok = ok && hPlain != 0uLL;
         if (hPlain != 0uLL) {
             ui_shell_test_set_cursor_view(hPlain, (__bridge void *)other, NULL, NULL);
@@ -3559,20 +3299,7 @@ static bool verify_fullscreen_toolbar_delegate(void) {
         ok = ok && win.toolbar == nil;
         win.toolbar = (NSToolbar *)(id)tb;
 
-        // 8c. Floating panel with UI_WINDOW_UNIFIED_TOOLBAR ignores empty blood.unified toolbar.
-        uint64_t hPanel = blood_ui_open(64u, 64u, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_FLOATING_PANEL | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_UNIFIED_TOOLBAR);
-        ok = ok && hPanel != 0uLL;
-        if (hPanel != 0uLL) {
-            ui_shell_test_set_cursor_view(hPanel, (__bridge void *)other, NULL, NULL);
-            del.shellHandle = hPanel;
-            [del windowWillEnterFullScreen:otherNote];
-            ok = ok && (id)other.toolbar == tb;
-            ui_shell_test_set_cursor_view(hPanel, NULL, NULL, NULL);
-            blood_ui_close(hPanel);
-        }
-
-        // 8d. Becoming key mid-enter does not restore early; background tab / direct fullscreen syncs on becomeKey and didEnter;
+        // 8c. Becoming key mid-enter does not restore early; background tab / direct fullscreen syncs on becomeKey and didEnter;
         //     zero toolbarFrameDelta skips setFrame:display:.
         NSNotification *didEnterNote = [NSNotification notificationWithName:NSWindowDidEnterFullScreenNotification object:win];
         NSNotification *keyNote = [NSNotification notificationWithName:NSWindowDidBecomeKeyNotification object:win];
@@ -3669,7 +3396,7 @@ static bool verify_fullscreen_fail_delegate(void) {
 
         static const char title[] = "FsFail";
         uint64_t h = blood_ui_open(64u, 64u, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON);
+            UI_WINDOW_HEADLESS_DAEMON);
         bool ok = (h != 0uLL);
         if (ok) {
             // Detached delegate (shellHandle == 0) ignores callbacks.
@@ -3800,7 +3527,7 @@ static bool verify_scroll_phase_encoding(void) {
 
     static const char stitle[] = "ScrollPhase";
     uint64_t hs = blood_ui_open(64u, 64u, (const uint8_t *)stitle, sizeof(stitle) - 1,
-        UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON);
+        UI_WINDOW_HEADLESS_DAEMON);
     if (!hs) return false;
     const uint32_t mods_seq[7] = {
         (UI_WHEEL_PHASE_MAY_BEGIN << UI_WHEEL_PHASE_SHIFT) | UI_WHEEL_PRECISE,
@@ -4091,7 +3818,7 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
 
         static const char ctitle[] = "Cursor";
         uint64_t h = blood_ui_open(200u, 100u, (const uint8_t *)ctitle, sizeof(ctitle) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
+            UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
         Class mvCls = smoke_cursor_metal_view_class();
         ok = ok && h != 0uLL && mvCls != Nil;
         if (h != 0uLL && mvCls != Nil) {
@@ -4254,39 +3981,6 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
                 ok = ok && g_smoke_mv_probe.rect_count == 0u;
                 ov.hidden = NO;
 
-                // ui_scale = 1.5 scales cursor rects and tolerates 1/16 pt EV_RESIZE quantization & bottom edge.
-                ok = ok && blood_ui_set_ui_scale(h, 1500uLL) == 1uLL;
-                ok = ok && blood_ui_set_overlay_hits(h, &mixed[2], 1uLL, 0uLL) == 1uLL;
-                g_smoke_mv_probe.rect_count = 0u;
-                [ov resetCursorRects];
-                ok = ok && g_smoke_mv_probe.rect_count == 1u
-                    && NSEqualRects(g_smoke_mv_probe.last_rect, NSMakeRect(30, 15, 60, 30));
-                NSView *sib_edge = [[NSView alloc] initWithFrame:NSMakeRect(100, 0, 100, 100)]; // flush bottom-right
-                [parent addSubview:sib_edge positioned:NSWindowBelow relativeTo:ov];
-                ClipRect qfull_15 = { .rect = { 0.0f, 0.0f, 133.3125f, 66.625f } }; // floor-quantized 200/1.5, 100/1.5 at 1/16 pt
-                ok = ok && blood_ui_set_overlay_hits(h, &qfull_15, 1uLL, 1uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_edge);
-                ok = ok && [ov hitTest:NSMakePoint(50, 0)] == ov;      // inclusive bottom edge at 1.5x
-                ok = ok && [ov hitTest:NSMakePoint(50, 0.05)] == ov;   // quantized bottom strip at 1.5x
-                ok = ok && [ov hitTest:NSMakePoint(199.98, 50)] == ov; // quantized right strip at 1.5x
-                ok = ok && [ov hitTest:NSMakePoint(199.98, 0)] == ov;  // quantized bottom-right corner at 1.5x
-                // Near-edge rect ending strictly past eps (~0.396 pt at 1.5x) must NOT extend to the edge.
-                ClipRect near_15 = { .rect = { 0.0f, 0.0f, 132.0f, 66.0f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &near_15, 1uLL, 1uLL) == 1uLL;
-                ok = ok && [ov hitTest:NSMakePoint(199.98, 50)] == nil;
-                ok = ok && [ov hitTest:NSMakePoint(50, 0.05)] == nil;
-                ok = ok && !ui_shell_test_overlay_blocks_view(h, true, NULL);
-                // ui_scale = 1.1 quantized viewport (200/1.1 = 181.818... -> 181.8125) also blocks flush sibling.
-                ok = ok && blood_ui_set_ui_scale(h, 1100uLL) == 1uLL;
-                ClipRect qfull_11 = { .rect = { 0.0f, 0.0f, 181.8125f, 90.875f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &qfull_11, 1uLL, 1uLL) == 1uLL;
-                ok = ok && ui_shell_test_overlay_blocks_view(h, true, (__bridge void *)sib_edge);
-                // ui_scale = 1.45 exact division edge (no 1-ulp inverse-multiply miss).
-                ClipRect edge = { .rect = { 100.0f, 10.0f, 20.0f, 20.0f } };
-                ok = ok && blood_ui_set_overlay_hits(h, &edge, 1uLL, 0uLL) == 1uLL;
-                ok = ok && blood_ui_set_ui_scale(h, 1450uLL) == 1uLL;
-                ok = ok && [ov hitTest:NSMakePoint(100.0 * (double)1.45f, 80.0)] == ov;
-                ok = ok && blood_ui_set_ui_scale(h, 1000uLL) == 1uLL;
                 ClipRect overhang = { .rect = { 180.0f, 80.0f, 50.0f, 50.0f } };
                 ok = ok && blood_ui_set_overlay_hits(h, &overhang, 1uLL, 0uLL) == 1uLL;
                 g_smoke_mv_probe.rect_count = 0u;
@@ -4333,7 +4027,7 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
 
         // Off-main-thread call on a windowless headless shell updates cursor safely.
         uint64_t hbg = blood_ui_open(64u, 64u, (const uint8_t *)ctitle, sizeof(ctitle) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
+            UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
         if (hbg != 0uLL) {
             CursorThreadArg arg = { .host = hbg, .kind = UI_CURSOR_TEXT, .rc = 0uLL };
             pthread_t th;
@@ -4373,7 +4067,7 @@ static bool verify_edit_menu_actions(void) {
         if (!mvCls) return false;
         static const char title[] = "Edit";
         uint64_t h = blood_ui_open(128u, 64u, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
+            UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
         if (!h) return false;
         bool ok = true;
         // Switch headless shell out of scripted mode so blood_ui_poll drains queued inbox events.
@@ -4456,8 +4150,8 @@ static bool verify_edit_menu_actions(void) {
 }
 
 // Exercises custom headless inbox override, cross-thread blood_ui_post_event coalescing,
-// blood_mac_nswindow (NULL when headless), UI_WINDOW_START_HIDDEN, and blood_mac_set_post_pass.
-static bool verify_hooks_headless(const char *png, int frames_arg) {
+// blood_mac_nswindow (NULL when headless) and UI_WINDOW_START_HIDDEN.
+static bool verify_hooks_headless(int frames_arg) {
     const char *prev_script = getenv("BLOOD_UI_HEADLESS_SCRIPT");
     char saved_script[32] = { 0 };
     bool had_script = false;
@@ -4467,10 +4161,10 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
         unsetenv("BLOOD_UI_HEADLESS_SCRIPT");
     }
     static const char htitle[] = "Hooks";
-    uint64_t h = blood_ui_open(W_PT, H_PT, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_FLOATING_PANEL | UI_WINDOW_START_HIDDEN);
+    uint64_t h = blood_ui_open(W_PT, H_PT, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_START_HIDDEN);
     uint64_t hs = 0;
     if (frames_arg > 0) {
-        hs = blood_ui_open(W_PT, H_PT, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_FLOATING_PANEL | UI_WINDOW_START_HIDDEN);
+        hs = blood_ui_open(W_PT, H_PT, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_START_HIDDEN);
     }
     if (had_script) setenv("BLOOD_UI_HEADLESS_SCRIPT", saved_script, 1);
     if (!h) { if (hs) blood_ui_close(hs); return false; }
@@ -4547,26 +4241,20 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
         && got[2].kind == 200u && got[2].mods == 5u && got[2].a == -42 && got[2].b == 1234
         && got[3].kind == 10u;
 
-    // Post-pass hook: NULL is a no-op; non-NULL runs right before commit on headless offscreen_tex.
-    PostPassProbe pp = { .calls = 0, .args_ok = true };
-    QuadInst bg = quad(0, 0, W_PT, H_PT, 0.02f, 0.02f, 0.03f);
-    blood_mac_set_post_pass(h, NULL, &pp);
+    // Pixels come back after the first frame, and not before it.
+    Png read = { 0 };
+    ok = ok && !host_pixels(h, &read);
+    QuadInst bg = quad(0, 0, W_PT, H_PT, 0.9f, 0.02f, 0.9f);
     smoke_present_basic(h, &bg, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u, 0);
-    ok = ok && pp.calls == 0;
-
-    blood_mac_set_post_pass(h, smoke_post_pass, &pp);
-    smoke_present_basic(h, &bg, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u, 0);
-    ok = ok && pp.calls == 1 && pp.args_ok;
-    ok = ok && blood_ui_screenshot(0, (const uint8_t *)png, strlen(png)) == 0;
-    ok = ok && blood_ui_screenshot(h, NULL, 0) == 0;
-    ok = ok && blood_ui_screenshot(h, (const uint8_t *)png, strlen(png)) == 1;
+    ok = ok && !host_pixels(0, &read) && host_pixels(h, &read) && read.w == W_PT * 2 && read.h == H_PT * 2;
+    const uint8_t *mid = ok ? read.px + (read.h / 2 * read.w + read.w / 2) * 4 : NULL;
+    ok = ok && mid[0] > 180 && mid[1] < 80 && mid[2] > 180;
+    free(read.px);
     blood_ui_close(h);
 
     // UI_WINDOW_HEADLESS_DAEMON starts directly on the custom inbox (never firing canned demo steps).
-    uint64_t hd = blood_ui_open(W_PT, H_PT, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_FLOATING_PANEL | UI_WINDOW_HEADLESS_DAEMON);
+    uint64_t hd = blood_ui_open(W_PT, H_PT, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_HEADLESS_DAEMON);
     ok = ok && hd != 0 && blood_mac_nswindow(hd) == NULL && blood_ui_poll(hd, 0, ev, 8) == 0;
-    // Before any frame is presented, screenshot must fail rather than saving an unrendered texture.
-    ok = ok && blood_ui_screenshot(hd, (const uint8_t *)png, strlen(png)) == 0;
     // Minimum content size + EV_RESIZE coalescing + blood_ui_poll_live synchronous callback + re-entrancy guard.
     ok = ok && blood_ui_set_min_size(0, 200.0f, 120.0f) == 0;
     ok = ok && blood_ui_set_min_size(hd, NAN, 120.0f) == 0;
@@ -4581,12 +4269,8 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
     ok = ok && ln == 1 && ev[0].kind == 7u && ev[0].a == 13
         && lrp.calls == 1u && lrp.max_depth == 1u && lrp.guard_ok
         && lrp.last_a == 200 * 16 && lrp.last_b == 120 * 16;
-    char pill_png[512];
-    snprintf(pill_png, sizeof(pill_png), "%s.pill.png", png);
     Png pill = { 0 };
-    bool pill_saved = blood_ui_screenshot(hd, (const uint8_t *)pill_png, strlen(pill_png)) == 1 && load_png(pill_png, &pill);
-    unlink(pill_png);
-    bool pill_ok = pill_saved && pill.w == 400 && pill.h == 240;
+    bool pill_ok = host_pixels(hd, &pill) && pill.w == 400 && pill.h == 240;
     if (pill_ok) {
         // Pill at (20, 20, 80, 28) pt @ 2x: (22.5, 22.5) pt = (45, 45) px lies outside a circular r=14
         // capsule (+2.26 pt) where old p=4.4 squircle was inside (-0.52 pt); (26, 26) pt = (52, 52) px is inside.
@@ -4601,18 +4285,8 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
         && lrp.last_a == 260 * 16 && lrp.last_b == 150 * 16;
     if (hd) blood_ui_close(hd);
 
-    // Re-entrant close inside post_pass_fn (held BORROW_SHELL) must defer instead of self-deadlocking.
-    uint64_t hpp = blood_ui_open(64u, 64u, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON);
-    ok = ok && hpp != 0uLL;
-    if (hpp != 0uLL) {
-        blood_mac_set_post_pass(hpp, smoke_close_in_post_pass, &hpp);
-        QuadInst q1 = quad(0, 0, 64, 64, 0.1f, 0.1f, 0.1f);
-        smoke_present_basic(hpp, &q1, 1, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN, 0);
-        ok = ok && hpp != 0uLL && blood_ui_post_event(hpp, 1u, 0, 0, 0) == 0uLL;
-    }
-
     // Re-entrant close inside blood_ui_poll_live callback must not UAF when callback returns 0.
-    uint64_t hlv = blood_ui_open(64u, 64u, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON);
+    uint64_t hlv = blood_ui_open(64u, 64u, (const uint8_t *)htitle, sizeof(htitle) - 1, UI_WINDOW_HEADLESS_DAEMON);
     ok = ok && hlv != 0uLL;
     if (hlv != 0uLL) {
         uint32_t close_calls = 0u;
@@ -4628,66 +4302,18 @@ static bool verify_hooks_headless(const char *png, int frames_arg) {
     ok = ok && verify_pointer_cursor_and_a11y_rects();
     ok = ok && verify_edit_menu_actions();
 
-    // Custom material slot registration, rendering, and clearing + document vs panel ui_scale clamp.
-    uint64_t hmat = blood_ui_open(64u, 64u, (const uint8_t *)htitle, sizeof(htitle) - 1,
-        UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
-    uint64_t hpan = blood_ui_open(64u, 64u, (const uint8_t *)htitle, sizeof(htitle) - 1,
-        UI_WINDOW_FLOATING_PANEL | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
-    if (hmat != 0uLL && hpan != 0uLL) {
-        ok = ok && blood_ui_set_ui_scale(hmat, 2500uLL) == 1uLL && fabsf(blood_ui_ui_scale(hmat) - 2.0f) < 0.001f;
-        ok = ok && blood_ui_set_ui_scale(hmat, 1000uLL) == 1uLL && fabsf(blood_ui_ui_scale(hmat) - 1.0f) < 0.001f;
-        ok = ok && blood_ui_set_ui_scale(hpan, 2500uLL) == 1uLL && fabsf(blood_ui_ui_scale(hpan) - 1.6f) < 0.001f;
-        const char mat_src[] =
-            "fragment QuadFOut smoke_cyan_mat(QuadVOut in [[stage_in]], device const QuadInst *quads [[buffer(0)]]) {\n"
-            "    (void)in; (void)quads;\n"
-            "    return quad_over(float4(0.0f, 1.0f, 1.0f, 1.0f));\n"
-            "}\n";
-        const char mat_fn[] = "smoke_cyan_mat";
-        ok = ok && blood_mac_register_material(hmat, 0u, mat_src, sizeof(mat_src) - 1, mat_fn, sizeof(mat_fn) - 1) == 0u;
-        ok = ok && blood_mac_register_material(hmat, UI_MAX_MATERIALS + 1u, mat_src, sizeof(mat_src) - 1, mat_fn, sizeof(mat_fn) - 1) == 0u;
-        ok = ok && blood_mac_register_material(hmat, 1u, mat_src, sizeof(mat_src) - 1, mat_fn, sizeof(mat_fn) - 1) == 1u;
-        QuadInst mqs[2];
-        mqs[0] = quad(0, 0, 64, 64, 0.0f, 0.0f, 0.0f);
-        mqs[1] = quad(16, 16, 32, 32, 1.0f, 0.0f, 0.0f);
-        mqs[1].kind = UI_QUAD_MATERIAL_BASE + 1u;
-        smoke_present_basic(hmat, mqs, 2, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 2u | UI_PRESENT_OFFSCREEN, 0);
-        uint8_t mpx[64 * 64 * 4];
-        memset(mpx, 0, sizeof(mpx));
-        uint64_t mread = blood_ui_read_pixels(hmat, mpx, sizeof(mpx));
-        size_t center_off = (32u * 64u + 32u) * 4u;
-        // BGRA8: cyan is B>200, G>200, R<40.
-        ok = ok && mread == sizeof(mpx) && mpx[center_off + 0] > 200 && mpx[center_off + 1] > 200 && mpx[center_off + 2] < 40;
-        ok = ok && blood_mac_register_material(hmat, 1u, NULL, 0uLL, NULL, 0uLL) == 1u;
-    } else {
-        ok = false;
-    }
-    if (hpan != 0uLL) blood_ui_close(hpan);
-    if (hmat != 0uLL) blood_ui_close(hmat);
-
-    Png hp = { 0 };
-    bool hloaded = load_png(png, &hp);
-    size_t magenta = 0;
-    if (hloaded) {
-        for (size_t py = 520; py < 552 && py < hp.h; py++) {
-            for (size_t px = 800; px < 832 && px < hp.w; px++) {
-                const uint8_t *c = hp.px + (py * hp.w + px) * 4;
-                if (c[0] > 180 && c[1] < 80 && c[2] > 180) magenta++;
-            }
-        }
-    }
-    free(hp.px);
-    return ok && hloaded && magenta > 900;
+    return ok;
 }
 
 // One white run of text on the cleared frame, drawn dx, dy points from its rest (TextRun.shift)
 // holding `loose` of the rest's pixel rounding loosely (TextRun.loose), and read back.
-static bool shifted_text(uint64_t h, const char *png, float y, float dx, float dy, float loose, Png *out) {
+static bool shifted_text(uint64_t h, float y, float dx, float dy, float loose, Png *out) {
     static const char text[] = "Shift 0.25 px";
     TextRun t = run(60, y, 320, 40, 0, sizeof(text) - 1, 24, 0);
     t.shift = (blood_f32x2){ dx, dy };
     t.loose = loose;
     smoke_present_basic(h, NULL, 0, &t, 1, (const uint8_t *)text, sizeof(text) - 1, NULL, 0, NULL, 0, 2u, 0);
-    return blood_ui_screenshot(h, (const uint8_t *)png, strlen(png)) == 1 && load_png(png, out);
+    return host_pixels(h, out);
 }
 
 // Where the frame's text is: the centre of its coverage, in pixels, and how much there is. On a
@@ -4707,18 +4333,18 @@ static double ink_centre(const Png *p, double *cx, double *cy) {
 // Text in motion: a run shifted by whole pixels is its rest moved, pixel for pixel; shifted by a
 // fraction of a pixel, across or down, its ink moves by that fraction; and a fully loose run sits
 // where its rect says rather than on the pixel its rest rounds to.
-static bool verify_text_shift(const char *png) {
+static bool verify_text_shift(void) {
     static const char title[] = "Shift";
-    uint64_t h = blood_ui_open(W_PT, H_PT, (const uint8_t *)title, sizeof(title) - 1, UI_WINDOW_FLOATING_PANEL | UI_WINDOW_START_HIDDEN);
+    uint64_t h = blood_ui_open(W_PT, H_PT, (const uint8_t *)title, sizeof(title) - 1, UI_WINDOW_START_HIDDEN);
     if (!h) return false;
     Png rest = { 0 }, at = { 0 };
     double rx = 0, ry = 0, x = 0, y = 0;
-    bool ok = shifted_text(h, png, 100.3f, 0, 0, 0, &rest);
+    bool ok = shifted_text(h, 100.3f, 0, 0, 0, &rest);
     double rink = ok ? ink_centre(&rest, &rx, &ry) : 0;
     ok = ok && rink > 500;
 
     // 1.5 points right and 1 up is 3 pixels and 2: the same pixels, 3 right and 2 up.
-    ok = ok && shifted_text(h, png, 100.3f, 1.5f, -1.0f, 0, &at) && at.w == rest.w && at.h == rest.h;
+    ok = ok && shifted_text(h, 100.3f, 1.5f, -1.0f, 0, &at) && at.w == rest.w && at.h == rest.h;
     size_t moved = 0, wrong = 0;
     for (size_t py = 2; ok && py < rest.h; py++) for (size_t px = 0; px + 3 < rest.w; px++) {
         const uint8_t *a = rest.px + (py * rest.w + px) * 4, *b = at.px + ((py - 2) * at.w + px + 3) * 4;
@@ -4730,7 +4356,7 @@ static bool verify_text_shift(const char *png) {
 
     static const float steps[8][2] = { { 0.125f, 0 }, { 0.25f, 0 }, { 0.4f, 0 }, { 0, 0.125f }, { 0, 0.3f }, { 0.3f, 0.2f }, { -0.3f, -0.45f }, { 2.3f, 1.7f } };
     for (int i = 0; ok && i < 8; i++) {
-        ok = shifted_text(h, png, 100.3f, steps[i][0], steps[i][1], 0, &at);
+        ok = shifted_text(h, 100.3f, steps[i][0], steps[i][1], 0, &at);
         double ink = ok ? ink_centre(&at, &x, &y) : 0;
         ok = ok && fabs(x - rx - 2.0 * steps[i][0]) < 0.03 && fabs(y - ry - 2.0 * steps[i][1]) < 0.03 && fabs(ink - rink) < 0.01 * rink;
         free(at.px); at.px = NULL;
@@ -4739,74 +4365,15 @@ static bool verify_text_shift(const char *png) {
     // Loose, the run is within the rest's rounding of it (a quarter pixel across, half down), and
     // follows its rect by an eighth and a quarter of a pixel, which no rest does.
     double lx = 0, ly = 0;
-    ok = ok && shifted_text(h, png, 100.3f, 0, 0, 1, &at);
+    ok = ok && shifted_text(h, 100.3f, 0, 0, 1, &at);
     ok = ok && ink_centre(&at, &lx, &ly) > 500 && fabs(lx - rx) < 0.30 && fabs(ly - ry) < 0.55;
     free(at.px); at.px = NULL;
-    ok = ok && shifted_text(h, png, 100.3f + 0.125f, 0.0625f, 0, 1, &at);
+    ok = ok && shifted_text(h, 100.3f + 0.125f, 0.0625f, 0, 1, &at);
     ok = ok && ink_centre(&at, &x, &y) > 500 && fabs(x - lx - 0.125) < 0.05 && fabs(y - ly - 0.25) < 0.03;
     free(at.px);
     free(rest.px);
     blood_ui_close(h);
     return ok;
-}
-
-#ifdef UI_METAL_TEST
-extern uint32_t ui_shell_test_hotkey_sig(uint64_t host);
-#endif
-
-// Exercises hotkey table growth past 32 slots, replacement, slot reuse, sibling isolation,
-// adopt cleanup/signature rotation, re-growth from an empty table, and close with live entries.
-static bool verify_growable_hotkeys(void) {
-    static const char title_a[] = "hk-grow-a";
-    static const char title_b[] = "hk-grow-b";
-    const uint64_t hk_flags = UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X;
-    uint64_t a = blood_ui_open(64u, 64u, (const uint8_t *)title_a, sizeof(title_a) - 1u, hk_flags);
-    if (a == 0uLL) return false;
-    uint64_t b = blood_ui_open(64u, 64u, (const uint8_t *)title_b, sizeof(title_b) - 1u, hk_flags);
-    if (b == 0uLL) {
-        (void)blood_ui_close(a);
-        return false;
-    }
-
-    bool ok = true;
-    // 150 distinct hotkeys cross 0 -> 32 -> 64 -> 128 -> 256.
-    for (uint64_t hk_id = 100uLL; hk_id <= 249uLL && ok; hk_id++) {
-        ok = blood_ui_register_hotkey(a, hk_id, 49uLL, UI_MOD_CTRL | UI_MOD_OPT) == 1uLL;
-    }
-    ok = ok && blood_ui_register_hotkey(a, 150uLL, 40uLL, UI_MOD_CMD) == 1uLL;
-    ok = ok && blood_ui_unregister_hotkey(a, 120uLL) == 1uLL;
-    ok = ok && blood_ui_unregister_hotkey(a, 120uLL) == 0uLL;
-    ok = ok && blood_ui_register_hotkey(a, 999uLL, 49uLL, UI_MOD_CMD | UI_MOD_SHIFT) == 1uLL;
-    ok = ok && blood_ui_register_hotkey(b, 100uLL, 49uLL, UI_MOD_CMD) == 1uLL;
-
-#ifdef UI_METAL_TEST
-    uint32_t sig_a0 = ui_shell_test_hotkey_sig(a);
-    uint32_t sig_b = ui_shell_test_hotkey_sig(b);
-    ok = ok && sig_a0 != 0u && sig_b != 0u && sig_a0 != sig_b;
-#endif
-
-    ok = ok && blood_ui_adopt(a) == a;
-
-#ifdef UI_METAL_TEST
-    uint32_t sig_a1 = ui_shell_test_hotkey_sig(a);
-    ok = ok && sig_a1 != 0u && sig_a1 != sig_a0 && sig_a1 != sig_b;
-#endif
-
-    for (uint64_t hk_id = 100uLL; hk_id <= 249uLL && ok; hk_id++) {
-        ok = blood_ui_unregister_hotkey(a, hk_id) == 0uLL;
-    }
-    ok = ok && blood_ui_unregister_hotkey(a, 999uLL) == 0uLL;
-    ok = ok && blood_ui_unregister_hotkey(b, 100uLL) == 1uLL;
-
-    // Re-grow from the freed NULL/0 table after adopt and leave 64 live entries for close.
-    for (uint64_t hk_id = 500uLL; hk_id <= 564uLL && ok; hk_id++) {
-        ok = blood_ui_register_hotkey(a, hk_id, 49uLL, UI_MOD_OPT) == 1uLL;
-    }
-    ok = ok && blood_ui_unregister_hotkey(a, 532uLL) == 1uLL;
-
-    uint64_t close_a = blood_ui_close(a);
-    uint64_t close_b = blood_ui_close(b);
-    return ok && close_a == 0uLL && close_b == 0uLL;
 }
 
 #ifdef UI_METAL_TEST
@@ -4914,7 +4481,7 @@ int main(int argc, char **argv) {
             bool shaders = verify_shader_startup() && verify_shader_fixes();
             bool growth = verify_instance_growth();
             bool system_mono = verify_system_mono();
-            printf("metallib_reload=%s instance_growth=%s system_mono=%s\n", shaders ? "ok" : "FAILED", growth ? "ok" : "FAILED", system_mono ? "ok" : "FAILED");
+            printf("shaders=%s instance_growth=%s system_mono=%s\n", shaders ? "ok" : "FAILED", growth ? "ok" : "FAILED", system_mono ? "ok" : "FAILED");
             bool labels = verify_label_changes();
             bool fonts_mt = verify_font_concurrency();
             bool trace = verify_metal_trace();
@@ -4956,11 +4523,11 @@ int main(int argc, char **argv) {
     if (!png) { fprintf(stderr, "usage: smoke_mac --headless-render out.png [--frames N]\n"); return 2; }
     for (int i = 1; i < argc; i++) if (strcmp(argv[i], "--large-glyphs") == 0)
         return verify_large_glyphs(png) ? 0 : 1;
-    bool hooks_ok = verify_hooks_headless(png, frames_arg);
-    bool shift_ok = verify_text_shift(png);
+    bool hooks_ok = verify_hooks_headless(frames_arg);
+    bool shift_ok = verify_text_shift();
     setenv("BLOOD_UI_HEADLESS_SCRIPT", "1", 1);
     static const char title[] = "UI Smoke";
-    uint64_t host = blood_ui_open(W_PT, H_PT, (const uint8_t *)title, sizeof(title) - 1, UI_WINDOW_STANDARD);
+    uint64_t host = blood_ui_open(W_PT, H_PT, (const uint8_t *)title, sizeof(title) - 1, 0u);
     if (!host) { fprintf(stderr, "smoke_mac: no host\n"); return 2; }
 
     static const char family[] = "Avenir Next";
@@ -4984,24 +4551,7 @@ int main(int argc, char **argv) {
     uint64_t short_ok = blood_ui_image(host, 0, rgba, 16, 64, 64);
     uint64_t full = blood_ui_toggle_fullscreen(host);
     uint64_t shown = blood_ui_set_visible(host, 1);
-    uint64_t hk_add = blood_ui_register_hotkey(host, 7, 49, UI_MOD_CTRL | UI_MOD_OPT);
-    uint64_t hk_swap = blood_ui_register_hotkey(host, 7, 40, UI_MOD_CMD);
-    uint64_t hk_two = blood_ui_register_hotkey(host, 9, 49, UI_MOD_CMD);
-    uint64_t hk_drop = blood_ui_unregister_hotkey(host, 9);
-    uint64_t hk_gone = blood_ui_unregister_hotkey(host, 9);
-    bool hk_extra = true;
-    for (uint64_t hk_id = 1000uLL; hk_id < 1040uLL; hk_id++) {
-        if (blood_ui_register_hotkey(host, hk_id, 49, UI_MOD_CTRL | UI_MOD_OPT) != 1) hk_extra = false;
-    }
-    for (uint64_t hk_id = 1000uLL; hk_id < 1040uLL; hk_id++) {
-        if (blood_ui_unregister_hotkey(host, hk_id) != 1) hk_extra = false;
-    }
-    bool hk_ok = shown == 1 && hk_add == 1 && hk_swap == 1 && hk_two == 1 && hk_drop == 1 && hk_gone == 0
-        && hk_extra && verify_growable_hotkeys();
-    bool ext_ok = bind_externals(host);
-
-    // Chrome helpers: CoreText measurement (proportional, scaled, mono, custom family/file), haptics,
-    // screen-share privacy, and Dock icon visibility.
+    // CoreText measurement: proportional, scaled, mono, and a family and a file of one's own.
     static const char m_sample[] = "Blood UI";
     static const char m_narrow[] = "iiiiiiii";
     static const char m_wide[]   = "WWWWWWWW";
@@ -5044,23 +4594,10 @@ int main(int argc, char **argv) {
     bool exact_size_ok = true, measure_key_ok = true, colon_ok = true;
     bool text_cache_ok = true, label_cache_ok = true;
 #endif
-    bool chrome_ok = measure_ok && measure_key_ok
-        && blood_ui_haptic(host, UI_HAPTIC_ALIGNMENT) == 1
-        && blood_ui_haptic(host, UI_HAPTIC_LEVEL_CHANGE) == 1
-        && blood_ui_haptic(host, UI_HAPTIC_GENERIC) == 1
-        && blood_ui_haptic(host, 99) == 0 && blood_ui_haptic(0, 0) == 0
-        && blood_ui_set_screen_share_private(host, 1) == 1
-        && blood_ui_set_screen_share_private(host, 0) == 1
-        && blood_ui_set_screen_share_private(host, 2) == 0
-        && blood_ui_set_dock_icon_visible(host, 0) == 1
-        && blood_ui_set_dock_icon_visible(host, 1) == 1
-        && blood_ui_set_dock_icon_visible(host, 2) == 0;
-
     // Text table: [0..17) "Blood UI on macOS", [17..22) "chalk", [22..31) "let x = 1",
     // [31..40) "star.fill", [40..46) "folder", [46..50) U+1F525 fire emoji, [50..53) "txt".
     static const char text[] = "Blood UI on macOS" "chalk" "let x = 1" "star.fill" "folder" "\xF0\x9F\x94\xA5" "txt";
-    uint64_t evicted_prewarm = 0, evicted_miss = 99;
-    uint32_t keys = 0, frames = 0, ticks = 0, hotkeys = 0;
+    uint32_t keys = 0, frames = 0, ticks = 0;
     bool quit = false;
     HostEvent ev[8];
     while (!quit && frames < 100000) {
@@ -5069,7 +4606,6 @@ int main(int argc, char **argv) {
         for (uint64_t i = 0; i < n; i++) {
             if (ev[i].kind == 7 || ev[i].kind == 8) keys++;
             if (ev[i].kind == 1) ticks++;
-            if (ev[i].kind == UI_EV_HOTKEY) hotkeys += ev[i].a == 7 ? 1u : 100u;
             if (ev[i].kind == 10) quit = true;
             t_ns = ev[i].t_ns;
         }
@@ -5103,7 +4639,6 @@ int main(int argc, char **argv) {
         img.uv = (blood_f32x4){ 0, 0, 1, 1 };
         img.tint = (blood_f16x4){ 1, 1, 1, 1 };
         img.image = (uint32_t)image;
-        ImageInst imgs[6] = { img, ext_tile(1, 164), ext_tile(2, 200), ext_tile(3, 236), ext_tile(4, 272), ext_tile(5, 308) };
         IconRun icons[4];
         memset(icons, 0, sizeof(icons));
         icons[0].rect = (blood_f32x4){ 180, 64, 28, 28 };
@@ -5124,13 +4659,9 @@ int main(int argc, char **argv) {
         icons[3].kind = UI_ICON_PREWARM;
 
         if (frames == 0) {
-            smoke_present_basic(host, quads, qn, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, imgs, 6, 2u, 0);
+            smoke_present_basic(host, quads, qn, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, &img, 1, 2u, 0);
         } else {
-            blood_ui_present_frame(host, quads, qn, tris, 1, icons, 4, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, imgs, 6, NULL, 0, 2u, 0);
-        }
-        if (frames == 10) {
-            evicted_prewarm = blood_ui_evict_icon(host, (const uint8_t *)"txt", 3);
-            evicted_miss = blood_ui_evict_icon(host, (const uint8_t *)"no_such_icon_key", 16);
+            blood_ui_present_frame(host, quads, qn, tris, 1, icons, 4, runs, 3, (const uint8_t *)text, sizeof(text) - 1, strokes, 2, &img, 1, NULL, 0, 2u, 0);
         }
         frames++;
     }
@@ -5152,13 +4683,6 @@ int main(int argc, char **argv) {
             if (hi - lo > 60) coloured++;
         }
     }
-    // Each bound slot shows its colour across its tile's middle (16x16 pt, 1024 px); the cleared one nothing.
-    size_t ext_r = loaded ? tinted(&p, 172, 188, 16, 16, 0) : 0;
-    size_t ext_g = loaded ? tinted(&p, 208, 188, 16, 16, 1) : 0;
-    size_t ext_b = loaded ? tinted(&p, 244, 188, 16, 16, 2) : 0;
-    size_t ext_y = loaded ? tinted(&p, 280, 188, 16, 16, 3) : 0;
-    size_t ext_gone = loaded ? lit(&p, 308, 180, 32, 32) : 1;
-    bool slots_ok = ext_ok && ext_r > 1000 && ext_g > 1000 && ext_b > 1000 && ext_y > 1000 && ext_gone == 0;
     // Verify BGRA8 icon atlas runs: cyan SF Symbol (180,64), colored folder icon (220,64), and warm
     // full-color AppleColorEmoji (260,64).
     size_t sym_px = 0, file_px = 0, emoji_px = 0;
@@ -5182,19 +4706,18 @@ int main(int argc, char **argv) {
     }
     size_t tri_px = loaded ? lit(&p, 358, 102, 24, 38) : 0;
     size_t glow_px = loaded ? lit(&p, 404, 110, 28, 28) : 0;
-    bool icons_ok = sym_px > 120 && file_px > 120 && emoji_px > 120 && evicted_prewarm >= 1 && evicted_miss == 0 && tri_px > 100 && glow_px > 100;
+    bool icons_ok = sym_px > 120 && file_px > 120 && emoji_px > 120 && tri_px > 100 && glow_px > 100;
     free(p.px);
     bool ok = hooks_ok && shift_ok && fam_ok == 1 && file_ok == 1 && miss_ok == 0 && image == 1 && again == 1 && spare == 2 && freed == 1
-        && short_ok == 0 && full == 0 && keys == 6 && hk_ok && hotkeys == 1 && ticks > 100 && frames > 100 && loaded
+        && short_ok == 0 && full == 0 && shown == 1 && keys == 6 && ticks > 100 && frames > 100 && loaded
         && pic > 30000 && coloured > 30000 && words > 500 && chalk > 200 && lines > 500
-        && slots_ok && chrome_ok && icons_ok &&
+        && measure_ok && measure_key_ok && icons_ok &&
         metrics_ok && exact_size_ok && colon_ok && text_cache_ok && label_cache_ok;
     printf("text_phase1: font_metrics=%s exact_size=%s tabular_colon=%s frame_cache=%s raster_scratch=%s label_cache=%s\n",
            metrics_ok ? "ok" : "FAILED", exact_size_ok ? "ok" : "FAILED", colon_ok ? "ok" : "FAILED",
            text_cache_ok ? "ok" : "FAILED", text_cache_ok ? "ok" : "FAILED", label_cache_ok ? "ok" : "FAILED");
-    printf("smoke_mac: family=%llu file=%llu missing=%llu image=%llu replace=%llu spare=%llu freed=%llu short=%llu fullscreen=%llu hotkey_lifecycle=%s hotkeys=%u keys=%u ticks=%u frames=%u png=%zux%zu image_px=%zu coloured=%zu title_px=%zu chalk_px=%zu stroke_px=%zu ext_slots=%s ext_px=%zu/%zu/%zu/%zu cleared_px=%zu chrome=%s icons=%s icon_px=%zu/%zu/%zu hooks=%s text_shift=%s evicted=%llu -> %s\n",
-           fam_ok, file_ok, miss_ok, image, again, spare, freed, short_ok, full, hk_ok ? "ok" : "FAILED", hotkeys, keys, ticks, frames, p.w, p.h, pic, coloured, words, chalk, lines,
-           slots_ok ? "ok" : "FAILED", ext_r, ext_g, ext_b, ext_y, ext_gone,
-           chrome_ok ? "ok" : "FAILED", icons_ok ? "ok" : "FAILED", sym_px, file_px, emoji_px, hooks_ok ? "ok" : "FAILED", shift_ok ? "ok" : "FAILED", evicted_prewarm, ok ? "ok" : "FAILED");
+    printf("smoke_mac: family=%llu file=%llu missing=%llu image=%llu replace=%llu spare=%llu freed=%llu short=%llu fullscreen=%llu keys=%u ticks=%u frames=%u png=%zux%zu image_px=%zu coloured=%zu title_px=%zu chalk_px=%zu stroke_px=%zu measure=%s icons=%s icon_px=%zu/%zu/%zu hooks=%s text_shift=%s -> %s\n",
+           fam_ok, file_ok, miss_ok, image, again, spare, freed, short_ok, full, keys, ticks, frames, p.w, p.h, pic, coloured, words, chalk, lines,
+           measure_ok && measure_key_ok ? "ok" : "FAILED", icons_ok ? "ok" : "FAILED", sym_px, file_px, emoji_px, hooks_ok ? "ok" : "FAILED", shift_ok ? "ok" : "FAILED", ok ? "ok" : "FAILED");
     return ok ? 0 : 1;
 }

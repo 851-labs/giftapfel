@@ -29,8 +29,7 @@ namespace ui
 
 /// A key the shell delivers: the named keys, function keys `F { n }` (`n` in `1..=12`), every
 /// other character as `Char`, its Unicode scalar (with Shift already applied, lowercase under Cmd
-/// or Ctrl), and a system-wide hotkey as `Hotkey`, the id it was registered under
-/// (`MacShell.register_hotkey`), bound like any key.
+/// or Ctrl).
 @derive(Eq, Show, Hash, Copy)
 pub enum KeyIn {
     Tab
@@ -50,7 +49,6 @@ pub enum KeyIn {
     Down
     F { n: u8 }
     Char { ch: u32 }
-    Hotkey { id: u32 }
     /// A text command that a person put on a key of their own. Only sent while an editor has the caret.
     Command { does: ui.TextCommand }
 }
@@ -2637,7 +2635,7 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
         }
         ui.Input.Key { key, mods } => {
             let taken = ui.bound_early_key_slot(w, key, mods) is .Some(_) || ui.bound_owned_key_slot(w, key, mods) is .Some(_)
-            if !(key is ui.KeyIn.Hotkey { .. }) && !taken {
+            if !taken {
                 if focused_input_target(w) is .Some((tgt, rect)) {
                     let meta = d.input_meta
                     let kind: ui.InputKind = if meta.from_text && meta.text_scalar != 0u32 {
@@ -3087,20 +3085,18 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
             return (move d, move pr)
         }
         ui.Input.Key { key, .. } => {
-            if !(key is ui.KeyIn.Hotkey { .. }) {
-                let needs_sync = match focused_input_target(w) {
-                    .Some((tgt, _)) => w.eph.input_focused != .Some(tgt)
-                    .None => w.eph.input_focused is .Some(_)
-                }
-                if needs_sync {
-                    match try_sync_input_focus(mut d, mut w) {
-                        .Some(p) => {
-                            w.input_stashed = .Some(clone_input(ev))
-                            d.input_flags = d.input_flags | INP_RESUME_STASHED | INP_SYNC_BEFORE_RESUME
-                            return (move d, move p)
-                        }
-                        .None => ()
+            let needs_sync = match focused_input_target(w) {
+                .Some((tgt, _)) => w.eph.input_focused != .Some(tgt)
+                .None => w.eph.input_focused is .Some(_)
+            }
+            if needs_sync {
+                match try_sync_input_focus(mut d, mut w) {
+                    .Some(p) => {
+                        w.input_stashed = .Some(clone_input(ev))
+                        d.input_flags = d.input_flags | INP_RESUME_STASHED | INP_SYNC_BEFORE_RESUME
+                        return (move d, move p)
                     }
+                    .None => ()
                 }
             }
             let p = route_input_after_prefix(mut d, mut w, ev)
@@ -4013,7 +4009,7 @@ namespace ui.engine
 
 /// Reports whether an admitted, unoccluded, focused scene-edited single-line field (not behind a
 /// displayed full-viewport modal, and excluding `View.platform_field`) claims `(key, mods)` ahead
-/// of window and scope `View.key` shortcuts (after focus-owned `View.on_key` and non-`Hotkey`
+/// of window and scope `View.key` shortcuts (after focus-owned `View.on_key` and
 /// `View.on_input`). Mirrors `own_key` and `own_edit`, leaving `Tab`, `Enter`, `Escape`, and
 /// empty-selection copy/cut to `View.key`.
 priv fn focused_field_claims_key<Msg>(scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> bool {
@@ -4039,7 +4035,7 @@ priv fn plain_field_key(key: ui.KeyIn, mods: ui.Mods) -> bool {
         .Up | .Down => std.os.macos()
         .Tab | .Enter | .Escape | .Backspace | .Insert | .Delete
             | .Home | .End | .PageUp | .PageDown | .Left | .Right
-            | .F | .Hotkey | .Command => false
+            | .F | .Command => false
     }
 }
 

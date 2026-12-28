@@ -1,6 +1,5 @@
 /// The part of an in-process shell that has no host: the frame state a window carries, the flags
-/// and sidebar width its present sends, and the one `HostEvent` decoder both native shells share.
-/// `Window` adds the unified `WindowHost` service and capability mask on top of this core.
+/// and sidebar width its present sends, and the `HostEvent` decoder. `Window` adds `WindowHost` on top of this core.
 namespace ui.engine
 
 pub const EV_TICK: u32 = 1u32
@@ -15,7 +14,6 @@ pub const EV_TEXT: u32 = 8u32
 /// A choice in a native menu, alert or file panel: `mods` = `ANSWER_*`, `a` = the item or button (`0` = dismissed), `b` = the request.
 pub const EV_MENU: u32 = 9u32
 pub const EV_QUIT: u32 = 10u32
-pub const EV_HOTKEY: u32 = 11u32
 pub const EV_BLUR: u32 = 12u32
 pub const EV_FOCUS: u32 = 13u32
 pub const EV_MODS: u32 = 14u32
@@ -35,11 +33,8 @@ pub const EV_PINCH: u32 = 23u32
 pub const COMMIT_COMPOSED: u32 = 1u32
 /// Auto-repeat flag on `EV_KEY`, `EV_TEXT`, and uncomposed `EV_COMMIT` (`UI_MOD_REPEAT` in `ui_host_abi.h`).
 pub const MOD_REPEAT: u32 = 16u32
-/// Non-zero rejection code returned by `WindowHost.close` when a windowed surface is closed
-/// off its owning UI thread. Returned by macOS (off the main thread) and Windows (off the owning
-/// UI thread; also sets ERROR_ACCESS_DENIED), matching `UI_CLOSE_WRONG_THREAD` in `ui_host_abi.h`;
-/// Linux still closes on the calling thread and returns `0`. Headless shells may be closed from
-/// any thread once externally serialized.
+/// What `WindowHost.close` returns when a window is closed off the main thread (`UI_CLOSE_WRONG_THREAD` in
+/// `ui_host_abi.h`). Headless shells may be closed from any thread once externally serialized.
 pub const CLOSE_WRONG_THREAD: u64 = 1u64
 
 /// `EV_SCROLL` `mods` packing (bits 16..22; bits 0..3 remain modifier keys; `0` leaves discrete
@@ -166,7 +161,6 @@ pub struct ShellCore {
     priv handle: u64
     theme: ui.tokens.Theme
     fb: ui.engine.FrameBuffers
-    gpu: RenderQueue
     sidebar_w: f32
     /// Number of frames encoded; not a receipt from the display.
     presented: u64
@@ -205,7 +199,6 @@ pub struct ShellCore {
 pub fn ShellCore.new(handle: u64, theme: ui.tokens.Theme) -> ui.engine.ShellCore requires handle == 0u64 {
     ui.engine.ShellCore {
         handle: 0u64
-        gpu: RenderQueue.new(1)
         theme
         fb: ui.engine.FrameBuffers.new()
         sidebar_w: 0.0
@@ -226,19 +219,17 @@ pub fn ShellCore.open_host(w: u64, h: u64, title: [u8], flags: u64, theme: ui.to
     let handle = ui.WindowHost.open(w, h, title, open_flags)
     let core = ui.engine.ShellCore.new(0u64, theme)
     core.handle = handle
-    if handle != 0u64 { core.gpu.plan.device_gen = handle }
     core
 }
 
 /// Adopts an existing live native host handle into a fresh `ShellCore`; falls back to a
-/// headless core (`device_gen == 1`) when `handle` is zero or `WindowHost.adopt` rejects it.
+/// headless core when `handle` is zero or `WindowHost.adopt` rejects it.
 /// Windowed surfaces must be adopted on their owning UI thread; headless shells may be adopted
 /// and closed from any thread when operations on the handle are externally serialized.
 pub fn ShellCore.adopt_host(handle: u64, theme: ui.tokens.Theme) -> ui.engine.ShellCore needs { ui.WindowHost } {
     let adopted = if handle != 0u64 { ui.WindowHost.adopt(handle) } else { 0u64 }
     let core = ui.engine.ShellCore.new(0u64, theme)
     core.handle = adopted
-    if adopted != 0u64 { core.gpu.plan.device_gen = adopted }
     core
 }
 
@@ -302,7 +293,6 @@ pub fn ShellCore.encode(mut c: ui.engine.ShellCore, decl: ui.engine.Decl, shown:
     ui.engine.grow_vec(mut c.last_runs, c.fb.runs.cap())
     c.runs_fresh = true
     c.loose_applied = false
-    c.plan_frame()
     c.presented = c.presented + 1u64
     c.last_kind = kind
     let surf_changed = ui.engine.surfaces_differ(c.last_surfaces.view_of(), shown.surfaces.view_of())
@@ -534,8 +524,6 @@ pub fn HostEvent.input(ev: ui.engine.HostEvent, pointer_x: f32, pointer_y: f32) 
         Option<ui.Input>.Some { value: ui.Input.Key { key: ui.engine.mac_key(ev.a), mods: ui.engine.mac_mods(ev.mods) } }
     } else if ev.kind == ui.engine.EV_TEXT && ev.b > 0 {
         Option<ui.Input>.Some { value: ui.Input.Key { key: ui.engine.mac_key(ev.b), mods: ui.engine.mac_mods(ev.mods) } }
-    } else if ev.kind == ui.engine.EV_HOTKEY {
-        Option<ui.Input>.Some { value: ui.Input.Key { key: ui.KeyIn.Hotkey { id: ev.a.to_u32() } } }
     } else if ev.kind == ui.engine.EV_SELECT && ev.a >= 0 && ev.b >= ev.a {
         Option<ui.Input>.Some { value: ui.Input.Select { lo: ev.a.to_u32(), hi: ev.b.to_u32() } }
     } else if ev.kind == ui.engine.EV_BLUR {
@@ -1075,7 +1063,7 @@ namespace ui.engine
 pub fn ev_needs_routes(ev: ui.engine.HostEvent) -> bool {
     // Only non-positional events (key/text/IME/a11y) step pending routes mid-batch; positional
     // pointer events must target the last presented geometry instead of an unsubmitted layout.
-    ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP || ev.kind == ui.engine.EV_MODS || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_HOTKEY
+    ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP || ev.kind == ui.engine.EV_MODS || ev.kind == ui.engine.EV_TEXT
         || ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT || ev.kind == ui.engine.EV_A11Y_ACTION
         || ev.kind == ui.engine.EV_CONTROL || ev.kind == ui.engine.EV_CONTROL_TEXT
 }

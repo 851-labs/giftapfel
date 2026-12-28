@@ -2,8 +2,7 @@
 /// `-fobjc-arc -Wall -Wextra -Werror` and refuses them without ARC (they release by assignment, so
 /// manual retain/release would leak every texture), and links them with `mac/smoke_mac.m`, which
 /// drives every `blood_ui_*` entry headless through real Metal and checks the PNG it renders.
-/// It also judges `shaders.metal.inc` with Apple's own Metal compiler. Off macOS there is no AppKit or
-/// Metal to judge, so these tests pass without running.
+/// It also judges `shaders.metal.inc` with Apple's own Metal compiler.
 namespace ui.mac_smoke_tests
 
 priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
@@ -12,37 +11,18 @@ priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { 
     std.sys.Process.run_status(cmd)?
 }
 
-test "Mac hosts compile under Apple clang with current and macOS 14 SDK availability and refuse to build without ARC" {
+test "Mac hosts compile under Apple clang and refuse to build without ARC" {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        let td = std.r#test.TempDir.with_prefix("ui_mac_sdk_math_mode")?
-        defer std.r#test.TempDir.close_quiet(move td)
-        let wrapper = td.join("metal_math_mode.m")?
-        std.sys.write_text(wrapper,
-            "#import <Metal/Metal.h>\n#pragma GCC poison mathMode MTLMathModeSafe\n#include \"pkg/ui/mac/metal_mac.m\"\n"
-        )?
         for file in ["pkg/ui/mac/shell_mac.m", "pkg/ui/mac/metal_mac.m", "pkg/ui/mac/a11y_mac.m", "pkg/ui/mac/smoke_mac.m"] {
             let out = run(["xcrun", "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", file.clone()])?
             assert out.status is std.sys.Exit.Code { code: 0 }
             let mrc = run(["xcrun", "clang", "-std=c23", "-fno-objc-arc", "-fsyntax-only", file.clone()])?
             assert !(mrc.status is std.sys.Exit.Code { code: 0 }) && mrc.stderr.contains("pkg/ui/mac requires -fobjc-arc")
         }
-        let sdk14 = run([
-            "xcrun", "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
-            "-D__MAC_OS_X_VERSION_MIN_REQUIRED=150000", "-D__MAC_OS_X_VERSION_MAX_ALLOWED=140000",
-            "-target", "arm64-apple-macosx15.0", "-I.", "-Ipkg/ui/mac", "-fsyntax-only", wrapper.clone(),
-        ])?
-        assert sdk14.status is .Code(0)
-        let sdk15_poisoned = run([
-            "xcrun", "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
-            "-D__MAC_OS_X_VERSION_MIN_REQUIRED=150000", "-D__MAC_OS_X_VERSION_MAX_ALLOWED=150000",
-            "-target", "arm64-apple-macosx15.0", "-I.", "-Ipkg/ui/mac", "-fsyntax-only", wrapper,
-        ])?
-        assert !(sdk15_poisoned.status is .Code(0)) && sdk15_poisoned.stderr.contains("poisoned")
     }
 }
 
 test "the embedded macOS Metal library is current with both its ABI and its shader source" {
-    if std.os.target_os() != 1 { return }
     provide { std.sys.SystemProcess } {
         let out = run(["sh", "pkg/ui/mac/build-metallib.sh", "--check"])?
         assert out.status is std.sys.Exit.Code { code: 0 }
@@ -60,7 +40,7 @@ test "shaders.metal.inc compiles under xcrun metal -Wall -Werror" {
     }
 }
 
-test "the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG" {
+test "the headless Mac host renders fonts, an uploaded image and moving strokes through real Metal into a checked PNG" {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_smoke")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -75,16 +55,14 @@ test "the headless Mac host renders fonts, an uploaded image and moving strokes,
         ])?
         assert built.status is std.sys.Exit.Code { code: 0 }
         let startup = run([bin.clone(), "--metal-startup"])?
-        assert startup.stdout.contains("metallib_reload=ok instance_growth=ok")
+        assert startup.stdout.contains("shaders=ok instance_growth=ok")
         assert startup.stdout.contains("label_changes=ok font_concurrency=ok")
         assert startup.stdout.contains("overlay_lifecycle=ok")
         assert startup.stdout.contains("color_emoji=ok")
         assert startup.status is std.sys.Exit.Code { code: 0 }
         let out = run([bin.clone(), "--headless-render", png.clone(), "--frames", "180"])?
         assert out.stdout.contains("keys=6 ") && out.stdout.contains("frames=180 ")
-        assert out.stdout.contains("hotkey_lifecycle=ok hotkeys=1 ")
-        assert out.stdout.contains("ext_slots=ok ") && out.stdout.contains("cleared_px=0 ")
-        assert out.stdout.contains("chrome=ok icons=ok ") && out.stdout.contains("text_shift=ok ") && out.stdout.contains("evicted=1 -> ok")
+        assert out.stdout.contains("measure=ok icons=ok ") && out.stdout.contains("text_shift=ok -> ok")
         assert out.stdout.contains("text_phase1: font_metrics=ok exact_size=ok tabular_colon=ok frame_cache=ok raster_scratch=ok")
         assert out.status is std.sys.Exit.Code { code: 0 }
         let large_cmd = std.sys.command(bin)

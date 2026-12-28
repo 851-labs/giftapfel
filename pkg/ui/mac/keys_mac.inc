@@ -57,8 +57,6 @@ static uint32_t plain_letter(NSEvent *e) {
     return ch;
 }
 
-static bool event_is_close_key(NSEvent *e) { return chord_key(e) == 'w'; }
-
 // Keys a menu item or the system can have as a shortcut. The arrows, Home and their neighbors count as function
 // keys to AppKit, but on their own they move around in the app.
 static bool may_be_shortcut(NSEvent *e) {
@@ -86,11 +84,8 @@ static bool is_editing_chord(NSEvent *e) {
 // Offers a key to the menu bar and to the system's own shortcuts, such as Cmd+` for the next window. AppKit does
 // that on the way to the first responder, and a key nobody took arrives at our view. With other views in the
 // window only the menu bar is asked, or a web page below an overlay could take the key.
-// `skip_close_key` is for a Cmd chord to a tabbed window that is not the key one: closing would take the wrong one.
-static bool menu_takes_key(NSEvent *e, bool skip_close_key, bool alone) {
+static bool menu_takes_key(NSEvent *e, bool alone) {
     if (is_editing_chord(e)) return false;
-    bool command = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
-    if (skip_close_key && command && event_is_close_key(e)) return false;
     if (!alone || ![e.window.firstResponder isKindOfClass:UiMetalView.class]) {
         return [NSApp.mainMenu performKeyEquivalent:e];
     }

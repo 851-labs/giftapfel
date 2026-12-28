@@ -302,13 +302,7 @@ priv fn ov_hit_app_draw(a: OvHitApp, mut v: ui.View<OvHitMsg>) {
 test "Window stages projected overlay hit rects for decorative, floating-pill, clear-modal, and deferred frames" {
     let app = OvHitApp {}
     let w = ui.Scene.open<OvHitMsg>(32, 300.0, 200.0)
-    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
-
-    // Without CAP_LAYER_OVERLAY, staging stays empty and never marks dirty.
-    let no_cap = ui.Window.headless(ui.tokens.Theme.Dark)
-    ui.dispatch_with(mut w, mut app, .Set { mode: 3 }, ov_hit_app_draw, ov_hit_app_on)
-    let _ = w.step_with(app, mut no_cap, ui.OutlineText {}, ov_hit_app_draw)
-    assert no_cap.overlay_hits.len() == 0u64 && no_cap.overlay_hits_blocking == 0u64 && !no_cap.overlay_hits_dirty
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
 
     ui.dispatch_with(mut w, mut app, .Set { mode: 0 }, ov_hit_app_draw, ov_hit_app_on)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, ov_hit_app_draw)

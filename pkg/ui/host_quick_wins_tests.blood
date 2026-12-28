@@ -301,12 +301,10 @@ test "host_clipboard_write rejects zero/headless handles and native hosts allow 
     provide { ui.WindowHost } {
         assert !ui.engine.host_clipboard_write(0u64, "")
         assert !ui.engine.host_clipboard_write(0u64, "secret")
-        if !ui.host_capabilities().is_empty() {
-            let sh = ui.Window.open(128.0, 64.0, "clip-clear", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
-            defer sh.close()
-            assert sh.is_open()
-            assert !sh.clipboard_write("")
-        }
+        let sh = ui.Window.open(128.0, 64.0, "clip-clear", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+        defer sh.close()
+        assert sh.is_open()
+        assert !sh.clipboard_write("")
     }
 }
 

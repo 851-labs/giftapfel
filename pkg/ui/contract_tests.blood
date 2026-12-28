@@ -69,7 +69,7 @@ test "contract: headless Window and Retina2x SurfaceMode.Headless open and step 
     let k = w.step_with(app, mut h, ui.OutlineText {}, mini_app_draw)
     assert !(k is .Idle) && h.core.presented == 1u64
 
-    let h2 = ui.Window.headless_with(.Dark, .Headless { scale: .Retina2x }, ui.Capabilities.none())
+    let h2 = ui.Window.headless_with(.Dark, .Headless { scale: .Retina2x })
     assert h2.mode == ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x }
     let w2 = ui.Scene.open<u64>(32, 320.0, 200.0)
     w2.prefer(.Instant)
@@ -80,13 +80,11 @@ test "contract: headless Window and Retina2x SurfaceMode.Headless open and step 
         let sh = ui.Window.open(320.0, 200.0, "contract-headless", .Dark, .Headless { scale: .Retina2x })
         defer sh.close()
         assert sh.mode == ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x }
-        if !ui.host_capabilities().is_empty() {
-            assert sh.is_open()
-            let w3 = ui.Scene.open<u64>(32, 320.0, 200.0)
-            w3.prefer(.Instant)
-            let k3 = w3.step_host_with(app, mut sh, mini_app_draw)
-            assert !(k3 is .Idle)
-        }
+        assert sh.is_open()
+        let w3 = ui.Scene.open<u64>(32, 320.0, 200.0)
+        w3.prefer(.Instant)
+        let k3 = w3.step_host_with(app, mut sh, mini_app_draw)
+        assert !(k3 is .Idle)
     }
 }
 
@@ -263,14 +261,10 @@ test "contract: overlay blocks_input and SurfaceMode defaults hold" {
     assert app_pt.clicks == 1u64
 
     let std_m = ui.SurfaceMode.Standard {}
-    let flt_m = ui.SurfaceMode.FloatingPanel {}
-    let hud_m = ui.SurfaceMode.OverlayHud {}
     let hdl_m = ui.SurfaceMode.Headless {}
-    assert std_m == ui.SurfaceMode.Standard { start_hidden: false, unified_toolbar: false, tabbed: false, min_w_pt: 0.0, min_h_pt: 0.0 }
-    assert flt_m == ui.SurfaceMode.FloatingPanel { start_hidden: false, focus: ui.PanelFocus.NonActivating, ignores_mouse: false, min_w_pt: 0.0, min_h_pt: 0.0 }
-    assert hud_m == ui.SurfaceMode.OverlayHud { start_hidden: false, ignores_mouse: false }
+    assert std_m == ui.SurfaceMode.Standard { start_hidden: false, unified_toolbar: false, auxiliary: false, min_w_pt: 0.0, min_h_pt: 0.0 }
     assert hdl_m == ui.SurfaceMode.Headless { scale: ui.BackingScale.Retina2x, min_w_pt: 0.0, min_h_pt: 0.0 }
-    assert std_m != flt_m && flt_m != hud_m && hud_m != hdl_m && std_m != hud_m
+    assert std_m != hdl_m
 }
 
 @derive(Copy, Eq)

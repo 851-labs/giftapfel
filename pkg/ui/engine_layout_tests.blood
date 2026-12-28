@@ -90,7 +90,6 @@ test "host memo compares bytes, fonts and wrap widths exactly and never answers 
 
 test "a host change invalidates cached measurements and mutable font slots always see their current binding" {
     provide { ui.WindowHost } {
-        if ui.host_capabilities().is_empty() { return }
         let sh = ui.Window.open(160.0, 64.0, "Measure", .Dark, .Headless {})
         defer sh.close()
         assert sh.is_open()
@@ -146,7 +145,6 @@ fn same_bucket(i: u64) -> str {
 
 test "six labels sharing one native width-cache bucket evict cleanly and never answer with another label's width" {
     provide { ui.WindowHost } {
-        if ui.host_capabilities().is_empty() { return }
         let sh = ui.Window.open(160.0, 64.0, "Probe", .Dark, .Headless {})
         defer sh.close()
         assert sh.is_open()

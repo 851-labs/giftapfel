@@ -285,7 +285,7 @@ static uint64_t bar_host(UiMenuPick *pick) {
     NSWindow *key = NSApp.keyWindow;
     uint64_t host = 0uLL;
     MacShell *s __attribute__((cleanup(shell_borrow_cleanup))) = borrow_shell_for_nswindow(key.sheetParent ?: key, &host);
-    return s && !s->is_panel ? host : pick.host;
+    return s ? host : pick.host;
 }
 
 // Whether a window has a sheet, one of macOS or one that Metal draws.
@@ -675,18 +675,14 @@ static bool is_editing_item(NSMenuItem *item) {
 
 static void install_bar(NSMenu *bar) {
     g_edit_menu = nil;
-    g_close_menu_item = nil;
     NSMenu *windows = nil, *services = nil;
     for (NSMenuItem *top in bar.itemArray) {
         for (NSMenuItem *item in top.submenu.itemArray) {
             if (item.action == @selector(copy:)) g_edit_menu = top.submenu;
-            if (item.action == @selector(performClose:)) g_close_menu_item = item;
             if (item.action == @selector(performMiniaturize:)) windows = top.submenu;
             if (item.submenu && item.tag == kServicesTag) services = item.submenu;
         }
     }
-    g_close_menu_tabbed = false;
-    g_close_menu_desired = false;
     NSApp.mainMenu = bar;
     if (windows) NSApp.windowsMenu = windows;
     if (services) NSApp.servicesMenu = services;

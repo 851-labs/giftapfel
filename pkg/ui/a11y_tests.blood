@@ -366,7 +366,7 @@ namespace ui.engine
 test "Window coalesces pending removed a11y ids across uncommitted steps" {
     let app2 = ui.a11y_tests.TogglePair { show_a: true, show_b: true }
     let w2 = ui.Scene.open<ui.a11y_tests.PairMsg>(32, 200.0, 200.0)
-    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities { bits: ui.CAP_A11Y })
+    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     sh.core.handle = 1u64
     let _ = w2.step_with(app2, mut sh, ui.OutlineText {}, ui.a11y_tests.toggle_pair_draw)
     let id_a = w2.slab.v.decl.id[1u64].bits

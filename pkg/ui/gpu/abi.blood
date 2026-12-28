@@ -115,7 +115,7 @@ pub struct QuadInst {
     rect: simd<f32, 4>
     /// The clip rect in points: all-zero leaves the quad unclipped, one with no area hides it.
     clip: simd<f32, 4>
-    /// `QUAD_RECT`, `QUAD_GLOW`, `QUAD_GRADIENT` or a material.
+    /// `QUAD_RECT`, `QUAD_GLOW` or `QUAD_GRADIENT`.
     kind: u32
     /// `QUAD_SQUIRCLE` and `QUAD_OVERLAY` bits.
     flags: u32
@@ -139,11 +139,6 @@ pub const QUAD_RECT: u32 = 0u32
 pub const QUAD_GLOW: u32 = 4u32
 /// Rounded 2-stop linear gradient quad (`fill` -> `second_ink`, `shadow.x > 0.5` vertical, `border.x` + `shadow.y` optional inner rim).
 pub const QUAD_GRADIENT: u32 = 5u32
-/// Base `QuadInst.kind` for user-registered per-material fragment pipelines (`1..=MAX_MATERIALS`).
-pub const QUAD_MATERIAL_BASE: u32 = 64u32
-/// Maximum custom per-material fragment pipeline slots (`1..=8`).
-pub const MAX_MATERIALS: u32 = 8u32
-
 /// `QuadInst.flags`: continuous squircle corners and the modal overlay layer.
 pub const QUAD_SQUIRCLE: u32 = 1u32
 pub const QUAD_OVERLAY: u32 = 4u32
@@ -527,46 +522,13 @@ pub const ICON_BAND_HI_MASK: u8 = 0xF0u8
 
 namespace ui
 
-/// An image the renderer holds, uploaded with `MacShell.upload_image`, or an external texture slot
-/// (`ImageId.external`); `0` names none.
+/// An image the renderer holds, uploaded with `Window.upload_image`. `0` names none.
 @derive(Eq, Show, Copy)
 pub struct ImageId { raw: u32 }
 
 pub fn ImageId.none() -> ui.ImageId { ui.ImageId { raw: 0u32 } }
 
 pub fn ImageId.is_none(id: ui.ImageId) -> bool { id.raw == 0u32 }
-
-/// The bit an `ImageInst.image` sets to name external texture slot `image & 0x7FFFFFFF` rather
-/// than an uploaded image (`UI_IMAGE_EXTERNAL` in `ui_host_abi.h`).
-pub const IMAGE_EXTERNAL: u32 = 2147483648u32
-
-/// External texture slots are 1 through this (`UI_MAX_EXTERNAL` in `ui_host_abi.h`).
-pub const MAX_EXTERNAL: u32 = 64u32
-
-/// A numbered slot for a live texture. An image box names it with `ImageId.external`;
-/// an unbound slot draws nothing. Use `Window.upload_external` for pixels or, on macOS,
-/// `Window.bind_external` for an `id<MTLTexture>`, `CVPixelBufferRef` or `IOSurfaceRef`.
-/// Calling `blood_mac_set_external_texture` directly bypasses the window's render queue.
-@derive(Eq, Show, Copy)
-pub struct ExternalSlot { raw: u32 }
-
-/// Slot `n` (1 through `MAX_EXTERNAL`), or none when `n` is out of range.
-pub fn ExternalSlot.new(n: u32) -> Option<ui.ExternalSlot> {
-    if n == 0u32 || n > ui.MAX_EXTERNAL { Option<ui.ExternalSlot>.None } else { Option<ui.ExternalSlot>.Some { value: ui.ExternalSlot { raw: n } } }
-}
-
-/// The image an image box names to sample external slot `slot`.
-pub fn ImageId.external(slot: ui.ExternalSlot) -> ui.ImageId { ui.ImageId { raw: ui.IMAGE_EXTERNAL | slot.raw } }
-
-pub fn ImageId.is_external(id: ui.ImageId) -> bool { (id.raw & ui.IMAGE_EXTERNAL) != 0u32 }
-
-/// What a native handle bound to an external slot is (`blood_mac_set_external_texture`'s `kind`).
-@repr(u32) @derive(Eq, Show, abi.C, Copy)
-pub enum ExternalSource { MetalTexture, PixelBuffer, Surface }
-
-/// The byte order of pixels uploaded to an external slot.
-@repr(u32) @derive(Eq, Show, abi.C, Copy)
-pub enum PixelOrder { Rgba8, Bgra8 }
 
 namespace ui.engine
 
@@ -581,7 +543,7 @@ pub struct ImageInst {
     uv: simd<f32, 4>
     /// Linear-premultiplied rgba the texels are multiplied by.
     tint: simd<f16, 4>
-    /// The `ImageId` the texels come from: an uploaded image, or `IMAGE_EXTERNAL` and a slot.
+    /// The `ImageId` the texels come from: an uploaded image.
     image: u32
     /// Bit 2 the modal overlay layer.
     flags: u32
@@ -624,11 +586,9 @@ pub fn abi_c_header() -> str {
     let e: Option<ui.engine.HostEvent> = .None
     let f: Option<ui.engine.FrameUniforms> = .None
     let cr: Option<ui.engine.ClipRect> = .None
-    let xs: Option<ui.ExternalSource> = .None
-    let po: Option<ui.PixelOrder> = .None
     abi.c_header("UI_TYPES_H", [
         abi.C.c_decl(q), abi.C.c_decl(g), abi.C.c_decl(s), abi.C.c_decl(t), abi.C.c_decl(i), abi.C.c_decl(r), abi.C.c_decl(ic), abi.C.c_decl(e), abi.C.c_decl(f),
-        abi.C.c_decl(cr), abi.C.c_decl(xs), abi.C.c_decl(po),
+        abi.C.c_decl(cr),
     ])
 }
 
@@ -664,9 +624,6 @@ pub struct FrameBuffers {
     clips: Vec<ui.engine.ClipRect>
     /// Spliced frame UTF-8 text when an active IME preedit extends `decl.bytes`; empty otherwise.
     text: Vec<u8> = []
-    /// Bit 0: base, bit 1: overlay. Written alongside instances.
-    glyph_layers: u8 = 0
-    /// CPU-only bindings into this encoding, never part of the GPU ABI.
     /// `clips`' O(1) interner (`clip_index.blood`), sized by `ensure_for`.
     priv clip_index: ui.engine.ClipIndex = ui.engine.ClipIndex {}
 }
@@ -699,7 +656,6 @@ pub fn FrameBuffers.empty() -> ui.engine.FrameBuffers {
         images: Vec.with_capacity<ui.engine.ImageInst>(0u64)
         clips: Vec.with_capacity<ui.engine.ClipRect>(0u64)
         text: Vec.with_capacity<u8>(0u64)
-        glyph_layers: 0u8
         clip_index: ui.engine.ClipIndex {}
     }
 }
@@ -715,7 +671,6 @@ pub fn FrameBuffers.clear(mut fb: ui.engine.FrameBuffers) {
     fb.images.clear()
     fb.clips.clear()
     fb.text.clear()
-    fb.glyph_layers = 0
 }
 
 @budget(max_heap_allocs: 0)

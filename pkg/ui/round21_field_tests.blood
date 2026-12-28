@@ -143,68 +143,66 @@ test "Round 21: end-to-end View.field IME activates UTF-16 ImeCursor, paints spl
     // 5. Live headless Window check: poll_inputs -> poll_window -> route_event -> Window.input,
     // set_ime_cursor flush, and real offscreen GPU rendering of preedit text + underline on an empty field.
     provide { ui.WindowHost } {
-        if !ui.host_capabilities().is_empty() {
-            let live_sh = ui.Window.open(240.0, 120.0, "ime-e2e", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
-            defer live_sh.close()
-            assert live_sh.is_open()
-            let lapp = FieldApp {}
-            let lw = ui.Scene.open<Msg>(64, 240.0, 120.0)
-            lw.prefer(.Instant)
-            let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            let fid = field_id()
-            let lo = (fid.bits & 0xFFFFFFFFu64).to_u32().to_i32()
-            let hi = (fid.bits >> 32).to_u32().to_i32()
-            assert live_sh.post_event(ui.engine.EV_A11Y_ACTION, ui.engine.A11Y_ACT_FOCUS, lo, hi)
-            let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(8, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
-            let open1 = {
-                let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, 8u64)
-                live_sh.poll_inputs_with(0u64, mut into, mut lw, mut lapp, ui.OutlineText {}, field_app_draw, field_app_on)
-            }
-            assert open1 && lw.eph.focus == fid
-            let fkind = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            assert live_sh.core.ime_cursor.active == 1u32
-            let _ = live_sh.flush_offscreen(lw.slab.v.decl.bytes.view_of(), fkind, false)
-            assert !live_sh.core.ime_dirty
+        let live_sh = ui.Window.open(240.0, 120.0, "ime-e2e", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+        defer live_sh.close()
+        assert live_sh.is_open()
+        let lapp = FieldApp {}
+        let lw = ui.Scene.open<Msg>(64, 240.0, 120.0)
+        lw.prefer(.Instant)
+        let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        let fid = field_id()
+        let lo = (fid.bits & 0xFFFFFFFFu64).to_u32().to_i32()
+        let hi = (fid.bits >> 32).to_u32().to_i32()
+        assert live_sh.post_event(ui.engine.EV_A11Y_ACTION, ui.engine.A11Y_ACT_FOCUS, lo, hi)
+        let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(8, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+        let open1 = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, 8u64)
+            live_sh.poll_inputs_with(0u64, mut into, mut lw, mut lapp, ui.OutlineText {}, field_app_draw, field_app_on)
+        }
+        assert open1 && lw.eph.focus == fid
+        let fkind = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        assert live_sh.core.ime_cursor.active == 1u32
+        let _ = live_sh.flush_offscreen(lw.slab.v.decl.bytes.view_of(), fkind, false)
+        assert !live_sh.core.ime_dirty
 
-            // Preedit on an empty field replaces the placeholder with "にほん" + underline in live Metal pixels.
-            lw.input_with(mut lapp, ui.Input.Preedit { text: "にほん", cursor_start: 9u32, cursor_end: 9u32 }, field_app_draw, field_app_on)
-            let pkind = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            assert live_sh.core.fb.text.len() > 0u64
-            let _ = live_sh.flush_offscreen(lw.slab.v.decl.bytes.view_of(), pkind, false)
-            let psz = live_sh.pixel_size()
-            assert !psz.is_empty()
-            let px: buf<u8> = std.buf.filled<u8>(psz.byte_len(), 0u8)
-            let wrote = {
-                let dst: [u8] = std.buf.slice_u8_mut(mut px, 0u64, psz.byte_len())
-                live_sh.read_pixels(mut dst)
-            }
-            assert wrote == psz.byte_len()
-            let fnode = (lw.slab.v.decl.find(fid) ?? 0u32).to_u64()
-            let frect = lw.slab.shown.presented[fnode]
-            let pw = psz.w.to_u64()
-            let x0 = frect.x.to_u64()
-            let x1 = std.num.min<u64>((frect.x + frect.w).to_u64(), pw)
-            let y0 = frect.y.to_u64()
-            let y1 = std.num.min<u64>((frect.y + frect.h).to_u64(), psz.h.to_u64())
-            let bright: u64 = 0u64
-            for y in y0..y1 {
-                for x in x0..x1 {
-                    let off = (y * pw + x) * 4u64
-                    if px.get(off) > 180u8 && px.get(off + 1u64) > 180u8 && px.get(off + 2u64) > 180u8 {
-                        bright += 1u64
-                    }
+        // Preedit on an empty field replaces the placeholder with "にほん" + underline in live Metal pixels.
+        lw.input_with(mut lapp, ui.Input.Preedit { text: "にほん", cursor_start: 9u32, cursor_end: 9u32 }, field_app_draw, field_app_on)
+        let pkind = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        assert live_sh.core.fb.text.len() > 0u64
+        let _ = live_sh.flush_offscreen(lw.slab.v.decl.bytes.view_of(), pkind, false)
+        let psz = live_sh.pixel_size()
+        assert !psz.is_empty()
+        let px: buf<u8> = std.buf.filled<u8>(psz.byte_len(), 0u8)
+        let wrote = {
+            let dst: [u8] = std.buf.slice_u8_mut(mut px, 0u64, psz.byte_len())
+            live_sh.read_pixels(mut dst)
+        }
+        assert wrote == psz.byte_len()
+        let fnode = (lw.slab.v.decl.find(fid) ?? 0u32).to_u64()
+        let frect = lw.slab.shown.presented[fnode]
+        let pw = psz.w.to_u64()
+        let x0 = frect.x.to_u64()
+        let x1 = std.num.min<u64>((frect.x + frect.w).to_u64(), pw)
+        let y0 = frect.y.to_u64()
+        let y1 = std.num.min<u64>((frect.y + frect.h).to_u64(), psz.h.to_u64())
+        let bright: u64 = 0u64
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let off = (y * pw + x) * 4u64
+                if px.get(off) > 180u8 && px.get(off + 1u64) > 180u8 && px.get(off + 2u64) > 180u8 {
+                    bright += 1u64
                 }
             }
-            assert bright > 30u64
-
-            // Cleared EV_PREEDIT routed through poll_inputs -> poll_window -> route_event clears active composition.
-            assert live_sh.post_event(ui.engine.EV_PREEDIT, 0u32, 0, 0)
-            let open2 = {
-                let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, 8u64)
-                live_sh.poll_inputs_with(0u64, mut into, mut lw, mut lapp, ui.OutlineText {}, field_app_draw, field_app_on)
-            }
-            assert open2 && lw.eph.preedit is Option.None
         }
+        assert bright > 30u64
+
+        // Cleared EV_PREEDIT routed through poll_inputs -> poll_window -> route_event clears active composition.
+        assert live_sh.post_event(ui.engine.EV_PREEDIT, 0u32, 0, 0)
+        let open2 = {
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, 8u64)
+            live_sh.poll_inputs_with(0u64, mut into, mut lw, mut lapp, ui.OutlineText {}, field_app_draw, field_app_on)
+        }
+        assert open2 && lw.eph.preedit is Option.None
     }
 }
 
@@ -306,24 +304,22 @@ test "Round 21: Shift+Space, Cmd+A/C/X/V, Cmd+Z/Shift+Z, and WindowHost clipboar
         route_host_cmd(42u64, 118, 6u64, mut w, mut app)
         assert app.value.value == "ab " && w.clipboard == ""
 
-        if !ui.host_capabilities().is_empty() {
-            let live_sh = ui.Window.open(220.0, 120.0, "clip-headless", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
-            defer live_sh.close()
-            assert live_sh.is_open()
-            let lapp = FieldApp {}
-            lapp.value.set("keep")
-            let lw = ui.Scene.open<Msg>(64, 220.0, 120.0)
-            let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            lw.input_with(mut lapp, ui.Input.Focus { id: field_id() }, field_app_draw, field_app_on)
-            lw.input_with(mut lapp, cmd_key('a'), field_app_draw, field_app_on)
-            lw.clipboard = "stale"
-            assert live_sh.route_event_with(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: 120, b: 0, t_ns: 7u64 }, mut lw, mut lapp, field_app_draw, field_app_on)
-            assert lapp.value.value == "keep"
-            assert lapp.value.selection.anchor == 0u64 && lapp.value.selection.caret == 4u64
-            assert lw.eph.selection is Option.Some(lsel) && lsel.anchor == 0u32 && lsel.head == 4u32
-            assert live_sh.route_event_with(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: 118, b: 0, t_ns: 8u64 }, mut lw, mut lapp, field_app_draw, field_app_on)
-            assert lapp.value.value == "keep" && lw.clipboard == ""
-        }
+        let live_sh = ui.Window.open(220.0, 120.0, "clip-headless", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
+        defer live_sh.close()
+        assert live_sh.is_open()
+        let lapp = FieldApp {}
+        lapp.value.set("keep")
+        let lw = ui.Scene.open<Msg>(64, 220.0, 120.0)
+        let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        lw.input_with(mut lapp, ui.Input.Focus { id: field_id() }, field_app_draw, field_app_on)
+        lw.input_with(mut lapp, cmd_key('a'), field_app_draw, field_app_on)
+        lw.clipboard = "stale"
+        assert live_sh.route_event_with(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: 120, b: 0, t_ns: 7u64 }, mut lw, mut lapp, field_app_draw, field_app_on)
+        assert lapp.value.value == "keep"
+        assert lapp.value.selection.anchor == 0u64 && lapp.value.selection.caret == 4u64
+        assert lw.eph.selection is Option.Some(lsel) && lsel.anchor == 0u32 && lsel.head == 4u32
+        assert live_sh.route_event_with(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 1u32, a: 118, b: 0, t_ns: 8u64 }, mut lw, mut lapp, field_app_draw, field_app_on)
+        assert lapp.value.value == "keep" && lw.clipboard == ""
     }
 }
 
@@ -392,36 +388,34 @@ test "Round 21: shaped preedit measures proportional glyph advances so WWWW ime_
 
     // Live HostText shaping check on platforms with a native font engine (CoreText / HarfBuzz / DirectWrite).
     provide { ui.WindowHost } {
-        if !ui.host_capabilities().is_empty() {
-            let live_sh = ui.Window.open(240.0, 120.0, "ime-prop", .Dark, .Headless { scale: .Scale1x })
-            defer live_sh.close()
-            assert live_sh.is_open()
-            let lapp = FieldApp {}
-            let lw = ui.Scene.open<Msg>(64, 240.0, 120.0)
-            lw.prefer(.Instant)
-            let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            lw.input_with(mut lapp, ui.Input.Focus { id: field_id() }, field_app_draw, field_app_on)
-            let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            let lbase_x = live_sh.core.ime_cursor.x
+        let live_sh = ui.Window.open(240.0, 120.0, "ime-prop", .Dark, .Headless { scale: .Scale1x })
+        defer live_sh.close()
+        assert live_sh.is_open()
+        let lapp = FieldApp {}
+        let lw = ui.Scene.open<Msg>(64, 240.0, 120.0)
+        lw.prefer(.Instant)
+        let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        lw.input_with(mut lapp, ui.Input.Focus { id: field_id() }, field_app_draw, field_app_on)
+        let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        let lbase_x = live_sh.core.ime_cursor.x
 
-            lw.input_with(mut lapp, ui.Input.Preedit { text: "iiii", cursor_start: 4u32, cursor_end: 4u32 }, field_app_draw, field_app_on)
-            let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            let ladv_i = live_sh.core.ime_cursor.x - lbase_x
-            let lul_i = lw.slab.shown.field_paints[0u64].mark.at.w
+        lw.input_with(mut lapp, ui.Input.Preedit { text: "iiii", cursor_start: 4u32, cursor_end: 4u32 }, field_app_draw, field_app_on)
+        let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        let ladv_i = live_sh.core.ime_cursor.x - lbase_x
+        let lul_i = lw.slab.shown.field_paints[0u64].mark.at.w
 
-            lw.input_with(mut lapp, ui.Input.Preedit { text: "WWWW", cursor_start: 4u32, cursor_end: 4u32 }, field_app_draw, field_app_on)
-            let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            let ladv_w = live_sh.core.ime_cursor.x - lbase_x
-            let lul_w = lw.slab.shown.field_paints[0u64].mark.at.w
-            assert ladv_i > 0.0 && ladv_w > ladv_i
-            assert lul_i > 0.0 && lul_w > lul_i
+        lw.input_with(mut lapp, ui.Input.Preedit { text: "WWWW", cursor_start: 4u32, cursor_end: 4u32 }, field_app_draw, field_app_on)
+        let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        let ladv_w = live_sh.core.ime_cursor.x - lbase_x
+        let lul_w = lw.slab.shown.field_paints[0u64].mark.at.w
+        assert ladv_i > 0.0 && ladv_w > ladv_i
+        assert lul_i > 0.0 && lul_w > lul_i
 
-            // Warm preedit Paint frame (refresh_field_chrome + HostText shaping + encode_gpu) makes zero heap allocations.
-            lw.input_with(mut lapp, ui.Input.Preedit { text: "iiii", cursor_start: 4u32, cursor_end: 4u32 }, field_app_draw, field_app_on)
-            let a0 = std.perf.heap_allocs()
-            let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
-            assert std.perf.heap_allocs() == a0
-        }
+        // Warm preedit Paint frame (refresh_field_chrome + HostText shaping + encode_gpu) makes zero heap allocations.
+        lw.input_with(mut lapp, ui.Input.Preedit { text: "iiii", cursor_start: 4u32, cursor_end: 4u32 }, field_app_draw, field_app_on)
+        let a0 = std.perf.heap_allocs()
+        let _ = lw.step_host_with(lapp, mut live_sh, field_app_draw)
+        assert std.perf.heap_allocs() == a0
     }
 }
 

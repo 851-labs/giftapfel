@@ -323,7 +323,7 @@ test "scope forwarding, had_reply satisfied skipping, and rollback keep probe tr
     assert w.slab.v.decl.len() == 185u64
     w.input_with(mut app, ui.Input.Wheel { x: 50.0, y: 80.0, dy: 24.0 }, scope_probe_draw, hit_on)
     assert app.hits == 1u64
-    assert w.last_probe_nodes == 4u64
+    assert w.last_probe_nodes == 5u64
 }
 
 priv fn escape_hatch_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
@@ -506,7 +506,7 @@ test "a probe prunes sibling rows and columns and closes its groups" {
     let w = open_stepped(256u64, 400.0, 300.0, app, sides_probe_draw)
     assert w.slab.v.decl.len() == 95u64
     w.input_with(mut app, ui.Input.Wheel { x: 30.0, y: 80.0, dy: 24.0 }, sides_probe_draw, hit_on)
-    assert w.last_probe_nodes == 4u64
+    assert w.last_probe_nodes == 5u64
     assert app.hits == 0u64
     assert !(w.pending is ui.engine.FrameKind.Rebuild { cause: _ })
     assert w.draft.open.len() == 0u64

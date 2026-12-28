@@ -3,34 +3,9 @@
 namespace ui.mac_shell_tests
 
 @budget(max_heap_allocs: 0)
-priv fn check_shader_reload_status_unpack_zero_alloc() needs { std.r#test.Asserts } {
-    let idle = ui.ShaderReloadStatus.unpack(0u64)
-    assert idle == ui.ShaderReloadStatus { gen: 0u32, state: ui.SHADER_RELOAD_IDLE, elapsed_ms: 0u32, msg_len: 0u32 }
-    let packed_ok: u64 = 42u64 | (2u64 << 32) | (187u64 << 36) | (24u64 << 52)
-    let ok = ui.ShaderReloadStatus.unpack(packed_ok)
-    assert ok.gen == 42u32 && ok.state == ui.SHADER_RELOAD_OK && ok.elapsed_ms == 187u32 && ok.msg_len == 24u32
-    let packed_err: u64 = 0xDEADBEEFu64 | (3u64 << 32) | (0xFFFFu64 << 36) | (511u64 << 52)
-    let err = ui.ShaderReloadStatus.unpack(packed_err)
-    assert err.gen == 0xDEADBEEFu32 && err.state == ui.SHADER_RELOAD_ERROR && err.elapsed_ms == 65535u32 && err.msg_len == 511u32
-}
-
-@budget(max_heap_allocs: 0)
-priv fn check_surface_mode_bits_zero_alloc() needs { std.r#test.Asserts } {
-    assert ui.SurfaceMode.OverlayHud { start_hidden: true, ignores_mouse: true }.open_bits() == (2u64 | 128u64 | 512u64 | 1024u64)
-    assert ui.SurfaceMode.FloatingPanel { focus: ui.PanelFocus.Activating }.open_bits() == (1u64 | 2048u64)
-    assert ui.SurfaceMode.FloatingPanel { focus: ui.PanelFocus.NoKey }.open_bits() == (1u64 | 512u64)
-    assert ui.SurfaceMode.Headless {}.open_bits() == 256u64
-    assert ui.WindowLevel.Normal.bits() == 0u64
-    assert ui.WindowLevel.Floating.bits() == 1u64
-    assert ui.WindowLevel.Status.bits() == 2u64
-    assert ui.WindowLevel.PopUp.bits() == 3u64
-    assert ui.WindowLevel.ScreenSaver.bits() == 4u64
-}
-
-@budget(max_heap_allocs: 0)
 priv fn check_display_metrics_zero_alloc() needs { std.r#test.Asserts } {
     let z = ui.DisplayMetrics.zero()
-    assert !z.has_notch() && !z.is_primary() && !z.top_left_origin()
+    assert !z.has_notch() && !z.is_primary()
     assert z.scale == 0.0 && z.aux_top_left_w == 0.0 && z.aux_top_right_w == 0.0 && z.flags == 0u32
 
     let notched = ui.DisplayMetrics {
@@ -42,24 +17,13 @@ priv fn check_display_metrics_zero_alloc() needs { std.r#test.Asserts } {
         scale: 2.0
         flags: ui.DISPLAY_HAS_NOTCH | ui.DISPLAY_IS_PRIMARY
     }
-    assert notched.has_notch() && notched.is_primary() && !notched.top_left_origin()
+    assert notched.has_notch() && notched.is_primary()
     let fr = notched.frame_rect()
     let vr = notched.visible_rect()
     assert fr.x == 0.0 && fr.y == 0.0 && fr.w == 1512.0 && fr.h == 982.0
     assert vr.y == 48.0 && vr.h == 896.0
     assert std.simd.f32x4.to_array(notched.safe_insets)[1u64] == 38.0
     assert notched.aux_top_left_w == 656.0 && notched.aux_top_right_w == 656.0 && notched.scale == 2.0
-
-    let top_left = ui.DisplayMetrics {
-        frame: std.simd.f32x4.from_array([1920.0, 0.0, 2560.0, 1440.0])
-        visible: std.simd.f32x4.from_array([1920.0, 28.0, 2560.0, 1412.0])
-        safe_insets: std.simd.f32x4.from_array([0.0, 0.0, 0.0, 0.0])
-        aux_top_left_w: 0.0
-        aux_top_right_w: 0.0
-        scale: 1.5
-        flags: ui.DISPLAY_TOP_LEFT_ORIGIN
-    }
-    assert !top_left.has_notch() && !top_left.is_primary() && top_left.top_left_origin()
 }
 
 pub const FRAME_NS: u64 = 8333333u64
@@ -287,48 +251,9 @@ test "an image box encodes one 64-byte ImageInst at its presented rect, clip and
     assert std.perf.heap_allocs() == a0 && fb.images.len() == 1u64
 }
 
-@derive(Eq, Show, Copy)
-pub enum PanelMsg { Summon }
-
-@derive(Copy)
-pub struct Panel { summons: u64 = 0 }
-
-impl ui.App<PanelMsg> for Panel {
-    fn draw(s: Panel, mut v: ui.View<PanelMsg>) {
-        v.col("root", ui.Box {}, |mut v| {
-            v.key(ui.KeyIn.Hotkey { id: 3u32 }, ui.Mods {}, PanelMsg.Summon)
-        })
-    }
-    fn on(mut s: Panel, msg: PanelMsg, mut _cmds: ui.Cmds<PanelMsg>) {
-        s.summons = s.summons + 1u64
-    }
-}
-
-test "a hotkey event decodes to KeyIn.Hotkey, sends the message bound to its id and no other, and Mods round-trip through HostEvent bits" {
-    let summon = ui.engine.HostEvent { kind: ui.engine.EV_HOTKEY, mods: 0u32, a: 3, b: 0, t_ns: 0u64 }
-    let hk = summon.input(0.0, 0.0)
-    assert hk is Option.Some { value: ui.Input.Key { key: ui.KeyIn.Hotkey { id: 3u32 }, mods: _ } }
-    let app = Panel {}
-    let w = ui.Scene.open<PanelMsg>(16, 400.0, 200.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step(app, mut sh, ui.OutlineText {})
-    w.input(mut app, ui.Input.Key { key: ui.KeyIn.Hotkey { id: 4u32 } })
-    assert app.summons == 0u64
-    if hk is Option.Some { value } { w.input(mut app, value) }
-    assert app.summons == 1u64
-    for bits: u32 in 0u32..16u32 { assert ui.engine.mac_mod_bits(ui.engine.mac_mods(bits)) == bits }
-}
-
-test "SurfaceMode names the C host's window flags, a floating panel is a non-activating panel on every Space, and close drops every hotkey" {
-    assert ui.SurfaceMode.Standard {}.open_bits() == 0u64 && ui.SurfaceMode.FloatingPanel {}.open_bits() == 1u64
-    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
-    assert sh.mode == ui.SurfaceMode.Standard {}
-}
-
-test "MacShell.headless reserves its icon buffer, clears icons across slab steps, and keeps HAPTIC_* aligned with ui_abi.h" {
+test "MacShell.headless reserves its icon buffer and clears icons across slab steps" {
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     assert sh.last_icons == 0u64 && sh.core.fb.icons.len() == 0u64
-    assert ui.HAPTIC_ALIGNMENT == 0u32 && ui.HAPTIC_LEVEL_CHANGE == 1u32 && ui.HAPTIC_GENERIC == 2u32
     let a0: u64 = std.perf.heap_allocs()
     sh.core.fb.icons.push(ui.engine.icon_symbol(ui.Rect.new(10.0, 10.0, 24.0, 24.0), ui.Rect.zero(), 0u32, 9u32, 18.0, 2u8, false, 40u8, 220u8, 255u8, 255u8))
     sh.core.fb.icons.push(ui.engine.icon_file(ui.Rect.new(40.0, 10.0, 24.0, 24.0), ui.Rect.zero(), 9u32, 6u32, false, 255u8))
@@ -367,11 +292,10 @@ test "Rect derives Eq alongside Default and its geometry combinators run with ze
     assert sc.present_args(ui.engine.FrameKind.Paint, false).sidebar_w_milli == 0u64
 }
 
-test "floating-panel hooks expose EV_BLUR/EV_FOCUS, WINDOW_START_HIDDEN, post_event, nav keys, mouse-exit and C-only post-pass generically" {
+test "losing the focus cancels, the pointer leaving moves it off, and the navigation and function keys decode" {
     assert ui.engine.EV_BLUR == 12u32 && ui.engine.EV_FOCUS == 13u32 && ui.engine.EV_MODS == 14u32
     assert ui.engine.HostEvent { kind: ui.engine.EV_MODS, mods: 1u32, a: 0, b: 0, t_ns: 0u64 }.input(0.0, 0.0) is Option.None
     assert ui.WINDOW_START_HIDDEN == 128u64
-    assert ui.SurfaceMode.FloatingPanel { start_hidden: true }.open_bits() == 129u64
     assert ui.engine.HostEvent { kind: ui.engine.EV_BLUR, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }.input(0.0, 0.0) is Option.Some(ui.Input.Cancel)
     assert ui.engine.HostEvent { kind: ui.engine.EV_FOCUS, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }.input(0.0, 0.0) is Option.None
     let exit_mv = ui.engine.HostEvent { kind: ui.engine.EV_MOVE, mods: 0u32, a: -16, b: -16, t_ns: 0u64 }.input(10.0, 10.0)
@@ -401,22 +325,9 @@ test "floating-panel hooks expose EV_BLUR/EV_FOCUS, WINDOW_START_HIDDEN, post_ev
     assert decodes(ui.engine.EV_KEY, 0u32, 63248, 0, ui.KeyIn.Char { ch: 63248u32 }, none)
 }
 
-test "SurfaceMode.OverlayHud, PanelFocus, WindowLevel, and macOS multi-window handle table match C ABI with zero-default compatibility" {
-    let def: ui.SurfaceMode = std.Default.default()
-    assert def == ui.SurfaceMode.Standard {}
-    assert def.open_bits() == 0u64
-    assert ui.SurfaceMode.FloatingPanel {}.open_bits() == 1u64
-    assert ui.SurfaceMode.OverlayHud {}.open_bits() == (2u64 | 512u64)
-    assert ui.WINDOW_NO_KEY == 512u64 && ui.WINDOW_IGNORES_MOUSE == 1024u64 && ui.WINDOW_ACTIVATING == 2048u64
-    assert ui.MAX_WINDOWS == 16u64
-
-    check_surface_mode_bits_zero_alloc()
-}
-
 test "DisplayMetrics derives an exact 64-byte align-16 zero-padding C ABI matching ui_abi.h and reports flags/rects with 0 allocs" {
     assert ui.DISPLAY_HAS_NOTCH == 1u32
     assert ui.DISPLAY_IS_PRIMARY == 2u32
-    assert ui.DISPLAY_TOP_LEFT_ORIGIN == 4u32
 
     check_display_metrics_zero_alloc()
 
@@ -435,18 +346,8 @@ test "DisplayMetrics derives an exact 64-byte align-16 zero-padding C ABI matchi
     ] { assert decl.contains(row) }
 }
 
-test "all 10 macOS host hooks, ShaderReloadStatus packing, atomic CATransaction resize, and async PSO reload stay handle-safe without Cap.Unsafe leaks" {
-    assert ui.UI_SCALE_MIN_MILLI == 750u64 && ui.UI_SCALE_MAX_MILLI == 1600u64
-    assert ui.SHADER_RELOAD_IDLE == 0u32 && ui.SHADER_RELOAD_BUSY == 1u32
-    assert ui.SHADER_RELOAD_OK == 2u32 && ui.SHADER_RELOAD_ERROR == 3u32
-
-    check_shader_reload_status_unpack_zero_alloc()
-}
-
 test "headless macOS host coalesces trailing EV_MOVE to latest position without dropping EV_QUIT and keeps poll(0) non-blocking" {
     provide { ui.WindowHost } {
-        let caps = ui.host_capabilities()
-        if caps.is_empty() { return }
         let sh = ui.Window.open(128.0, 64.0, "w1b-move", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         assert sh.is_open()
         let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(4, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
@@ -484,7 +385,6 @@ test "headless macOS host coalesces trailing EV_MOVE to latest position without 
 test "macOS shell syncs NSWindow appearance and keeps standard windows opaque" {
     assert ui.WINDOW_LIGHT == 16384u64
     provide { ui.WindowHost } {
-        if ui.host_capabilities().is_empty() { return }
         let sh = ui.Window.open(128.0, 64.0, "light-headless", ui.tokens.Theme.Light, ui.SurfaceMode.Headless {})
         assert sh.is_open()
         assert sh.set_theme(ui.tokens.Theme.Dark)
@@ -586,22 +486,14 @@ int main(void) {
         if (blood_ui_set_theme(h, 2uLL) != 0uLL) return 19;
         if (!is_appearance(win.appearance, NSAppearanceNameAqua)) return 20;
 
-        // A dark-to-light theme choice updates the window, and scale changes preserve it.
+        // A dark-to-light theme choice updates the window.
         if (blood_ui_set_theme(h, 0uLL) != 1uLL) return 23;
         if (blood_ui_set_theme(h, 1uLL) != 1uLL) return 24;
         if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 25;
-        if (blood_ui_set_ui_scale(h, 1001uLL) != 1uLL) return 26;
-        if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 27;
-        if (blood_ui_set_ui_scale(h, 1000uLL) != 1uLL) return 28;
-        if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 29;
 
-        // A light-to-dark theme choice also survives them.
+        // So does a light-to-dark one.
         if (blood_ui_set_theme(h, 0uLL) != 1uLL) return 32;
         if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 33;
-        if (blood_ui_set_ui_scale(h, 1001uLL) != 1uLL) return 34;
-        if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 35;
-        if (blood_ui_set_ui_scale(h, 1000uLL) != 1uLL) return 36;
-        if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 37;
         if (!cbg.layer.backgroundColor || bg_red_gt(cbg, 0.2)) return 50;
 
         ui_shell_test_set_theme_views(h, NULL, NULL, NULL, NULL, true);
@@ -627,279 +519,6 @@ int main(void) {
         let rcmd = std.sys.command(bin)
         let out = std.sys.Process.run_status(rcmd)?
         assert out.stdout.contains("theme_mac=1")
-        assert out.status is std.sys.Exit.Code { code: 0 }
-    }
-}
-
-test "SurfaceMode.Standard.tabbed encodes WINDOW_TABBED and rebinds macOS Window Close to Cmd+Shift+W while key" {
-    assert ui.WINDOW_TABBED == 32768u64
-    assert ui.SurfaceMode.Standard { tabbed: true }.open_bits() == ui.WINDOW_TABBED
-    assert ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true, tabbed: true }.open_bits()
-        == (ui.WINDOW_START_HIDDEN | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_TABBED)
-    assert ui.SurfaceMode.Standard { tabbed: true } != ui.SurfaceMode.Standard {}
-}
-
-test "macOS GCD FD/socket wake watches pipes one-shot with rearm, generation-tagged handles, and zero UAF/deadlock" {
-    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        let td = std.r#test.TempDir.with_prefix("ui_mac_fd_wake")?
-        defer std.r#test.TempDir.close_quiet(move td)
-        let src: str = td.join("fd_wake.m")?
-        let bin: str = td.join("fd_wake.bin")?
-        let probe: str = r##"#import <Foundation/Foundation.h>
-#include <fcntl.h>
-#include <pthread.h>
-#include <stdatomic.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <time.h>
-#include <unistd.h>
-#include "ui_abi.h"
-#include "../ui_host_abi.h"
-
-static uint64_t now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000uLL + (uint64_t)ts.tv_nsec / 1000000uLL;
-}
-
-typedef struct { int wfd; uint32_t delay_ms; uint8_t byte; } DelayedWrite;
-static void *writer_thread(void *arg) {
-    DelayedWrite *dw = (DelayedWrite *)arg;
-    struct timespec ts = { .tv_sec = (time_t)(dw->delay_ms / 1000u), .tv_nsec = (long)((dw->delay_ms % 1000u) * 1000000u) };
-    nanosleep(&ts, NULL);
-    (void)write(dw->wfd, &dw->byte, 1);
-    return NULL;
-}
-
-int main(void) {
-    @autoreleasepool {
-        uint64_t h = blood_ui_open(64, 64, (const uint8_t *)"fdwake", 6, UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
-        if (!h) return 1;
-        // Invalid inputs fail closed.
-        if (blood_ui_watch_fd(0uLL, 0, 0u) != 0uLL) return 2;
-        if (blood_ui_watch_fd(h, -1, 0u) != 0uLL) return 3;
-        if (blood_ui_watch_fd(42uLL, 0, 0u) != 0uLL) return 4;
-        if (blood_ui_rearm_fd(0uLL) != 0uLL || blood_ui_rearm_fd(42uLL) != 0uLL) return 5;
-        if (blood_ui_unwatch_fd(0uLL) != 0uLL || blood_ui_unwatch_fd(42uLL) != 0uLL) return 6;
-
-        int p[2] = { -1, -1 };
-        if (pipe(p) != 0) return 7;
-        // Watch a closed fd fails cleanly.
-        int bad_fd = dup(p[0]);
-        close(bad_fd);
-        if (blood_ui_watch_fd(h, bad_fd, 0u) != 0uLL) return 8;
-
-        // 1. event_kind == 0 (wake-only): write-before-poll does not lose wake, and one-shot stops busy-spin.
-        uint64_t w0 = blood_ui_watch_fd(h, p[0], 0u);
-        if (!w0) return 9;
-        uint8_t b = 'a';
-        if (write(p[1], &b, 1) != 1) return 10;
-        HostEvent ev[4] = { 0 };
-        uint64_t t0 = now_ms();
-        uint64_t n = blood_ui_poll(h, 2000uLL, ev, 4uLL);
-        uint64_t dt = now_ms() - t0;
-        if (n != 0uLL || dt >= 1000uLL) return 11;
-
-        // Drain pipe, verify next poll times out cleanly, then rearm while armed (idempotent) + delayed write wakes poll.
-        uint8_t out = 0;
-        if (read(p[0], &out, 1) != 1 || out != 'a') return 12;
-        if (blood_ui_rearm_fd(w0) != 1uLL) return 13;
-        if (blood_ui_rearm_fd(w0) != 1uLL) return 14;
-        // Write while still armed after draining, confirm delayed writer wakes blocked poll.
-        DelayedWrite dw = { .wfd = p[1], .delay_ms = 25u, .byte = 'b' };
-        pthread_t th;
-        if (pthread_create(&th, NULL, writer_thread, &dw) != 0) return 15;
-        t0 = now_ms();
-        n = blood_ui_poll(h, 2000uLL, ev, 4uLL);
-        dt = now_ms() - t0;
-        pthread_join(th, NULL);
-        if (n != 0uLL || dt >= 1000uLL) return 16;
-        // Watcher is now disarmed (suspended) even though 'b' is still unread: a 2nd poll waits the timeout without spinning.
-        t0 = now_ms();
-        n = blood_ui_poll(h, 30uLL, ev, 4uLL);
-        dt = now_ms() - t0;
-        if (n != 0uLL || dt < 20uLL) return 17;
-        // Rearming with unread 'b' wakes promptly.
-        if (blood_ui_rearm_fd(w0) != 1uLL) return 18;
-        t0 = now_ms();
-        n = blood_ui_poll(h, 2000uLL, ev, 4uLL);
-        dt = now_ms() - t0;
-        if (n != 0uLL || dt >= 1000uLL) return 19;
-        // Unwatch while disarmed (suspended) must not deadlock; repeat unwatch and rearm fail closed.
-        if (blood_ui_unwatch_fd(w0) != 1uLL) return 20;
-        if (blood_ui_unwatch_fd(w0) != 0uLL) return 21;
-        if (blood_ui_rearm_fd(w0) != 0uLL) return 22;
-        if (read(p[0], &out, 1) != 1 || out != 'b') return 23;
-
-        // 2. event_kind != 0 posts HostEvent with kind and a == orig_fd.
-        uint64_t w1 = blood_ui_watch_fd(h, p[0], 99u);
-        if (!w1 || w1 == w0) return 24;
-        if ((w1 & 0xFFFFuLL) == (w0 & 0xFFFFuLL) && (w1 >> 16u) == (w0 >> 16u)) return 25;
-        b = 'c';
-        if (write(p[1], &b, 1) != 1) return 26;
-        t0 = now_ms();
-        n = blood_ui_poll(h, 2000uLL, ev, 4uLL);
-        dt = now_ms() - t0;
-        if (n != 1uLL || dt >= 1000uLL || ev[0].kind != 99u || ev[0].a != p[0]) return 27;
-        if (read(p[0], &out, 1) != 1 || out != 'c') return 28;
-        if (blood_ui_rearm_fd(w1) != 1uLL) return 29;
-        // Unwatch while armed succeeds cleanly.
-        if (blood_ui_unwatch_fd(w1) != 1uLL) return 30;
-
-        // 3. Saturated inbox (255 usable slots) must not permanently drop a one-shot event_kind != 0 wake.
-        HostEvent big[260] = { 0 };
-        uint32_t filled = 0u;
-        while (blood_ui_post_event(h, 77uLL, 0uLL, (int64_t)filled, 0LL) == 1uLL && filled < 300u) {
-            filled++;
-        }
-        if (filled != 255u) return 35;
-        uint64_t w_ov = blood_ui_watch_fd(h, p[0], 101u);
-        if (!w_ov) return 36;
-        b = 'x';
-        if (write(p[1], &b, 1) != 1) return 37;
-        struct timespec settle = { .tv_sec = 0, .tv_nsec = 25000000 };
-        nanosleep(&settle, NULL);
-        // Drain the 255 filler events; the deferred FD event must then surface on the next poll without rearming.
-        uint64_t drained = 0uLL;
-        int saw_101 = 0;
-        for (int pass = 0; pass < 4 && !saw_101; pass++) {
-            uint64_t got = blood_ui_poll(h, pass == 0 ? 0uLL : 500uLL, big, 260uLL);
-            drained += got;
-            for (uint64_t k = 0uLL; k < got; k++) {
-                if (big[k].kind == 101u && big[k].a == p[0]) saw_101++;
-            }
-        }
-        if (!saw_101 || drained != 256uLL) return 38;
-        if (read(p[0], &out, 1) != 1 || out != 'x') return 39;
-        // Also verify unwatch while an overflowed event is still pending cancels cleanly and does not deliver.
-        filled = 0u;
-        if (blood_ui_rearm_fd(w_ov) != 1uLL) return 40;
-        while (blood_ui_post_event(h, 78uLL, 0uLL, (int64_t)filled, 0LL) == 1uLL && filled < 300u) {
-            filled++;
-        }
-        if (filled != 255u) return 41;
-        b = 'y';
-        if (write(p[1], &b, 1) != 1) return 42;
-        nanosleep(&settle, NULL);
-        if (blood_ui_unwatch_fd(w_ov) != 1uLL) return 43;
-        uint64_t d2 = blood_ui_poll(h, 0uLL, big, 260uLL);
-        uint64_t d3 = blood_ui_poll(h, 20uLL, big, 260uLL);
-        if (d2 != 255uLL || d3 != 0uLL) return 44;
-        if (read(p[0], &out, 1) != 1 || out != 'y') return 45;
-
-        // 3b. Concurrent overflow flush vs synchronous unwatch: no canceled watch event may be
-        //     enqueued after blood_ui_unwatch_fd returns (must never follow a post-unwatch sentinel).
-        for (uint32_t r = 0u; r < 48u; r++) {
-            uint32_t rkind = 200u + r;
-            filled = 0u;
-            while (blood_ui_post_event(h, 79uLL, 0uLL, (int64_t)filled, 0LL) == 1uLL && filled < 300u) {
-                filled++;
-            }
-            if (filled != 255u) return 46;
-            uint64_t wr = blood_ui_watch_fd(h, p[0], rkind);
-            if (!wr) return 47;
-            b = 'z';
-            if (write(p[1], &b, 1) != 1) return 48;
-            struct timespec wait_ov = { .tv_sec = 0, .tv_nsec = 4000000 };
-            nanosleep(&wait_ov, NULL);
-            __block _Atomic int done_unwatch = 0;
-            __block uint64_t unwatch_rc = 0uLL;
-            dispatch_semaphore_t uw_sem = dispatch_semaphore_create(0);
-            dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-                unwatch_rc = blood_ui_unwatch_fd(wr);
-                atomic_store_explicit(&done_unwatch, 1, memory_order_release);
-                dispatch_semaphore_signal(uw_sem);
-            });
-            // Drain partial chunk to trigger flush_fd_overflow concurrently with unwatch.
-            HostEvent part[64] = { 0 };
-            (void)blood_ui_poll(h, 0uLL, part, 64uLL);
-            dispatch_semaphore_wait(uw_sem, DISPATCH_TIME_FOREVER);
-            if (unwatch_rc != 1uLL) return 49;
-            if (blood_ui_post_event(h, 999uLL, 0uLL, (int64_t)r, 0LL) != 1uLL) return 50;
-            int saw_sentinel = 0;
-            for (int pass = 0; pass < 8; pass++) {
-                uint64_t got = blood_ui_poll(h, 0uLL, big, 260uLL);
-                for (uint64_t k = 0uLL; k < got; k++) {
-                    if (big[k].kind == 999u) saw_sentinel = 1;
-                    else if (big[k].kind == rkind && saw_sentinel) return 51;
-                }
-                if (got == 0uLL && saw_sentinel) break;
-            }
-            if (!saw_sentinel) return 52;
-            if (read(p[0], &out, 1) != 1 || out != 'z') return 53;
-        }
-
-        // 3c. One-shot FD wake 0x4001 (dispatch source suspended) at slot 0 is fail-closed
-        //     protected: a later EV_UP must evict an older Rank 3 UI_EV_MODS, never the wake.
-        uint64_t w_evict = blood_ui_watch_fd(h, p[0], 0x4001u);
-        if (!w_evict) return 54;
-        b = 'e';
-        if (write(p[1], &b, 1) != 1) return 55;
-        struct timespec settle3c = { .tv_sec = 0, .tv_nsec = 25000000 };
-        nanosleep(&settle3c, NULL);
-        uint32_t mods_posted = 0u;
-        while (blood_ui_post_event(h, UI_EV_MODS, 0uLL, 14, (int64_t)mods_posted) == 1uLL && mods_posted < 300u) {
-            mods_posted++;
-        }
-        if (mods_posted != 254u) return 56;
-        if (blood_ui_post_event(h, UI_EV_MODS, 0uLL, 14, 999) != 0uLL) return 57;
-        if (blood_ui_post_event(h, 5uLL, 0uLL, 55, 1) != 1uLL) return 58;
-        uint64_t got3c = blood_ui_poll(h, 0uLL, big, 260uLL);
-        if (got3c != 255uLL) return 59;
-        if (big[0].kind != 0x4001u || big[0].a != p[0]) return 60;
-        if (big[254].kind != 5u) return 61;
-        uint64_t n_custom = 0u, n_mods = 0u, n_up = 0u;
-        for (uint64_t k = 0uLL; k < got3c; k++) {
-            if (big[k].kind == 0x4001u) n_custom++;
-            else if (big[k].kind == UI_EV_MODS) n_mods++;
-            else if (big[k].kind == 5u) n_up++;
-        }
-        if (n_custom != 1u || n_mods != 253u || n_up != 1u) return 62;
-        if (read(p[0], &out, 1) != 1 || out != 'e') return 63;
-        if (blood_ui_rearm_fd(w_evict) != 1uLL) return 64;
-        b = 'f';
-        if (write(p[1], &b, 1) != 1) return 65;
-        HostEvent ev3c[4] = { 0 };
-        if (blood_ui_poll(h, 2000uLL, ev3c, 4uLL) != 1uLL) return 66;
-        if (ev3c[0].kind != 0x4001u || ev3c[0].a != p[0]) return 67;
-        if (read(p[0], &out, 1) != 1 || out != 'f') return 68;
-        if (blood_ui_unwatch_fd(w_evict) != 1uLL) return 69;
-
-        // 4. Upper-16-bit garbage in handle is rejected.
-        uint64_t w2 = blood_ui_watch_fd(h, p[0], 0u);
-        if (!w2) return 31;
-        if (blood_ui_rearm_fd(w2 | (1uLL << 48u)) != 0uLL) return 32;
-        if (blood_ui_unwatch_fd(w2 | (1uLL << 48u)) != 0uLL) return 33;
-
-        // 5. Closing the original fd and then the host before unwatch does not UAF.
-        close(p[0]);
-        blood_ui_close(h);
-        b = 'd';
-        (void)write(p[1], &b, 1);
-        struct timespec brief = { .tv_sec = 0, .tv_nsec = 10000000 };
-        nanosleep(&brief, NULL);
-        if (blood_ui_unwatch_fd(w2) != 1uLL) return 34;
-        close(p[1]);
-        printf("fd_wake_mac=1\n");
-        return 0;
-    }
-}
-"##
-        std.sys.write_text(src, probe)?
-        let cmd = std.sys.command("xcrun")
-        for a in [
-            "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
-            "-Ipkg/ui/mac", "-Ipkg/ui",
-            src.clone(), "pkg/ui/mac/shell_mac.m", "pkg/ui/mac/metal_mac.m", "pkg/ui/mac/a11y_mac.m", "pkg/ui/mac/probe_mac.m",
-            "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText",
-            "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers", "-framework", "Carbon",
-            "-framework", "CoreVideo", "-framework", "IOSurface", "-framework", "Accessibility", "-o", bin.clone(),
-        ] { std.sys.arg(mut cmd, a) }
-        let built = std.sys.Process.run_status(cmd)?
-        assert built.status is std.sys.Exit.Code { code: 0 }
-        let rcmd = std.sys.command(bin)
-        let out = std.sys.Process.run_status(rcmd)?
-        assert out.stdout.contains("fd_wake_mac=1")
         assert out.status is std.sys.Exit.Code { code: 0 }
     }
 }
@@ -1392,7 +1011,7 @@ int main(void) {
     }
 }
 
-test "macOS windowed close refuses an off-main thread, headless adopt and close run cross-thread, and adopt rotates the hotkey tag" {
+test "macOS windowed close refuses an off-main thread, and headless adopt and close run cross-thread" {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_close_guard")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -1407,22 +1026,16 @@ test "macOS windowed close refuses an off-main thread, headless adopt and close 
 #include "ui_abi.h"
 #include "../ui_host_abi.h"
 
-extern uint32_t ui_shell_test_hotkey_sig(uint64_t host);
-
 typedef struct CloseProbe {
     uint64_t host;
     uint64_t adopted;
     uint64_t closed;
-    uint32_t sig_before;
-    uint32_t sig_after;
 } CloseProbe;
 
 static void *off_main_adopt_close(void *arg) {
     CloseProbe *p = (CloseProbe *)arg;
     @autoreleasepool {
-        p->sig_before = ui_shell_test_hotkey_sig(p->host);
         p->adopted = blood_ui_adopt(p->host);
-        p->sig_after = ui_shell_test_hotkey_sig(p->host);
         p->closed = blood_ui_close(p->host);
     }
     return NULL;
@@ -1444,7 +1057,7 @@ int main(void) {
         uint64_t h = blood_ui_open(96u, 64u, (const uint8_t *)"close-guard", 11u,
                                    UI_WINDOW_STANDARD | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
         if (!h) return 1;
-        CloseProbe wp = { .host = h, .adopted = 0u, .closed = 0u, .sig_before = 0u, .sig_after = 0u };
+        CloseProbe wp = { .host = h, .adopted = 0u, .closed = 0u };
         pthread_t t;
         if (pthread_create(&t, NULL, off_main_close, &wp) != 0) return 2;
         if (pthread_join(t, NULL) != 0) return 3;
@@ -1456,32 +1069,13 @@ int main(void) {
         uint64_t hh = blood_ui_open(64u, 64u, (const uint8_t *)"close-headless", 14u,
                                     UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
         if (!hh) return 8;
-        uint32_t sig0 = ui_shell_test_hotkey_sig(hh);
-        if (sig0 == 0u) return 9;
-        CloseProbe hp = { .host = hh, .adopted = 0u, .closed = UI_CLOSE_WRONG_THREAD, .sig_before = 0u, .sig_after = 0u };
+        CloseProbe hp = { .host = hh, .adopted = 0u, .closed = UI_CLOSE_WRONG_THREAD };
         if (pthread_create(&t, NULL, off_main_adopt_close, &hp) != 0) return 10;
         if (pthread_join(t, NULL) != 0) return 11;
         if (hp.adopted != hh) return 12;
         if (hp.closed != 0uLL) return 13;
-        if (hp.sig_before != sig0) return 14;
-        if (hp.sig_after == 0u || hp.sig_after == hp.sig_before) return 15;
-        if (ui_shell_test_hotkey_sig(hh) != 0u) return 16;
         if (blood_ui_adopt(hh) != 0uLL) return 17;
         if (blood_ui_close(hh) != 0uLL) return 18;
-
-        uint64_t a = blood_ui_open(64u, 64u, (const uint8_t *)"sig-a", 5u,
-                                   UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
-        if (!a) return 19;
-        uint64_t b = blood_ui_open(64u, 64u, (const uint8_t *)"sig-b", 5u,
-                                   UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
-        if (!b) return 20;
-        uint32_t sa = ui_shell_test_hotkey_sig(a);
-        uint32_t sb = ui_shell_test_hotkey_sig(b);
-        if (sa == 0u || sb == 0u || sa == sb) return 21;
-        if (blood_ui_adopt(a) != a) return 22;
-        uint32_t sa2 = ui_shell_test_hotkey_sig(a);
-        if (sa2 == 0u || sa2 == sa || sa2 == sb) return 23;
-        if (blood_ui_close(a) != 0uLL || blood_ui_close(b) != 0uLL) return 24;
         printf("close_guard_mac=1\n");
         return 0;
     }
@@ -1506,7 +1100,7 @@ int main(void) {
     }
 }
 
-test "macOS app-quit UI_QUIT_APP, Dock reopen, window tabbing opt-out, and OpenType font features" {
+test "quitting the app, closing its window and a click on its Dock icon arrive as different events" {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_app_lifecycle")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -1530,18 +1124,6 @@ extern bool ui_shell_test_window_should_close(uint64_t host);
 static void drain_all(uint64_t h) {
     HostEvent buf[64];
     while (blood_ui_poll(h, 0uLL, buf, 64uLL) > 0uLL) {}
-}
-
-static bool set_feats(uint64_t h, uint64_t face, const char *s) {
-    return blood_ui_font_features(h, face, (const uint8_t *)s, (uint64_t)strlen(s)) == 1uLL;
-}
-
-static bool reg_font(uint64_t h, uint64_t face, const char *spec) {
-    return blood_ui_font(h, face, (const uint8_t *)spec, (uint64_t)strlen(spec), 0uLL) == 1uLL;
-}
-
-static float meas(uint64_t h, uint64_t face, const char *s, float pt) {
-    return blood_ui_measure_text(h, (const uint8_t *)s, (uint64_t)strlen(s), pt, face, NULL, 0uLL);
 }
 
 int main(void) {
@@ -1649,55 +1231,6 @@ int main(void) {
         }
         if (reopen_n != 1u) return 21;
 
-        // OpenType feature syntax and slot validation.
-        if (!set_feats(hh, 0uLL, "calt, liga, -dlig, ss01=1")) return 22;
-        if (!set_feats(hh, 4uLL, "ROM ")) return 23;
-        if (!set_feats(hh, 6uLL, "calt=65535")) return 24;
-        if (!set_feats(hh, 255uLL, "calt=999")) return 25;
-        if (!set_feats(hh, 0uLL, "   \n")) return 26;
-        if (!set_feats(hh, 0uLL, "")) return 27;
-        if (blood_ui_font_features(hh, 0uLL, NULL, 0uLL) != 1uLL) return 28;
-        if (set_feats(hh, 0uLL, "bad")) return 29;
-        if (set_feats(hh, 0uLL, "calt=abc")) return 30;
-        if (set_feats(hh, 0uLL, "+calt=1")) return 31;
-        if (set_feats(hh, 0uLL, "+ cal")) return 32;
-        if (set_feats(hh, 0uLL, "+-cal")) return 33;
-        if (set_feats(hh, 0uLL, "++cal")) return 34;
-        if (set_feats(hh, 0uLL, "--cal")) return 35;
-        if (set_feats(hh, 0uLL, "a  b")) return 36;
-        if (set_feats(hh, 0uLL, "calt=70000")) return 37;
-        if (set_feats(hh, 0uLL, "calt,,liga")) return 38;
-        if (set_feats(hh, 0uLL, "calt,")) return 39;
-        if (set_feats(hh, 0uLL, ",")) return 40;
-        const uint8_t with_nul[5] = { 'c', 'a', '\0', 't', '1' };
-        if (blood_ui_font_features(hh, 0uLL, with_nul, 5uLL) != 0uLL) return 41;
-        if (blood_ui_font_features(hh, 0uLL, NULL, 4uLL) != 0uLL) return 42;
-        if (blood_ui_font_features(0uLL, 0uLL, (const uint8_t *)"calt", 4uLL) != 0uLL) return 43;
-        if (blood_ui_font_features(hh, 7uLL, (const uint8_t *)"calt", 4uLL) != 0uLL) return 44;
-        if (blood_ui_font_features(hh, 15uLL, (const uint8_t *)"calt", 4uLL) != 0uLL) return 45;
-        if (blood_ui_font_features(hh, 256uLL, (const uint8_t *)"calt", 4uLL) != 0uLL) return 46;
-
-        // Behavioral shaping: proportional vs tabular figures on HelveticaNeue, clearing,
-        // non-mutating rejection, and feature reset on failed rebind.
-        if (!reg_font(hh, 16uLL, "HelveticaNeue")) return 47;
-        if (!reg_font(hh, 17uLL, "HelveticaNeue")) return 48;
-        float w_def = meas(hh, 17uLL, "111111", 24.0f);
-        if (!set_feats(hh, 16uLL, "pnum")) return 49;
-        if (!set_feats(hh, 17uLL, "tnum")) return 50;
-        float w_pnum = meas(hh, 16uLL, "111111", 24.0f);
-        float w_tnum = meas(hh, 17uLL, "111111", 24.0f);
-        if (!(w_pnum > 0.0f && w_tnum > w_pnum)) return 51;
-        if (set_feats(hh, 16uLL, "bad")) return 52;
-        if (meas(hh, 16uLL, "111111", 24.0f) != w_pnum) return 53;
-        if (!set_feats(hh, 16uLL, "") || meas(hh, 16uLL, "111111", 24.0f) != w_def) return 54;
-        if (!set_feats(hh, 17uLL, "") || meas(hh, 17uLL, "111111", 24.0f) != w_def) return 55;
-        if (!set_feats(hh, 17uLL, "tnum")) return 56;
-        if (reg_font(hh, 17uLL, "__Nonexistent_Blood_Font_XYZ__")) return 57;
-        float w_sys = meas(hh, 0uLL, "111111", 24.0f);
-        if (!set_feats(hh, 18uLL, "tnum")) return 58;
-        if (!(meas(hh, 18uLL, "111111", 24.0f) > w_sys)) return 59;
-        if (meas(hh, 17uLL, "111111", 24.0f) != w_sys) return 60;
-
         if (blood_ui_close(h) != 0uLL || blood_ui_close(hh) != 0uLL) return 61;
         printf("app_lifecycle_mac=1\n");
         return 0;
@@ -1720,180 +1253,5 @@ int main(void) {
         let out = std.sys.Process.run_status(rcmd)?
         assert out.stdout.contains("app_lifecycle_mac=1")
         assert out.status is std.sys.Exit.Code { code: 0 }
-    }
-}
-
-test "macOS set_panel_origin rejects off-screen origins without mutating stored origin" {
-    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-        let td = std.r#test.TempDir.with_prefix("ui_mac_panel_origin")?
-        defer std.r#test.TempDir.close_quiet(move td)
-        let src: str = td.join("panel_origin.m")?
-        let bin: str = td.join("panel_origin.bin")?
-        let probe: str = r##"#import <AppKit/AppKit.h>
-#import <Foundation/Foundation.h>
-#include <math.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include "ui_abi.h"
-#include "../ui_host_abi.h"
-
-extern bool ui_shell_test_frame_intersects_screens(NSRect want, const NSRect *visible_frames, size_t count);
-extern bool ui_shell_test_stored_origin(uint64_t host, float *x_out, float *y_out);
-
-static bool near_f(float a, float b) {
-    return fabsf(a - b) <= 1.0f;
-}
-
-int main(void) {
-    @autoreleasepool {
-        [NSApplication sharedApplication];
-        [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
-
-        // 1. Pure screen-intersection predicate: empty screens, single/multi-monitor, negative coords,
-        // 32x24 boundary, tiny windows, and zero-size frames.
-        const NSRect single[1] = { NSMakeRect(0.0, 62.0, 1000.0, 800.0) };
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(100.0, 100.0, 300.0, 200.0), NULL, 0u)) return 1;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(100.0, 100.0, 300.0, 200.0), single, 0u)) return 2;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(930.0, -332.0, 300.0, 200.0), single, 1u)) return 3;
-        if (!ui_shell_test_frame_intersects_screens(NSMakeRect(-268.0, 62.0, 300.0, 200.0), single, 1u)) return 4;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(-268.5, 62.0, 300.0, 200.0), single, 1u)) return 5;
-        if (!ui_shell_test_frame_intersects_screens(NSMakeRect(100.0, 62.0 - 176.0, 300.0, 200.0), single, 1u)) return 6;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(100.0, 62.0 - 176.5, 300.0, 200.0), single, 1u)) return 7;
-        if (!ui_shell_test_frame_intersects_screens(NSMakeRect(100.0, 100.0, 20.0, 16.0), single, 1u)) return 8;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(-1.0, 100.0, 20.0, 16.0), single, 1u)) return 9;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(100.0, 100.0, 0.0, 200.0), single, 1u)) return 10;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(100.0, 100.0, 200.0, 0.0), single, 1u)) return 11;
-
-        const NSRect dual[2] = {
-            NSMakeRect(0.0, 62.0, 2560.0, 1348.0),
-            NSMakeRect(-1512.0, 0.0, 1512.0, 950.0),
-        };
-        if (!ui_shell_test_frame_intersects_screens(NSMakeRect(-1200.0, 200.0, 300.0, 200.0), dual, 2u)) return 12;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(-2000.0, 200.0, 300.0, 200.0), dual, 2u)) return 13;
-        if (ui_shell_test_frame_intersects_screens(NSMakeRect(930.0, -332.0, 300.0, 200.0), dual, 2u)) return 14;
-
-        // 2. Headless shell: finite origin stores and round-trips; NaN/Inf fail without clobbering.
-        uint64_t hh = blood_ui_open(200u, 120u, (const uint8_t *)"hl-origin", 9u,
-                                    UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
-        if (!hh) return 15;
-        float xy[2] = { 0.0f, 0.0f };
-        if (blood_ui_panel_origin(hh, xy, 2uLL) != 0uLL) return 16;
-        if (blood_ui_set_panel_origin(hh, 123.5f, 456.25f) != 1uLL) return 17;
-        if (blood_ui_panel_origin(hh, xy, 2uLL) != 1uLL || xy[0] != 123.5f || xy[1] != 456.25f) return 18;
-        if (blood_ui_set_panel_origin(hh, NAN, 10.0f) != 0uLL) return 19;
-        if (blood_ui_set_panel_origin(hh, 10.0f, INFINITY) != 0uLL) return 20;
-        if (blood_ui_set_panel_origin(hh, -INFINITY, 10.0f) != 0uLL) return 21;
-        if (blood_ui_panel_origin(hh, xy, 2uLL) != 1uLL || xy[0] != 123.5f || xy[1] != 456.25f) return 22;
-        if (blood_ui_close(hh) != 0uLL) return 23;
-
-        // 3. Invalid / closed handles fail closed.
-        if (blood_ui_set_panel_origin(0uLL, 100.0f, 100.0f) != 0uLL) return 24;
-        if (blood_ui_set_panel_origin(42uLL, 100.0f, 100.0f) != 0uLL) return 25;
-        if (blood_ui_set_panel_origin(hh, 100.0f, 100.0f) != 0uLL) return 26;
-
-        // 4. Live macOS FloatingPanel + Standard windows against real [NSScreen screens].
-        NSArray<NSScreen *> *screens = [NSScreen screens];
-        if (screens.count == 0u) {
-            printf("panel_origin_mac=1 screens=0\n");
-            return 0;
-        }
-        NSRect vf0 = screens.firstObject.visibleFrame;
-        CGFloat min_x = vf0.origin.x;
-        CGFloat min_y = vf0.origin.y;
-        NSRect left_vf = vf0;
-        for (NSScreen *scr in screens) {
-            NSRect vf = scr.visibleFrame;
-            if (vf.origin.x < min_x) { min_x = vf.origin.x; left_vf = vf; }
-            if (vf.origin.y < min_y) { min_y = vf.origin.y; }
-        }
-
-        uint64_t panel = blood_ui_open(300u, 200u, (const uint8_t *)"panel-1875", 10u,
-                                       UI_WINDOW_FLOATING_PANEL | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
-        if (!panel) return 27;
-        float init_xy[2] = { 0.0f, 0.0f };
-        if (blood_ui_panel_origin(panel, init_xy, 2uLL) != 1uLL) return 28;
-        if (ui_shell_test_stored_origin(panel, NULL, NULL)) return 29;
-
-        // Exact #1875 repro: off-screen below all screens returns 0, keeps position, does not mark has_origin.
-        float off_y = (float)(min_y - 332.0);
-        if (blood_ui_set_panel_origin(panel, 930.0f, off_y) != 0uLL) return 30;
-        if (blood_ui_panel_origin(panel, xy, 2uLL) != 1uLL || !near_f(xy[0], init_xy[0]) || !near_f(xy[1], init_xy[1])) return 31;
-        if (ui_shell_test_stored_origin(panel, NULL, NULL)) return 32;
-
-        // NaN / Inf leave initial origin and has_origin untouched.
-        if (blood_ui_set_panel_origin(panel, NAN, (float)vf0.origin.y) != 0uLL) return 33;
-        if (blood_ui_set_panel_origin(panel, (float)vf0.origin.x, INFINITY) != 0uLL) return 34;
-        if (blood_ui_set_panel_origin(panel, -INFINITY, (float)vf0.origin.y) != 0uLL) return 35;
-        if (ui_shell_test_stored_origin(panel, NULL, NULL)) return 36;
-
-        // Valid on-screen move on primary screen succeeds and updates stored origin.
-        float ok_x = (float)(vf0.origin.x + 80.0);
-        float ok_y = (float)(vf0.origin.y + 80.0);
-        if (blood_ui_set_panel_origin(panel, ok_x, ok_y) != 1uLL) return 37;
-        if (blood_ui_panel_origin(panel, xy, 2uLL) != 1uLL || !near_f(xy[0], ok_x) || !near_f(xy[1], ok_y)) return 38;
-        float sx = 0.0f, sy = 0.0f;
-        if (!ui_shell_test_stored_origin(panel, &sx, &sy) || !near_f(sx, xy[0]) || !near_f(sy, xy[1])) return 39;
-
-        // Off-screen rejection after a valid move returns 0 and preserves both live and stored origin.
-        if (blood_ui_set_panel_origin(panel, 930.0f, off_y) != 0uLL) return 40;
-        if (blood_ui_panel_origin(panel, xy, 2uLL) != 1uLL || !near_f(xy[0], ok_x) || !near_f(xy[1], ok_y)) return 41;
-        if (!ui_shell_test_stored_origin(panel, &sx, &sy) || !near_f(sx, ok_x) || !near_f(sy, ok_y)) return 42;
-
-        // Partial edge overlap below 32 pt width rejects; >= 32 pt width accepts.
-        float edge_y = (float)(left_vf.origin.y + 80.0);
-        float edge_bad_x = (float)(left_vf.origin.x - 300.0 + 20.0);
-        if (blood_ui_set_panel_origin(panel, edge_bad_x, edge_y) != 0uLL) return 43;
-        if (blood_ui_panel_origin(panel, xy, 2uLL) != 1uLL || !near_f(xy[0], ok_x) || !near_f(xy[1], ok_y)) return 44;
-        float edge_ok_x = (float)(left_vf.origin.x - 300.0 + 48.0);
-        if (blood_ui_set_panel_origin(panel, edge_ok_x, edge_y) != 1uLL) return 45;
-        if (blood_ui_panel_origin(panel, xy, 2uLL) != 1uLL || !near_f(xy[0], edge_ok_x) || !near_f(xy[1], edge_y)) return 46;
-
-        // Multi-monitor live check: move onto secondary display (including negative coordinates when present).
-        if (screens.count > 1u) {
-            NSRect vf1 = screens[1].visibleFrame;
-            float s1_x = (float)(vf1.origin.x + 80.0);
-            float s1_y = (float)(vf1.origin.y + 80.0);
-            if (blood_ui_set_panel_origin(panel, s1_x, s1_y) != 1uLL) return 47;
-            if (blood_ui_panel_origin(panel, xy, 2uLL) != 1uLL || !near_f(xy[0], s1_x) || !near_f(xy[1], s1_y)) return 48;
-            if (!ui_shell_test_stored_origin(panel, &sx, &sy) || !near_f(sx, xy[0]) || !near_f(sy, xy[1])) return 49;
-        }
-
-        if (blood_ui_close(panel) != 0uLL) return 50;
-        if (blood_ui_set_panel_origin(panel, ok_x, ok_y) != 0uLL) return 51;
-
-        // Standard window shares the same off-screen rejection and on-screen move contract.
-        uint64_t stdw = blood_ui_open(240u, 160u, (const uint8_t *)"std-1875", 8u,
-                                      UI_WINDOW_STANDARD | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
-        if (!stdw) return 52;
-        if (blood_ui_panel_origin(stdw, init_xy, 2uLL) != 1uLL) return 53;
-        if (blood_ui_set_panel_origin(stdw, 930.0f, off_y) != 0uLL) return 54;
-        if (blood_ui_panel_origin(stdw, xy, 2uLL) != 1uLL || !near_f(xy[0], init_xy[0]) || !near_f(xy[1], init_xy[1])) return 55;
-        if (ui_shell_test_stored_origin(stdw, NULL, NULL)) return 56;
-        if (blood_ui_set_panel_origin(stdw, ok_x, ok_y) != 1uLL) return 57;
-        if (!ui_shell_test_stored_origin(stdw, &sx, &sy)) return 58;
-        if (blood_ui_close(stdw) != 0uLL) return 59;
-
-        printf("panel_origin_mac=1 screens=%lu\n", (unsigned long)screens.count);
-        return 0;
-    }
-}
-"##
-        std.sys.write_text(src, probe)?
-        let cmd = std.sys.command("xcrun")
-        for a in [
-            "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-DUI_METAL_TEST",
-            "-Ipkg/ui/mac", "-Ipkg/ui",
-            src.clone(), "pkg/ui/mac/shell_mac.m", "pkg/ui/mac/metal_mac.m", "pkg/ui/mac/a11y_mac.m", "pkg/ui/mac/probe_mac.m",
-            "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText",
-            "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers", "-framework", "Carbon",
-            "-framework", "CoreVideo", "-framework", "IOSurface", "-framework", "Accessibility", "-o", bin.clone(),
-        ] { std.sys.arg(mut cmd, a) }
-        let built = std.sys.Process.run_status(cmd)?
-        assert built.status is .Code { code: 0 }
-        let rcmd = std.sys.command(bin)
-        let out = std.sys.Process.run_status(rcmd)?
-        assert out.stdout.contains("panel_origin_mac=1")
-        assert out.status is .Code { code: 0 }
     }
 }

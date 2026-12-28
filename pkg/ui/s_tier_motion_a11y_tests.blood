@@ -360,7 +360,6 @@ priv fn empty_event() -> ui.engine.HostEvent {
 
 test "P1-12b: live-resize relayout uses HostText metrics identical to Window.step_host" {
     provide { ui.WindowHost } {
-        if ui.host_capabilities().is_empty() { return }
         let sh = ui.Window.open(300.0, 160.0, "s-tier-live", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         assert sh.is_open()
         defer sh.close()
@@ -498,7 +497,7 @@ namespace ui.engine
 
 test "P1-12a: 100 warm poll_window calls reuse one LiveRelayoutBox with zero heap allocations" {
     provide { ui.WindowHost } {
-        let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
+        let sh = ui.Window.headless(ui.tokens.Theme.Dark)
         sh.core.handle = 42u64
         let app = ui.s_tier_motion_a11y_tests.LiveTextApp {}
         let w = ui.Scene.open<ui.s_tier_motion_a11y_tests.LiveMsg>(32, 200.0, 100.0)

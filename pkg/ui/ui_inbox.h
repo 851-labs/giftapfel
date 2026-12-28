@@ -1,12 +1,11 @@
-// Shared 256-slot desktop shell inbox eviction policy for macOS, Linux, and Windows:
+// What the 256-slot inbox of a window drops when it is full:
 // - EV_QUIT latches in quit_pending without evicting any queued event.
 // - EV_UP, UI_EV_KEY_UP, and UI_EV_COMMIT make room when saturated by evicting the oldest
 //   lowest-rank non-protected event: Rank 1 ephemeral, Rank 2 ordinary discrete, Rank 3 other
 //   stateful, preserving exact FIFO order of survivors.
 // - Protected (Rank 0): EV_UP, UI_EV_KEY_UP, UI_EV_COMMIT, EV_MENU, EV_QUIT, EV_RESIZE,
 //   UI_EV_PREEDIT with mods == 0 (a clear boundary paired with UI_EV_COMMIT), and every
-//   unknown/custom event kind (fail-closed: never evicted, including one-shot FD watch wakes
-//   such as ui.app.FD_WAKE_EVENT_KIND). If all cap - 1 slots are already protected,
+//   unknown/custom event kind (never evicted). If all cap - 1 slots are already protected,
 //   ui_inbox_evict_one returns false without dropping any protected event (so
 //   UiImeCommitQueue can never desync); EV_QUIT still latches via quit_pending.
 #pragma once
@@ -64,7 +63,6 @@ static inline uint32_t ui_inbox_evict_rank(HostEvent ev) {
         case UI_INBOX_EV_KEY:
         case UI_INBOX_EV_TEXT:
         case UI_INBOX_EV_DOWN:
-        case UI_EV_HOTKEY:
         case UI_EV_A11Y_ACTION:
             return 2u;
         case UI_EV_BLUR:

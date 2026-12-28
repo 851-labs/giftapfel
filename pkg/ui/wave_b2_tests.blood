@@ -9,7 +9,6 @@
 /// - `Window.release_stale` modal-backdrop occlusion focus clearing (while preserving offscreen
 ///   scroll focus, partial-backdrop non-covered focus, and in-modal focus)
 /// - `Role.Dialog` (10) & `Role.Embed` (11), `View.describe_dialog`, and `View.surface` a11y
-/// - Custom material constant parity (`QUAD_MATERIAL_BASE`, `MAX_MATERIALS`)
 namespace ui.wave_b2_tests
 
 @derive(Eq, Copy)
@@ -156,7 +155,6 @@ test "Window.present automatically sets PRESENT_SYNC_TX only when surfaces chang
         let capp = SurfaceApp {}
         closed.run_with(mut cw, mut capp, 0u64, surface_app_draw, surface_app_on)
 
-        if ui.host_capabilities().is_empty() { return }
         let sh = ui.Window.open(320.0, 200.0, "b2-present", .Dark, .Headless)
         assert sh.is_open()
         defer sh.close()
@@ -305,7 +303,6 @@ priv fn modal_app_on(mut s: ModalApp, move msg: ModalMsg, move cmds: ui.Cmds<Mod
 
 test "release_stale clears focus occluded by active modal backdrop and Role.Dialog maps cleanly" {
     assert ui.engine.Role.Dialog.raw() == 10u8 && ui.engine.Role.Embed.raw() == 11u8
-    assert ui.engine.QUAD_MATERIAL_BASE == 64u32 && ui.engine.MAX_MATERIALS == 8u32
 
     let app = ModalApp {}
     let w = ui.Scene.open<ModalMsg>(64, 300.0, 200.0)
@@ -351,7 +348,6 @@ test "release_stale clears focus occluded by active modal backdrop and Role.Dial
 
 test "surfaces_changed resets on FrameKind.Idle and poll_window bypasses live_relayout_cb when surfaces exist" {
     provide { ui.WindowHost } {
-        if ui.host_capabilities().is_empty() { return }
         let sh = ui.Window.open(320.0, 200.0, "b2-idle-resize", .Dark, .Headless)
         assert sh.is_open()
         defer sh.close()

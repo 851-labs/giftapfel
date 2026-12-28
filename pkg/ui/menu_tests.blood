@@ -499,7 +499,6 @@ test "menu: shortcut helpers normalize ASCII case, reject invalid inputs, and ma
     assert ui.keys(.Char { ch: 0x202Eu32 }, ui.Mods { cmd: true }) == ui.KeyChord { key_code: 0u32, mods: 0u16 }
     assert ui.keys(.Char { ch: 0xE0001u32 }, ui.Mods { cmd: true }) == ui.KeyChord { key_code: 0u32, mods: 0u16 }
     assert ui.keys(.Space, ui.Mods {}) == ui.KeyChord { key_code: ' ', mods: 0u16 }
-    assert ui.keys(.Hotkey { id: 1u32 }, ui.Mods { cmd: true }) == ui.KeyChord { key_code: 0u32, mods: 0u16 }
     assert ui.keys(.F { n: 0u8 }, ui.Mods {}).key_code == 0u32
 
     let m = ui.Menu.new<u32>()
@@ -975,7 +974,6 @@ priv fn exercise_menu_zero_alloc(
     }
     assert keys(.F(0), all_modifiers) == empty_chord
     assert keys(.F(KEY_FN_MAX + 1), all_modifiers) == empty_chord
-    assert keys(.Hotkey(1), all_modifiers) == empty_chord
 
     // Menu.nodes: empty slice and populated pre-order slice with all four variants and heap label.
     assert empty_menu.nodes().is_empty()

@@ -55,185 +55,183 @@ test "field_offsets: live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi
     assert ui.engine.field_hit_stops(mix_stops, 0u32, 8u32, 49.5) == 11u32
 
     provide { ui.WindowHost } {
-        if !ui.host_capabilities().is_empty() {
-            let real = ui.Window.open(240.0, 100.0, "field-offsets-bidi", .Dark, .Headless {})
-            defer real.close()
-            assert real.is_open()
-            let h = real.core.host_handle()
+        let real = ui.Window.open(240.0, 100.0, "field-offsets-bidi", .Dark, .Headless {})
+        defer real.close()
+        assert real.is_open()
+        let h = real.core.host_handle()
 
-            // 1. Pure LTR ("hello"): monotonically increasing 0..W.
-            let ltr = query_offsets(h, "hello")
-            assert ltr.len() == 6u64
-            assert std.f32.abs(ltr[0u64]) < 0.01
-            assert ltr[5u64] > 10.0
-            for i: u64 in 0..5 {
-                assert ltr[i] < ltr[i + 1u64]
-            }
-            assert hit("hello", ltr, 0.5) == 0u32
-            assert hit("hello", ltr, ltr[5u64] - 0.5) == 5u32
-
-            // 2. Pure RTL Hebrew ("שלום"): strictly decreasing W..0, right edge -> byte 0, left edge -> byte 8.
-            let heb = query_offsets(h, "שלום")
-            assert heb.len() == 5u64
-            assert heb[0u64] > 10.0
-            assert std.f32.abs(heb[4u64]) < 0.01
-            for i: u64 in 0..4 {
-                assert heb[i] > heb[i + 1u64]
-            }
-            assert hit("שלום", heb, heb[0u64] - 0.5) == 0u32
-            assert hit("שלום", heb, 0.5) == 8u32
-
-            // 3. Pure RTL Arabic ("مرحبا"): strictly decreasing W..0, right edge -> byte 0, left edge -> byte 10.
-            let arb = query_offsets(h, "مرحبا")
-            assert arb.len() == 6u64
-            assert arb[0u64] > 10.0
-            assert std.f32.abs(arb[5u64]) < 0.01
-            for i: u64 in 0..5 {
-                assert arb[i] > arb[i + 1u64]
-            }
-            assert hit("مرحبا", arb, arb[0u64] - 0.5) == 0u32
-            assert hit("مرحبا", arb, 0.5) == 10u32
-
-            // 4. Mixed LTR + RTL ("hi שלום"): LTR prefix increases, RTL interior decreases inside its visual span,
-            //    and a press reaches both the start and the trailing end of the line.
-            let mix = query_offsets(h, "hi שלום")
-            assert mix.len() == 8u64
-            assert std.f32.abs(mix[0u64]) < 0.01
-            assert mix[0u64] < mix[1u64] && mix[1u64] < mix[2u64] && mix[2u64] < mix[3u64]
-            assert mix[4u64] > mix[5u64] && mix[5u64] > mix[6u64]
-            assert mix[6u64] > mix[3u64] && mix[4u64] < mix[7u64]
-            assert hit("hi שלום", mix, 0.5) == 0u32
-            assert hit("hi שלום", mix, mix[7u64] - 0.5) == 11u32
-
-            // 5. Mixed RTL + digits ("שלום 123"): RTL prefix decreases, digits increase inside (0, boundary).
-            let rtl_num = query_offsets(h, "שלום 123")
-            assert rtl_num.len() == 9u64
-            assert rtl_num[0u64] > rtl_num[1u64] && rtl_num[1u64] > rtl_num[2u64]
-            assert rtl_num[2u64] > rtl_num[3u64] && rtl_num[3u64] > rtl_num[4u64]
-            assert rtl_num[4u64] > rtl_num[5u64]
-            assert rtl_num[6u64] > 0.0 && rtl_num[6u64] < rtl_num[7u64] && rtl_num[7u64] < rtl_num[5u64]
-            assert std.f32.abs(rtl_num[8u64]) < 0.01
-
-            // 6. UAX #9 N1 (EN acts as R): "שלום 12 34" orders [34] [12] [שלום] visually -> x(1|2) > x(3|4).
-            let rtl_two = query_offsets(h, "שלום 12 34")
-            assert rtl_two.len() == 11u64
-            assert rtl_two[0u64] > rtl_two[4u64] && rtl_two[4u64] > rtl_two[5u64]
-            assert rtl_two[5u64] > rtl_two[6u64] && rtl_two[6u64] > rtl_two[7u64]
-            assert rtl_two[7u64] > rtl_two[8u64] && rtl_two[8u64] > rtl_two[9u64]
-            assert rtl_two[9u64] > 0.0 && std.f32.abs(rtl_two[10u64]) < 0.01
-
-            // 7. UAX #9 W4 (CS between EN): "שלום 12.34" keeps [12.34] as one LTR run left of [שלום].
-            let rtl_dec = query_offsets(h, "שלום 12.34")
-            assert rtl_dec.len() == 11u64
-            assert rtl_dec[6u64] > 0.0 && rtl_dec[6u64] < rtl_dec[7u64]
-            assert rtl_dec[7u64] < rtl_dec[8u64] && rtl_dec[8u64] < rtl_dec[9u64]
-            assert rtl_dec[9u64] < rtl_dec[5u64] && rtl_dec[5u64] < rtl_dec[4u64]
-            assert std.f32.abs(rtl_dec[10u64]) < 0.01
-
-            // 8. UAX #9 W7/I1/L2 in LTR paragraph ("b.ש21"): levels 0 0 1 2 2 -> [b.][21][ש], x(2|1) left of ש.
-            let ltr_en = query_offsets(h, "b.ש21")
-            assert ltr_en.len() == 6u64
-            assert std.f32.abs(ltr_en[0u64]) < 0.01
-            assert ltr_en[0u64] < ltr_en[1u64] && ltr_en[1u64] < ltr_en[2u64]
-            assert ltr_en[2u64] < ltr_en[4u64] && ltr_en[4u64] < ltr_en[3u64] && ltr_en[3u64] < ltr_en[5u64]
-
-            // 9. Arabic-Indic digits in LTR paragraph ("b.ש٢١"): levels 0 0 1 2 2 -> [b.][٢١][ש].
-            let ltr_an = query_offsets(h, "b.ש٢١")
-            assert ltr_an.len() == 6u64
-            assert std.f32.abs(ltr_an[0u64]) < 0.01
-            assert ltr_an[0u64] < ltr_an[1u64] && ltr_an[1u64] < ltr_an[2u64]
-            assert ltr_an[2u64] < ltr_an[4u64] && ltr_an[4u64] < ltr_an[3u64] && ltr_an[3u64] < ltr_an[5u64]
-
-            // 10. Strong L resets W7 ("b.שa21"): levels 0 0 1 0 0 0 -> [b.][ש][a21], 21 stays right of a.
-            let ltr_reset = query_offsets(h, "b.שa21")
-            assert ltr_reset.len() == 7u64
-            assert std.f32.abs(ltr_reset[0u64]) < 0.01
-            for i: u64 in 0..6 {
-                assert ltr_reset[i] < ltr_reset[i + 1u64]
-            }
-
-            // 11. LTR + RTL + two separated digit runs ("a.ש12 34"): [a.][34][ ][12][ש] -> x(3|4) < x(1|2).
-            let ltr_two = query_offsets(h, "a.ש12 34")
-            assert ltr_two.len() == 9u64
-            assert ltr_two[2u64] < ltr_two[7u64] && ltr_two[7u64] < ltr_two[4u64]
-            assert ltr_two[4u64] < ltr_two[3u64] && ltr_two[3u64] < ltr_two[8u64]
-
-            // 12. Arabic AL + two separated digit runs ("مرحبا 12 34"): [34] [12] [مرحبا] -> x(1|2) > x(3|4).
-            let arb_two = query_offsets(h, "مرحبا 12 34")
-            assert arb_two.len() == 12u64
-            assert arb_two[0u64] > arb_two[5u64] && arb_two[5u64] > arb_two[7u64]
-            assert arb_two[7u64] > arb_two[10u64] && arb_two[10u64] > 0.0
-            assert std.f32.abs(arb_two[11u64]) < 0.01
-
-            // 13. Unchunked 513+ graphemes: 600 Alefs strictly decrease with zero seam glitch at 512.
-            let alefs600 = query_offsets(h, repeat_str("א", 600u64))
-            assert alefs600.len() == 601u64
-            assert std.f32.abs(alefs600[600u64]) < 0.01
-            for i: u64 in 0..600 {
-                assert alefs600[i] > alefs600[i + 1u64]
-            }
-
-            // 14. Unchunked 513+ graphemes: א + 512 '2's -> 512 digits increase left-to-right left of א.
-            let alef_digits_s: str = "א"
-            alef_digits_s.push(repeat_str("2", 512u64))
-            let alef_digits = query_offsets(h, alef_digits_s)
-            assert alef_digits.len() == 514u64
-            assert alef_digits[0u64] > alef_digits[1u64] && std.f32.abs(alef_digits[513u64]) < 0.01
-            assert alef_digits[2u64] > 0.0 && alef_digits[512u64] < alef_digits[1u64]
-            for i: u64 in 2..512 {
-                assert alef_digits[i] < alef_digits[i + 1u64]
-            }
-
-            // 15. Unchunked 513+ graphemes: 509 'i's + 4 Alefs -> 4 Alefs decrease right-to-left past 509 'i's.
-            let is_alefs_s = repeat_str("i", 509u64)
-            is_alefs_s.push("אאאא")
-            let is_alefs = query_offsets(h, is_alefs_s)
-            assert is_alefs.len() == 514u64
-            assert std.f32.abs(is_alefs[0u64]) < 0.01
-            for i: u64 in 0..509 {
-                assert is_alefs[i] < is_alefs[i + 1u64]
-            }
-            assert is_alefs[510u64] > is_alefs[511u64] && is_alefs[511u64] > is_alefs[512u64]
-            assert is_alefs[512u64] > is_alefs[509u64] && is_alefs[510u64] < is_alefs[513u64]
-
-            // 15b. RTL paragraph starting with digits ("123 שלום") and same-parity non-adjacent run boundaries ("!١!١", "a.ש1b").
-            let lead_num = query_offsets(h, "123 שלום")
-            assert lead_num.len() == 9u64
-            assert lead_num[3u64] < lead_num[1u64] && lead_num[1u64] < lead_num[2u64] && lead_num[2u64] < lead_num[0u64]
-            assert lead_num[4u64] < lead_num[3u64] && std.f32.abs(lead_num[8u64]) < 0.01
-            let live_an = query_offsets(h, "!١!١")
-            assert live_an.len() == 5u64
-            assert std.f32.abs(live_an[0u64]) < 0.01
-            assert live_an[0u64] < live_an[1u64] && live_an[1u64] < live_an[3u64]
-            assert live_an[3u64] < live_an[2u64] && live_an[2u64] < live_an[4u64]
-            let live_sep = query_offsets(h, "a.ש1b")
-            assert live_sep.len() == 6u64
-            assert std.f32.abs(live_sep[0u64]) < 0.01
-            assert live_sep[1u64] < live_sep[2u64] && live_sep[2u64] < live_sep[3u64]
-            assert live_sep[3u64] < live_sep[4u64] && live_sep[4u64] < live_sep[5u64]
-            let persian_mix = query_offsets(h, "پa")
-            assert persian_mix.len() == 3u64 && std.f32.abs(persian_mix[2u64]) < 0.01
-            assert persian_mix[2u64] < persian_mix[1u64] && persian_mix[1u64] < persian_mix[0u64]
-            let rtl_trail = query_offsets(h, "שלום 123   ")
-            assert rtl_trail.len() == 12u64
-            assert rtl_trail[11u64] < rtl_trail[10u64] && rtl_trail[10u64] < rtl_trail[9u64]
-            assert rtl_trail[9u64] < rtl_trail[8u64] && rtl_trail[8u64] < rtl_trail[6u64]
-            assert rtl_trail[6u64] < rtl_trail[7u64] && rtl_trail[7u64] < rtl_trail[5u64]
-            let alt40 = query_offsets(h, repeat_str("aש", 20u64))
-            assert alt40.len() == 41u64 && std.f32.abs(alt40[0u64]) < 0.01
-            for i: u64 in 0..40 {
-                assert alt40[i] < alt40[i + 1u64]
-            }
-
-            // 16. Fail-closed invalid inputs.
-            let utf8 = std.bytes.of_str("שלום")
-            let good_bytes: Vec<u64> = [0u64, 2u64, 4u64, 6u64, 8u64]
-            let bad_mono: Vec<u64> = [0u64, 6u64, 4u64, 8u64]
-            let xs: Vec<f32> = []
-            assert ui.host_field_offsets(h, utf8, 0.0, 0u64, good_bytes, mut xs) == 0u64
-            assert ui.host_field_offsets(h, utf8, -4.0, 0u64, good_bytes, mut xs) == 0u64
-            assert ui.host_field_offsets(h, utf8, 13.0, 0u64, bad_mono, mut xs) == 0u64
+        // 1. Pure LTR ("hello"): monotonically increasing 0..W.
+        let ltr = query_offsets(h, "hello")
+        assert ltr.len() == 6u64
+        assert std.f32.abs(ltr[0u64]) < 0.01
+        assert ltr[5u64] > 10.0
+        for i: u64 in 0..5 {
+            assert ltr[i] < ltr[i + 1u64]
         }
+        assert hit("hello", ltr, 0.5) == 0u32
+        assert hit("hello", ltr, ltr[5u64] - 0.5) == 5u32
+
+        // 2. Pure RTL Hebrew ("שלום"): strictly decreasing W..0, right edge -> byte 0, left edge -> byte 8.
+        let heb = query_offsets(h, "שלום")
+        assert heb.len() == 5u64
+        assert heb[0u64] > 10.0
+        assert std.f32.abs(heb[4u64]) < 0.01
+        for i: u64 in 0..4 {
+            assert heb[i] > heb[i + 1u64]
+        }
+        assert hit("שלום", heb, heb[0u64] - 0.5) == 0u32
+        assert hit("שלום", heb, 0.5) == 8u32
+
+        // 3. Pure RTL Arabic ("مرحبا"): strictly decreasing W..0, right edge -> byte 0, left edge -> byte 10.
+        let arb = query_offsets(h, "مرحبا")
+        assert arb.len() == 6u64
+        assert arb[0u64] > 10.0
+        assert std.f32.abs(arb[5u64]) < 0.01
+        for i: u64 in 0..5 {
+            assert arb[i] > arb[i + 1u64]
+        }
+        assert hit("مرحبا", arb, arb[0u64] - 0.5) == 0u32
+        assert hit("مرحبا", arb, 0.5) == 10u32
+
+        // 4. Mixed LTR + RTL ("hi שלום"): LTR prefix increases, RTL interior decreases inside its visual span,
+        //    and a press reaches both the start and the trailing end of the line.
+        let mix = query_offsets(h, "hi שלום")
+        assert mix.len() == 8u64
+        assert std.f32.abs(mix[0u64]) < 0.01
+        assert mix[0u64] < mix[1u64] && mix[1u64] < mix[2u64] && mix[2u64] < mix[3u64]
+        assert mix[4u64] > mix[5u64] && mix[5u64] > mix[6u64]
+        assert mix[6u64] > mix[3u64] && mix[4u64] < mix[7u64]
+        assert hit("hi שלום", mix, 0.5) == 0u32
+        assert hit("hi שלום", mix, mix[7u64] - 0.5) == 11u32
+
+        // 5. Mixed RTL + digits ("שלום 123"): RTL prefix decreases, digits increase inside (0, boundary).
+        let rtl_num = query_offsets(h, "שלום 123")
+        assert rtl_num.len() == 9u64
+        assert rtl_num[0u64] > rtl_num[1u64] && rtl_num[1u64] > rtl_num[2u64]
+        assert rtl_num[2u64] > rtl_num[3u64] && rtl_num[3u64] > rtl_num[4u64]
+        assert rtl_num[4u64] > rtl_num[5u64]
+        assert rtl_num[6u64] > 0.0 && rtl_num[6u64] < rtl_num[7u64] && rtl_num[7u64] < rtl_num[5u64]
+        assert std.f32.abs(rtl_num[8u64]) < 0.01
+
+        // 6. UAX #9 N1 (EN acts as R): "שלום 12 34" orders [34] [12] [שלום] visually -> x(1|2) > x(3|4).
+        let rtl_two = query_offsets(h, "שלום 12 34")
+        assert rtl_two.len() == 11u64
+        assert rtl_two[0u64] > rtl_two[4u64] && rtl_two[4u64] > rtl_two[5u64]
+        assert rtl_two[5u64] > rtl_two[6u64] && rtl_two[6u64] > rtl_two[7u64]
+        assert rtl_two[7u64] > rtl_two[8u64] && rtl_two[8u64] > rtl_two[9u64]
+        assert rtl_two[9u64] > 0.0 && std.f32.abs(rtl_two[10u64]) < 0.01
+
+        // 7. UAX #9 W4 (CS between EN): "שלום 12.34" keeps [12.34] as one LTR run left of [שלום].
+        let rtl_dec = query_offsets(h, "שלום 12.34")
+        assert rtl_dec.len() == 11u64
+        assert rtl_dec[6u64] > 0.0 && rtl_dec[6u64] < rtl_dec[7u64]
+        assert rtl_dec[7u64] < rtl_dec[8u64] && rtl_dec[8u64] < rtl_dec[9u64]
+        assert rtl_dec[9u64] < rtl_dec[5u64] && rtl_dec[5u64] < rtl_dec[4u64]
+        assert std.f32.abs(rtl_dec[10u64]) < 0.01
+
+        // 8. UAX #9 W7/I1/L2 in LTR paragraph ("b.ש21"): levels 0 0 1 2 2 -> [b.][21][ש], x(2|1) left of ש.
+        let ltr_en = query_offsets(h, "b.ש21")
+        assert ltr_en.len() == 6u64
+        assert std.f32.abs(ltr_en[0u64]) < 0.01
+        assert ltr_en[0u64] < ltr_en[1u64] && ltr_en[1u64] < ltr_en[2u64]
+        assert ltr_en[2u64] < ltr_en[4u64] && ltr_en[4u64] < ltr_en[3u64] && ltr_en[3u64] < ltr_en[5u64]
+
+        // 9. Arabic-Indic digits in LTR paragraph ("b.ש٢١"): levels 0 0 1 2 2 -> [b.][٢١][ש].
+        let ltr_an = query_offsets(h, "b.ש٢١")
+        assert ltr_an.len() == 6u64
+        assert std.f32.abs(ltr_an[0u64]) < 0.01
+        assert ltr_an[0u64] < ltr_an[1u64] && ltr_an[1u64] < ltr_an[2u64]
+        assert ltr_an[2u64] < ltr_an[4u64] && ltr_an[4u64] < ltr_an[3u64] && ltr_an[3u64] < ltr_an[5u64]
+
+        // 10. Strong L resets W7 ("b.שa21"): levels 0 0 1 0 0 0 -> [b.][ש][a21], 21 stays right of a.
+        let ltr_reset = query_offsets(h, "b.שa21")
+        assert ltr_reset.len() == 7u64
+        assert std.f32.abs(ltr_reset[0u64]) < 0.01
+        for i: u64 in 0..6 {
+            assert ltr_reset[i] < ltr_reset[i + 1u64]
+        }
+
+        // 11. LTR + RTL + two separated digit runs ("a.ש12 34"): [a.][34][ ][12][ש] -> x(3|4) < x(1|2).
+        let ltr_two = query_offsets(h, "a.ש12 34")
+        assert ltr_two.len() == 9u64
+        assert ltr_two[2u64] < ltr_two[7u64] && ltr_two[7u64] < ltr_two[4u64]
+        assert ltr_two[4u64] < ltr_two[3u64] && ltr_two[3u64] < ltr_two[8u64]
+
+        // 12. Arabic AL + two separated digit runs ("مرحبا 12 34"): [34] [12] [مرحبا] -> x(1|2) > x(3|4).
+        let arb_two = query_offsets(h, "مرحبا 12 34")
+        assert arb_two.len() == 12u64
+        assert arb_two[0u64] > arb_two[5u64] && arb_two[5u64] > arb_two[7u64]
+        assert arb_two[7u64] > arb_two[10u64] && arb_two[10u64] > 0.0
+        assert std.f32.abs(arb_two[11u64]) < 0.01
+
+        // 13. Unchunked 513+ graphemes: 600 Alefs strictly decrease with zero seam glitch at 512.
+        let alefs600 = query_offsets(h, repeat_str("א", 600u64))
+        assert alefs600.len() == 601u64
+        assert std.f32.abs(alefs600[600u64]) < 0.01
+        for i: u64 in 0..600 {
+            assert alefs600[i] > alefs600[i + 1u64]
+        }
+
+        // 14. Unchunked 513+ graphemes: א + 512 '2's -> 512 digits increase left-to-right left of א.
+        let alef_digits_s: str = "א"
+        alef_digits_s.push(repeat_str("2", 512u64))
+        let alef_digits = query_offsets(h, alef_digits_s)
+        assert alef_digits.len() == 514u64
+        assert alef_digits[0u64] > alef_digits[1u64] && std.f32.abs(alef_digits[513u64]) < 0.01
+        assert alef_digits[2u64] > 0.0 && alef_digits[512u64] < alef_digits[1u64]
+        for i: u64 in 2..512 {
+            assert alef_digits[i] < alef_digits[i + 1u64]
+        }
+
+        // 15. Unchunked 513+ graphemes: 509 'i's + 4 Alefs -> 4 Alefs decrease right-to-left past 509 'i's.
+        let is_alefs_s = repeat_str("i", 509u64)
+        is_alefs_s.push("אאאא")
+        let is_alefs = query_offsets(h, is_alefs_s)
+        assert is_alefs.len() == 514u64
+        assert std.f32.abs(is_alefs[0u64]) < 0.01
+        for i: u64 in 0..509 {
+            assert is_alefs[i] < is_alefs[i + 1u64]
+        }
+        assert is_alefs[510u64] > is_alefs[511u64] && is_alefs[511u64] > is_alefs[512u64]
+        assert is_alefs[512u64] > is_alefs[509u64] && is_alefs[510u64] < is_alefs[513u64]
+
+        // 15b. RTL paragraph starting with digits ("123 שלום") and same-parity non-adjacent run boundaries ("!١!١", "a.ש1b").
+        let lead_num = query_offsets(h, "123 שלום")
+        assert lead_num.len() == 9u64
+        assert lead_num[3u64] < lead_num[1u64] && lead_num[1u64] < lead_num[2u64] && lead_num[2u64] < lead_num[0u64]
+        assert lead_num[4u64] < lead_num[3u64] && std.f32.abs(lead_num[8u64]) < 0.01
+        let live_an = query_offsets(h, "!١!١")
+        assert live_an.len() == 5u64
+        assert std.f32.abs(live_an[0u64]) < 0.01
+        assert live_an[0u64] < live_an[1u64] && live_an[1u64] < live_an[3u64]
+        assert live_an[3u64] < live_an[2u64] && live_an[2u64] < live_an[4u64]
+        let live_sep = query_offsets(h, "a.ש1b")
+        assert live_sep.len() == 6u64
+        assert std.f32.abs(live_sep[0u64]) < 0.01
+        assert live_sep[1u64] < live_sep[2u64] && live_sep[2u64] < live_sep[3u64]
+        assert live_sep[3u64] < live_sep[4u64] && live_sep[4u64] < live_sep[5u64]
+        let persian_mix = query_offsets(h, "پa")
+        assert persian_mix.len() == 3u64 && std.f32.abs(persian_mix[2u64]) < 0.01
+        assert persian_mix[2u64] < persian_mix[1u64] && persian_mix[1u64] < persian_mix[0u64]
+        let rtl_trail = query_offsets(h, "שלום 123   ")
+        assert rtl_trail.len() == 12u64
+        assert rtl_trail[11u64] < rtl_trail[10u64] && rtl_trail[10u64] < rtl_trail[9u64]
+        assert rtl_trail[9u64] < rtl_trail[8u64] && rtl_trail[8u64] < rtl_trail[6u64]
+        assert rtl_trail[6u64] < rtl_trail[7u64] && rtl_trail[7u64] < rtl_trail[5u64]
+        let alt40 = query_offsets(h, repeat_str("aש", 20u64))
+        assert alt40.len() == 41u64 && std.f32.abs(alt40[0u64]) < 0.01
+        for i: u64 in 0..40 {
+            assert alt40[i] < alt40[i + 1u64]
+        }
+
+        // 16. Fail-closed invalid inputs.
+        let utf8 = std.bytes.of_str("שלום")
+        let good_bytes: Vec<u64> = [0u64, 2u64, 4u64, 6u64, 8u64]
+        let bad_mono: Vec<u64> = [0u64, 6u64, 4u64, 8u64]
+        let xs: Vec<f32> = []
+        assert ui.host_field_offsets(h, utf8, 0.0, 0u64, good_bytes, mut xs) == 0u64
+        assert ui.host_field_offsets(h, utf8, -4.0, 0u64, good_bytes, mut xs) == 0u64
+        assert ui.host_field_offsets(h, utf8, 13.0, 0u64, bad_mono, mut xs) == 0u64
     }
 }
 
@@ -716,7 +714,6 @@ test "BidiCluster restricts AN strong promotion to the 10 AN Prepend scalars" {
 
 test "field_offsets: macOS WindowHost wiring handles empty text, duplicates, and 512+ heap table stops" {
     provide { ui.WindowHost, Arena } {
-        if ui.host_capabilities().is_empty() { return }
         let win = ui.Window.open(240.0, 100.0, "field-offsets-linear", .Dark, .Headless {})
         defer win.close()
         assert win.is_open()

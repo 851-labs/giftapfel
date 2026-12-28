@@ -1,9 +1,7 @@
 // In-process native macOS Shell for ui (pkg/ui/mac/shell_mac.m):
 // - Real NSWindow (fullSizeContentView, unified transparent titlebar, native traffic lights, native
-//   full screen) titled with the caller's title, or a borderless non-activating floating NSPanel
-// - Carbon system-wide hotkeys, delivered as UI_EV_HOTKEY events
+//   full screen) titled with the caller's title
 // - Real NSVisualEffectView behind the leading `sidebar_w` points the host presents with (none at 0)
-// - External texture slots an app binds live textures to (blood_mac_set_external_texture)
 // - Real NSMenu named for the app: App (Quit), Edit (Undo/Redo/Cut/Copy/Paste/Select All),
 //   View (Enter Full Screen), and Window (Minimize/Zoom/Close)
 // - inLiveResize synchronous presentsWithTransaction = YES (steady state async)
@@ -11,10 +9,8 @@
 // - Headless offscreen Metal mode (--headless-render <png> [--frames N]); silent/inbox-only by
 //   default, or driven by a fixed smoke script when BLOOD_UI_HEADLESS_SCRIPT=1 (never wakes displays!)
 //
-// G5 landed, but an @export takes scalars only and cannot reach the Blood host it steps (ui.md G9),
-// so the Blood-owned poll loop drains this inbox; NSWindow/NSView callbacks will call
-// blood_ui_step(host) once G9 lands. HostEvent, QuadInst, ImageInst and TextRun keep the layouts
-// ui_types.h derives from pkg/ui/gpu_abi.blood.
+// Blood's loop drains the inbox. HostEvent, QuadInst, ImageInst and TextRun have the layouts that ui_types.h
+// derives from pkg/ui/gpu/abi.blood.
 #if !__has_feature(objc_arc)
 #error "pkg/ui/mac requires -fobjc-arc"
 #endif
@@ -52,7 +48,6 @@
 
 #define INBOX_CAP 256
 #define BENCH_MAX 512
-#define HOTKEYS_INIT_CAP 32u
 #define OWN_KEYS_MAX 16
 #define UI_OVERLAY_INLINE_CAP 32u
 // Max lead accepted from CADisplayLink.targetTimestamp ahead of mach_absolute_time (covers 24-120 Hz
@@ -65,31 +60,9 @@ typedef struct {
     float w;
     float h;
 } UiOverlayRect;
-// 'BlUI': base signature for the per-shell/per-generation Carbon hotkey tags below.
-#define HOTKEY_SIGNATURE 0x426C5549u
-
-// Process-wide sequence so every shell and every adopt generation owns a distinct non-zero OSType
-// signature: stale deliveries from a prior generation never match, and never fall through into a
-// sibling shell that registered the same hotkey id.
-static _Atomic uint32_t g_hotkey_sig_seq = 0u;
-static OSType mac_next_hotkey_signature(void) {
-    uint32_t sig = 0u;
-    do {
-        uint32_t seq = atomic_fetch_add_explicit(&g_hotkey_sig_seq, 1u, memory_order_relaxed);
-        sig = (uint32_t)HOTKEY_SIGNATURE + seq;
-    } while (sig == 0u);
-    return (OSType)sig;
-}
 
 @class UiAppDelegate;
 @class UiWinDelegate;
-
-// One registered hotkey; a headless host keeps the id with no Carbon ref.
-typedef struct HotkeySlot {
-    bool           used;
-    uint32_t       id;
-    EventHotKeyRef ref;
-} HotkeySlot;
 
 typedef struct MacShell {
     bool               headless;
@@ -103,12 +76,6 @@ typedef struct MacShell {
     bool               headless_daemon;
 
     uint64_t           handle;
-    bool               is_panel;
-    bool               is_overlay;
-    bool               no_key;
-    bool               ignores_mouse;
-    bool               activating;
-    bool               tabbed;
     // Cmd chords that go to the app and not to the menu bar: a key in the low 24 bits, its modifiers above.
     uint32_t           own_keys[OWN_KEYS_MAX];
     uint32_t           own_key_n;
@@ -117,13 +84,7 @@ typedef struct MacShell {
     bool               draws_sheet;
     bool               unified_toolbar;
     bool               entering_fullscreen;
-    int32_t            launch_prev_pid;
     bool               changing_policy;
-    bool               screen_share_private;
-    bool               dock_icon_visible;
-    bool               has_origin;
-    float              win_x;
-    float              win_y;
     // NSWindow.delegate does not own it: this field does, until blood_ui_close.
     UiWinDelegate     *delegate;
     NSWindow          *window;
@@ -192,7 +153,6 @@ typedef struct MacShell {
     pthread_cond_t     cv;
     UiShellCore        core;
     bool               wake_pending;
-    bool               fd_overflow;
     bool               quit_pending;
     uint32_t           quit_pending_mods;
     uint64_t           quit_pending_ns;
@@ -206,12 +166,6 @@ typedef struct MacShell {
     uint32_t           inbox_tail;
     // Guarded by s->mu: highest timestamp emitted on EV_TICK/EV_RESIZE so frame clocks stay monotonic.
     uint64_t           last_tick_ns;
-
-    EventHandlerRef    hotkey_handler;
-    // Carbon EventHotKeyID.signature for this shell/generation; atomic for cross-thread headless adopt.
-    _Atomic uint32_t   hotkey_sig;
-    HotkeySlot        *hotkeys;
-    size_t             hotkeys_cap;
 
     _Atomic uint32_t   cursor_kind;
     UiMacA11y         *a11y;
@@ -256,14 +210,7 @@ static bool is_control_host(NSView *v);
 static bool control_takes_key(NSView *v, NSEvent *e);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
-static NSMenuItem     *g_close_menu_item = nil;
-static bool            g_close_menu_tabbed = false;
-static bool            g_close_menu_desired = false;
-static bool            g_close_menu_syncing = false;
-static void sync_close_menu_item(bool tabbed);
-static void sync_close_menu_for_key_window(NSWindow *ignoring);
 static bool            g_app_inited = false;
-static int32_t         g_launch_prev_pid = 0;
 static UiShellWake     g_wake_pending = UI_SHELL_WAKE_INIT;
 
 _Static_assert((UI_COMMIT_COMPOSED & UI_MOD_REPEAT) == 0u, "UI_COMMIT_COMPOSED/UI_MOD_REPEAT overlap");
@@ -379,7 +326,7 @@ static bool match_live_inbox_pending(void *ptr, void *ctx) {
     MacShell *cand = (MacShell *)ptr;
     if (cand->headless) return false;
     pthread_mutex_lock(&cand->mu);
-    bool pending = (cand->inbox_head != cand->inbox_tail) || cand->wake_pending || cand->fd_overflow || cand->quit_pending ||
+    bool pending = (cand->inbox_head != cand->inbox_tail) || cand->wake_pending || cand->quit_pending ||
                    (cand->repaint_pending && !ui_shell_core_is_closing(&cand->core) &&
                     ui_shell_core_is_visible(&cand->core) &&
                     cand->ev_w_16 > 0 && cand->ev_h_16 > 0);
@@ -389,12 +336,6 @@ static bool match_live_inbox_pending(void *ptr, void *ctx) {
 
 static bool any_live_inbox_pending(void) {
     return ui_host_table_for_each(&g_shells, match_live_inbox_pending, NULL);
-}
-
-static bool match_live_windowed_shell(void *ptr, void *ctx) {
-    (void)ctx;
-    MacShell *cand = (MacShell *)ptr;
-    return !cand->headless;
 }
 
 static uint64_t shell_hold_ms(MacShell *s);
@@ -414,24 +355,6 @@ static uint64_t pending_wait_ms(uint64_t idle_ms) {
     PendingHold h = { .least = UINT64_MAX };
     (void)ui_host_table_for_each(&g_shells, least_pending_hold, &h);
     return h.least == UINT64_MAX ? idle_ms : h.least;
-}
-
-static bool any_live_windowed_shell(void) {
-    return ui_host_table_for_each(&g_shells, match_live_windowed_shell, NULL);
-}
-
-static bool match_headless_inbox_pending(void *ptr, void *ctx) {
-    (void)ctx;
-    MacShell *cand = (MacShell *)ptr;
-    pthread_mutex_lock(&cand->mu);
-    bool pending = cand->headless && cand->custom_headless &&
-                   ((cand->inbox_head != cand->inbox_tail) || cand->wake_pending || cand->fd_overflow || cand->quit_pending);
-    pthread_mutex_unlock(&cand->mu);
-    return pending;
-}
-
-static bool any_headless_inbox_pending(void) {
-    return ui_host_table_for_each(&g_shells, match_headless_inbox_pending, NULL);
 }
 
 static bool match_scripted_headless(void *ptr, void *ctx) {
@@ -626,7 +549,7 @@ static void inbox_drop_stale_preedit_locked(MacShell *s) {
 static bool inbox_flush_quit_locked(MacShell *s);
 
 // Drops every queued event while folding any EV_QUIT into the latch, then clears
-// synthetic-resize/fd-overflow/repaint latches and requeues the latched quit so a new generation
+// synthetic-resize/repaint latches and requeues the latched quit so a new generation
 // starts from a clean inbox with quit preserved ahead of the fresh size/focus events.
 static void inbox_drop_non_quit_locked(MacShell *s) {
     bool had_pending = s->quit_pending;
@@ -645,7 +568,6 @@ static void inbox_drop_non_quit_locked(MacShell *s) {
     }
     s->inbox_tail = s->inbox_head;
     s->queued_resize_synthetic = false;
-    s->fd_overflow = false;
     s->repaint_pending = false;
     (void)inbox_flush_quit_locked(s);
 }
@@ -883,9 +805,9 @@ static NSGlassEffectViewStyle glass_style(bool clear) {
 }
 
 // Every frame starts from the content color, and the view behind has it for what a growing window shows before
-// Metal has drawn it. An overlay window has no such view and stays clear.
+// Metal has drawn it.
 static void set_content_color(MacShell *s, NSColor *color) {
-    if (s->is_overlay || (!s->headless && !s->window)) return;
+    if (!s->headless && !s->window) return;
     NSColor *c = s->content_bg || s->headless ? [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace] : nil;
     if (!c) return;
     s->content_bg.layer.backgroundColor = c.CGColor;
@@ -932,16 +854,6 @@ static void on_icon_ready(void *ctx) {
     if (wake && !s->headless && !tl_live_poll.in_appkit_send) post_wakeup_event();
 }
 
-static void on_shader_ready(void *ctx) {
-    MacShell *s = (MacShell *)ctx;
-    if (!s) return;
-    pthread_mutex_lock(&s->mu);
-    s->custom_headless = true;
-    (void)inbox_push_locked(s, (HostEvent){ .kind = 1u, .mods = 0, .a = 0, .b = 0, .t_ns = shell_now_ns(s) });
-    pthread_mutex_unlock(&s->mu);
-    if (!s->headless) post_wakeup_event();
-}
-
 // Milliseconds that events wait for the refresh of the frame just shown, or 0. A drawable does the
 // same in other windows. Without it a trackpad would render frames that no display can show.
 static uint64_t shell_hold_ms(MacShell *s) {
@@ -986,46 +898,6 @@ static void set_display_link_active(MacShell *s, bool active) {
 }
 
 #include "cover_mac.inc"
-
-// A borderless panel takes key when allowsKey is YES (default), or stays non-key when NO
-// (UI_WINDOW_NO_KEY / OverlayHud); it never becomes the app's main window.
-@interface UiPanel : NSPanel
-@property (nonatomic, assign) BOOL allowsKey;
-@end
-
-@implementation UiPanel
-- (instancetype)initWithContentRect:(NSRect)contentRect
-                          styleMask:(NSWindowStyleMask)style
-                            backing:(NSBackingStoreType)backingStoreType
-                              defer:(BOOL)flag {
-    self = [super initWithContentRect:contentRect styleMask:style backing:backingStoreType defer:flag];
-    if (self) _allowsKey = YES;
-    return self;
-}
-- (BOOL)canBecomeKeyWindow { return self.allowsKey; }
-- (BOOL)canBecomeMainWindow { return NO; }
-@end
-
-static ptrdiff_t hotkey_slot(const MacShell *s, uint32_t id) {
-    for (size_t i = 0; i < s->hotkeys_cap; i++) if (s->hotkeys[i].used && s->hotkeys[i].id == id) return (ptrdiff_t)i;
-    return -1;
-}
-
-static OSStatus on_hotkey(EventHandlerCallRef next, EventRef ev, void *user_data) {
-    (void)next;
-    MacShell *s = (MacShell *)user_data;
-    EventHotKeyID hk;
-    memset(&hk, 0, sizeof(hk));
-    if (!s || GetEventParameter(ev, kEventParamDirectObject, typeEventHotKeyID, NULL, sizeof(hk), NULL, &hk) != noErr) return eventNotHandledErr;
-    // Every shell installs a handler on the one application target: a hotkey another shell (or
-    // anything else in the process) registered passes on to the next handler untouched. Each
-    // shell/generation owns a distinct signature, so stale events from an earlier generation drop.
-    OSType cur_sig = (OSType)atomic_load_explicit(&s->hotkey_sig, memory_order_acquire);
-    if (hk.signature != cur_sig || hotkey_slot(s, hk.id) < 0) return eventNotHandledErr;
-    inbox_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = (int32_t)hk.id, .t_ns = shell_now_ns(s) });
-    post_wakeup_event();
-    return noErr;
-}
 
 static uint32_t first_scalar(NSString *str);
 
@@ -1465,7 +1337,7 @@ static bool ui_edit_action_key(SEL action, uint32_t *mods_out, int32_t *ch_out, 
     return true;
 }
 
-// Reject nil-target AppKit fallback from a different key window (e.g. a sheet or floating panel)
+// Reject nil-target AppKit fallback from a different key window (e.g. a sheet)
 // onto a background main window; allow hidden/windowless calls when no window is key or attached.
 static bool edit_action_targets_view(NSView *view) {
     NSWindow *win = view.window;
@@ -1539,7 +1411,7 @@ static bool is_title_press(NSEvent *e) {
     g_first_press = false;
     {
         BORROW_SHELL(s, self.shellHandle);
-        if (s && !s->is_panel) {
+        if (s) {
             s->pointer_on_sibling = false;
             s->title_press = on_title ? e : nil;
             refresh_look_input(s);
@@ -1628,7 +1500,7 @@ static bool is_title_press(NSEvent *e) {
         s->sync_next_present = true;
         float ui_sc = (s->ui_scale > 0.0f) ? s->ui_scale : 1.0f;
         NSSize sz = self.bounds.size;
-        bool use_bounds = !s->is_panel && sz.width >= 10.0 && sz.height >= 10.0;
+        bool use_bounds = sz.width >= 10.0 && sz.height >= 10.0;
         float ev_w = use_bounds ? ((float)sz.width / ui_sc) : (float)s->w_pt;
         float ev_h = use_bounds ? ((float)sz.height / ui_sc) : (float)s->h_pt;
         HostEvent ev = {
@@ -1659,19 +1531,13 @@ static bool is_title_press(NSEvent *e) {
         s->shadow_dirty = true;
         layout_backdrop(s, newSize);
         sync_metal_scale(s);
-        float ev_w = s->is_panel ? (float)s->w_pt : ((float)newSize.width / ui_sc);
-        float ev_h = s->is_panel ? (float)s->h_pt : ((float)newSize.height / ui_sc);
+        float ev_w = (float)newSize.width / ui_sc;
+        float ev_h = (float)newSize.height / ui_sc;
         shell_record_ev_size(s, (int32_t)roundf(ev_w * 16.0f), (int32_t)roundf(ev_h * 16.0f));
         return;
     }
     uint32_t nw = (uint32_t)lround(newSize.width / (double)ui_sc);
     uint32_t nh = (uint32_t)lround(newSize.height / (double)ui_sc);
-    if (s->is_panel && fabs(newSize.width - round((double)s->w_pt * (double)ui_sc)) <= 1.0) {
-        nw = s->w_pt;
-    }
-    if (s->is_panel && fabs(newSize.height - round((double)s->h_pt * (double)ui_sc)) <= 1.0) {
-        nh = s->h_pt;
-    }
     if (nw != s->w_pt || nh != s->h_pt) {
         s->sync_next_present = true;
         s->shadow_dirty = true;
@@ -1680,8 +1546,8 @@ static bool is_title_press(NSEvent *e) {
     s->h_pt = nh;
     layout_backdrop(s, newSize);
     sync_metal_scale(s);
-    float ev_w = s->is_panel ? (float)s->w_pt : ((float)newSize.width / ui_sc);
-    float ev_h = s->is_panel ? (float)s->h_pt : ((float)newSize.height / ui_sc);
+    float ev_w = (float)newSize.width / ui_sc;
+    float ev_h = (float)newSize.height / ui_sc;
     HostEvent ev = {
         .kind = 2u, .mods = 0,
         .a = (int32_t)roundf(ev_w * 16.0f),
@@ -2155,14 +2021,7 @@ static bool visit_pick_reopen_shell(void *ptr, void *ctx_ptr) {
     bool visible = ui_shell_core_is_visible(&cand->core);
     pthread_mutex_unlock(&cand->mu);
     if (closing) return false;
-    uint8_t prio;
-    if (!cand->is_panel && !cand->is_overlay) {
-        prio = visible ? 5u : 4u;
-    } else if (!cand->is_overlay) {
-        prio = visible ? 3u : 2u;
-    } else {
-        prio = 1u;
-    }
+    uint8_t prio = visible ? 2u : 1u;
     if (prio > ctx->prio) {
         ctx->handle = cand->handle;
         ctx->prio = prio;
@@ -2255,7 +2114,7 @@ static bool shell_restore_fullscreen_toolbar(MacShell *s, NSWindow *target) {
 }
 
 // Reconcile toolbar attachment against AppKit's live full-screen bit once not mid-enter, covering
-// native tabbed windows (NSWindowTabGroup) and direct restores that skip willEnter/didExit.
+// direct restores that skip willEnter/didExit.
 static bool shell_sync_fullscreen_toolbar(MacShell *s, NSWindow *target) {
     if (!s || !target || s->window != target || s->entering_fullscreen) return false;
     if (!s->unified_toolbar && !s->fullscreen_toolbar) return false;
@@ -2361,16 +2220,12 @@ static void sync_displays(void) {
 - (void)windowDidChangeScreen:(NSNotification *)n { (void)n; shell_sync_covered(self.shellHandle); }
 - (void)windowDidResignKey:(NSNotification *)n {
     (void)n;
-    NSWindow *win = nil;
-    bool resync = false;
     {
         BORROW_SHELL(s, self.shellHandle);
         if (s) {
             s->left_drag_owner = 0u;
             s->left_drag_sibling = nil;
             s->pointer_on_sibling = false;
-            win = s->window;
-            resync = s->tabbed || g_close_menu_tabbed || g_close_menu_desired;
             sync_secure_input(s, false);
             s->lost_key = true;
             shell_sync_caret(s);
@@ -2378,17 +2233,12 @@ static void sync_displays(void) {
             post_wakeup_event();
         }
     }
-    if (resync) sync_close_menu_for_key_window(win);
 }
 - (void)windowDidBecomeKey:(NSNotification *)n {
     (void)n;
-    bool have = false;
-    bool tabbed = false;
     {
         BORROW_SHELL(s, self.shellHandle);
         if (s) {
-            have = true;
-            tabbed = s->tabbed;
             sync_secure_input(s, true);
             s->lost_key = false;
             shell_sync_caret(s);
@@ -2397,7 +2247,6 @@ static void sync_displays(void) {
             post_wakeup_event();
         }
     }
-    if (have) sync_close_menu_item(tabbed);
 }
 - (BOOL)windowShouldClose:(NSWindow *)sender {
     (void)sender;
@@ -2418,18 +2267,13 @@ static void sync_displays(void) {
 // Fallback if AppKit closes a window without consulting windowShouldClose: (e.g. direct close).
 - (void)windowWillClose:(NSNotification *)n {
     (void)n;
-    NSWindow *win = nil;
-    bool resync = false;
     {
         BORROW_SHELL(s, self.shellHandle);
         if (s) {
-            win = s->window;
-            resync = s->tabbed || g_close_menu_tabbed || g_close_menu_desired;
             inbox_push_quit(s);
             post_wakeup_event();
         }
     }
-    if (resync) sync_close_menu_for_key_window(win);
 }
 - (void)onDisplayLink:(id)link {
     BORROW_SHELL(s, self.shellHandle);
@@ -2494,7 +2338,6 @@ static void detach_appkit(MacShell *s) {
     s->fullscreen_toolbar = nil;
     s->entering_fullscreen = false;
     if (s->window) {
-        if (s->tabbed || g_close_menu_tabbed || g_close_menu_desired) sync_close_menu_for_key_window(s->window);
         s->window.delegate = nil;
         [s->window setFrameAutosaveName:@""];  // The next window of its kind takes the place.
         [s->window orderOut:nil];
@@ -2566,50 +2409,9 @@ static void build_native_menus(UiAppDelegate *del) {
     NSMenu *winMenu = [[NSMenu alloc] initWithTitle:@"Window"];
     [winMenu addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
     [winMenu addItemWithTitle:@"Zoom" action:@selector(performZoom:) keyEquivalent:@""];
-    g_close_menu_item = [winMenu addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
-    g_close_menu_tabbed = false;
-    g_close_menu_desired = false;
+    [winMenu addItemWithTitle:@"Close" action:@selector(performClose:) keyEquivalent:@"w"];
     [winItem setSubmenu:winMenu];
     [NSApp setWindowsMenu:winMenu];
-}
-
-// Keeps Window -> Close in sync with the key window's `tabbed` flag: when true, moves it to
-// Close Window (Cmd+Shift+W) so Cmd+W reaches the app as EV_KEY to close a tab. Only writes on
-// transitions so apps without `tabbed` windows that customize the menu item keep their binding.
-// Loops under `g_close_menu_syncing` so synchronous NSMenuDidChangeItemNotification observers
-// that re-enter `sync_close_menu_item` converge on the latest requested state.
-static void sync_close_menu_item(bool tabbed) {
-    if (!g_close_menu_item) return;
-    g_close_menu_desired = tabbed;
-    if (g_close_menu_syncing || g_close_menu_tabbed == g_close_menu_desired) return;
-    g_close_menu_syncing = true;
-    while (g_close_menu_tabbed != g_close_menu_desired) {
-        bool want = g_close_menu_desired;
-        g_close_menu_tabbed = want;
-        g_close_menu_item.title = want ? @"Close Window" : @"Close";
-        // Uppercase @"W" with Command|Shift matches both CGEvent-backed and synthetic
-        // [NSEvent keyEventWithType:] events; lowercase @"w" + Command|Shift inverts synthetic matching.
-        g_close_menu_item.keyEquivalent = want ? @"W" : @"w";
-        g_close_menu_item.keyEquivalentModifierMask = want
-            ? (NSEventModifierFlagCommand | NSEventModifierFlagShift)
-            : NSEventModifierFlagCommand;
-    }
-    g_close_menu_syncing = false;
-}
-
-static void sync_close_menu_for_key_window(NSWindow *ignoring) {
-    NSWindow *kw = [NSApp keyWindow];
-    if (!kw || kw == ignoring) {
-        sync_close_menu_item(false);
-        return;
-    }
-    bool tabbed = false;
-    {
-        uint64_t kh = 0uLL;
-        MacShell *ks __attribute__((cleanup(shell_borrow_cleanup))) = borrow_shell_for_nswindow(kw, &kh);
-        tabbed = (ks != NULL && ks->tabbed);
-    }
-    sync_close_menu_item(tabbed);
 }
 
 #include "keys_mac.inc"
@@ -2653,23 +2455,7 @@ static void ensure_app_initialized(void) {
     build_native_menus(g_app_delegate);
     [NSApp finishLaunching];
     take_quit_events();
-    NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
-    pid_t self_pid = getpid();
-    if (front && front.processIdentifier > 0 && front.processIdentifier != self_pid &&
-        ![front.bundleIdentifier isEqualToString:@"com.apple.loginwindow"]) {
-        g_launch_prev_pid = (int32_t)front.processIdentifier;
-    }
     g_app_inited = true;
-}
-
-static NSWindowLevel ns_window_level(uint64_t level) {
-    switch (level) {
-        case UI_WINDOW_LEVEL_FLOATING:     return NSFloatingWindowLevel;
-        case UI_WINDOW_LEVEL_STATUS:       return NSStatusWindowLevel;
-        case UI_WINDOW_LEVEL_POPUP:        return NSPopUpMenuWindowLevel;
-        case UI_WINDOW_LEVEL_SCREEN_SAVER: return NSScreenSaverWindowLevel;
-        default:                           return NSNormalWindowLevel;
-    }
 }
 
 static int cmp_u64(const void *a, const void *b) {
@@ -2700,7 +2486,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
     bool start_light = (kind & UI_WINDOW_LIGHT) != 0;
     bool auxiliary = (kind & UI_WINDOW_AUXILIARY) != 0;
     s->theme_light = start_light;
-    uint64_t base_kind = kind & UI_WINDOW_KIND_MASK;
     s->w_pt = w > 16384uLL ? 16384u : (uint32_t)w;
     s->h_pt = h > 16384uLL ? 16384u : (uint32_t)h;
     s->ev_w_16 = (int32_t)(s->w_pt * 16u);
@@ -2708,13 +2493,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
     s->scale = (kind & UI_WINDOW_SCALE_1X) != 0 ? 1.0f : 2.0f;
     s->ui_scale = 1.0f;
     s->script_len = 240;
-    atomic_init(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature());
-    s->is_overlay = base_kind == UI_WINDOW_OVERLAY_HUD;
-    s->is_panel = base_kind == UI_WINDOW_FLOATING_PANEL || s->is_overlay;
-    s->no_key = (kind & UI_WINDOW_NO_KEY) != 0 || s->is_overlay;
-    s->ignores_mouse = (kind & UI_WINDOW_IGNORES_MOUSE) != 0;
-    s->activating = (kind & UI_WINDOW_ACTIVATING) != 0 && !s->no_key;
-    s->dock_icon_visible = true;
     if (headless_daemon) {
         s->headless = true;
         s->custom_headless = true;
@@ -2738,8 +2516,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             s->max_frames = n < 1 ? 1 : (n > 100000 ? 100000 : n);
         }
     }
-    s->tabbed = base_kind == UI_WINDOW_STANDARD && (kind & UI_WINDOW_TABBED) != 0 && !s->headless;
-    s->unified_toolbar = unified_toolbar && !s->is_panel;
+    s->unified_toolbar = unified_toolbar;
     if (s->headless_daemon) {
         s->max_frames = 0;
     } else if (s->headless && !s->custom_headless) {
@@ -2775,7 +2552,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             s->metal_trace = ui_metal_trace_enabled(s->metal);
             s->a11y = ui_mac_a11y_create(NULL, on_a11y_action, s);
             if (atomic_load(&g_ui_pictures_late)) ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);
-            ui_metal_set_shader_ready_cb(s->metal, on_shader_ready, s);
             return handle;
         }
     }
@@ -2787,80 +2563,46 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         // A title that is not UTF-8 still names the window: the process's own name stands in.
         if (!tstr || tstr.length == 0) tstr = [[NSProcessInfo processInfo] processName];
         ensure_app_initialized();
-        s->launch_prev_pid = g_launch_prev_pid;
 
         UiWinDelegate *del = [[UiWinDelegate alloc] init];
         del.shellHandle = handle;
         s->delegate = del;
 
         NSRect rect = NSMakeRect(0, 0, (CGFloat)s->w_pt, (CGFloat)s->h_pt);
-        NSWindow *win;
-        if (s->is_panel) {
-            // Floats above other apps on every Space (full-screen ones too), stays put while
-            // another app is active, and takes key without activating unless UI_WINDOW_ACTIVATING
-            // or UI_WINDOW_NO_KEY / OverlayHud is set.
-            NSWindowStyleMask mask = NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel |
-                                     NSWindowStyleMaskFullSizeContentView;
-            if (s->activating) mask &= ~NSWindowStyleMaskNonactivatingPanel;
-            UiPanel *panel = [[UiPanel alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
-            panel.floatingPanel = YES;
-            panel.allowsKey = !s->no_key;
-            panel.level = NSFloatingWindowLevel;
-            panel.hidesOnDeactivate = NO;
-            panel.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
-                                       NSWindowCollectionBehaviorFullScreenAuxiliary |
-                                       NSWindowCollectionBehaviorStationary;
-            if (s->is_overlay) {
-                panel.level = NSStatusWindowLevel;
-                panel.collectionBehavior |= NSWindowCollectionBehaviorIgnoresCycle;
-                panel.canHide = NO;
-                panel.hasShadow = NO;
-                panel.animationBehavior = NSWindowAnimationBehaviorNone;
-            }
-            win = panel;
-        } else {
-            NSWindowStyleMask mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                                     NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
-                                     NSWindowStyleMaskFullSizeContentView;
-            if (auxiliary) mask &= ~NSWindowStyleMaskMiniaturizable;
-            win = [[window_class() alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
-            win.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
-            if (auxiliary) win.tabbingMode = NSWindowTabbingModeDisallowed;
-            win.titlebarAppearsTransparent = YES;
-            win.titleVisibility = NSWindowTitleHidden;
-            if (unified_toolbar) {
-                NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:@"blood.unified"];
+        NSWindowStyleMask mask = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                 NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable |
+                                 NSWindowStyleMaskFullSizeContentView;
+        if (auxiliary) mask &= ~NSWindowStyleMaskMiniaturizable;
+        NSWindow *win = [[window_class() alloc] initWithContentRect:rect styleMask:mask backing:NSBackingStoreBuffered defer:NO];
+        win.collectionBehavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+        if (auxiliary) win.tabbingMode = NSWindowTabbingModeDisallowed;
+        win.titlebarAppearsTransparent = YES;
+        win.titleVisibility = NSWindowTitleHidden;
+        if (unified_toolbar) {
+            NSToolbar *toolbar = [[NSToolbar alloc] initWithIdentifier:@"blood.unified"];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-                toolbar.showsBaselineSeparator = NO;
+            toolbar.showsBaselineSeparator = NO;
 #pragma clang diagnostic pop
-                toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-                if (@available(macOS 11.0, *)) {
-                    win.toolbarStyle = NSWindowToolbarStyleUnified;
-                }
-                win.toolbar = toolbar;
-                [win setContentSize:rect.size];
+            toolbar.displayMode = NSToolbarDisplayModeIconOnly;
+            if (@available(macOS 11.0, *)) {
+                win.toolbarStyle = NSWindowToolbarStyleUnified;
             }
+            win.toolbar = toolbar;
+            [win setContentSize:rect.size];
         }
-        // Enable mouse-moved hover events for both standard windows and floating panels.
+        // For hover.
         win.acceptsMouseMovedEvents = YES;
         // ARC owns the window through s->window; a close that also released it would free it twice.
         win.releasedWhenClosed = NO;
         // A script that uses the window, of the capture tools (replay/acts.m).
         if (getenv("GIFTAPFEL_ACTS")) [(id)NSClassFromString(@"UiActor") begin];
         win.title = tstr;
-        if (s->is_panel) {
-            // Borderless floating panels and overlay HUDs stay clear so rounded pills clip cleanly.
-            win.opaque = NO;
-            win.backgroundColor = [NSColor clearColor];
-        } else {
-            // Standard titled windows keep default opaque window backing so NSThemeFrame preserves
-            // its native frame rim and shadow; behind-window vibrancy still punches through.
-            win.opaque = YES;
-            win.backgroundColor = [NSColor windowBackgroundColor];
-        }
+        // Standard titled windows keep default opaque window backing so NSThemeFrame preserves
+        // its native frame rim and shadow; behind-window vibrancy still punches through.
+        win.opaque = YES;
+        win.backgroundColor = [NSColor windowBackgroundColor];
         win.appearance = [NSAppearance appearanceNamed:start_light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
-        win.ignoresMouseEvents = s->ignores_mouse ? YES : NO;
         win.delegate = del;
         [win center];
 
@@ -2879,16 +2621,12 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         vev.autoresizingMask = NSViewHeightSizable;
         [root addSubview:vev];
 
-        // Strictly opaque backing behind non-overlay content panes, so the desktop cannot bleed
-        // through; OverlayHud windows stay transparent so rounded Metal pills clip cleanly.
-        NSView *cbg = nil;
-        if (!s->is_overlay) {
-            cbg = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, (CGFloat)s->w_pt, (CGFloat)s->h_pt)];
-            cbg.wantsLayer = YES;
-            cbg.layer.opaque = YES;
-            cbg.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-            [root addSubview:cbg];
-        }
+        // Strictly opaque backing behind content panes, so the desktop cannot bleed through.
+        NSView *cbg = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, (CGFloat)s->w_pt, (CGFloat)s->h_pt)];
+        cbg.wantsLayer = YES;
+        cbg.layer.opaque = YES;
+        cbg.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [root addSubview:cbg];
 
         // Transparent CAMetalLayer view above the sidebar vibrancy + opaque content backing.
         // Set layerContentsPlacement before wantsLayer so AppKit initializes CAMetalLayer's
@@ -2925,7 +2663,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         s->metal_trace = ui_metal_trace_enabled(s->metal);
         s->a11y = ui_mac_a11y_create((__bridge void *)mv, on_a11y_action, s);
         ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);
-        ui_metal_set_shader_ready_cb(s->metal, on_shader_ready, s);
 
         if (@available(macOS 14.0, *)) {
             if ([win respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
@@ -2967,11 +2704,6 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
             shell_clear_pointer_latch(s);
             set_display_link_active(s, false);
             [s->window orderOut:nil];
-        } else if (s->no_key) {
-            [s->window orderFrontRegardless];
-        } else if (s->is_panel && !s->activating) {
-            [s->window orderFrontRegardless];
-            if (!getenv("GIFTAPFEL_BACKGROUND")) [s->window makeKeyWindow];
         } else if (getenv("GIFTAPFEL_BACKGROUND")) {
             // For captures: behind every other window, without taking the keyboard.
             // Without the opening zoom, which a picture could catch halfway.
@@ -2981,7 +2713,7 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
             [s->window makeKeyAndOrderFront:nil];
             [NSApp activate];
         }
-        if (visible && !s->no_key && s->metal_view) [s->window makeFirstResponder:s->metal_view];
+        if (visible && s->metal_view) [s->window makeFirstResponder:s->metal_view];
     }
     return 1;
 }
@@ -3014,16 +2746,6 @@ uint64_t blood_ui_set_theme(uint64_t host, uint64_t light) {
     if (s->headless || !s->window) return 1;
     @autoreleasepool {
         if (apply_appearance(s, s->theme_light)) [s->window invalidateShadow];
-    }
-    return 1;
-}
-
-uint64_t blood_ui_set_window_level(uint64_t host, uint64_t level) {
-    BORROW_SHELL(s, host);
-    if (!s || level > UI_WINDOW_LEVEL_SCREEN_SAVER) return 0;
-    if (s->headless || !s->window) return 1;
-    @autoreleasepool {
-        s->window.level = ns_window_level(level);
     }
     return 1;
 }
@@ -3125,12 +2847,6 @@ static uint64_t headless_next_event(MacShell *s, HostEvent *ev_buf) {
         case 4: ev.kind = 7u; ev.a = 0xF701; break;
         case 5: ev.kind = 8u; ev.b = 'a'; break;
         case 6: ev.kind = 7u; ev.mods = 1u | 8u; ev.a = 'f'; break;
-        case 7: ev.kind = 1u;
-            // The first registered hotkey fires once, as Carbon would deliver it.
-            for (size_t i = 0; i < s->hotkeys_cap; i++) {
-                if (s->hotkeys[i].used) { ev.kind = UI_EV_HOTKEY; ev.a = (int32_t)s->hotkeys[i].id; break; }
-            }
-            break;
         default: ev.kind = step < s->script_len ? 1u : 10u; break;
     }
     ev_buf[0] = ev;
@@ -3150,8 +2866,6 @@ uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_
     return ok ? 1u : 0u;
 }
 
-static void flush_fd_overflow(uint64_t host, MacShell *s);
-
 static uint64_t poll_headless_shell(
     uint64_t host, MacShell *s, uint64_t wait_ms,
     HostEvent *ev_buf, uint64_t ev_cap,
@@ -3165,13 +2879,7 @@ static uint64_t poll_headless_shell(
         end_shell_borrow(s);
         return n;
     }
-    if (s->fd_overflow) {
-        pthread_mutex_unlock(&s->mu);
-        flush_fd_overflow(host, s);
-        pthread_mutex_lock(&s->mu);
-    }
-    bool waited = false;
-    if (!ui_shell_core_is_closing(&s->core) && s->inbox_head == s->inbox_tail && !s->fd_overflow && !s->quit_pending) {
+    if (!ui_shell_core_is_closing(&s->core) && s->inbox_head == s->inbox_tail && !s->quit_pending) {
         if (s->max_frames > 0) {
             bool done = s->script_step >= s->max_frames;
             if (!done) s->script_step++;
@@ -3187,20 +2895,12 @@ static uint64_t poll_headless_shell(
             uint64_t cap_ms = wait_ms > 2000u ? 2000u : wait_ms;
             struct timespec rel = { .tv_sec = (time_t)(cap_ms / 1000u), .tv_nsec = (long)((cap_ms % 1000u) * 1000000u) };
             (void)pthread_cond_timedwait_relative_np(&s->cv, &s->mu, &rel);
-            waited = true;
         }
-    }
-    if (waited && s->fd_overflow) {
-        pthread_mutex_unlock(&s->mu);
-        flush_fd_overflow(host, s);
-        pthread_mutex_lock(&s->mu);
     }
     s->wake_pending = false;
     if (!on_live) {
         uint64_t written = inbox_drain_locked(s, ev_buf, ev_cap);
-        bool more_fd = s->fd_overflow && written > 0u;
         pthread_mutex_unlock(&s->mu);
-        if (more_fd) flush_fd_overflow(host, s);
         end_shell_borrow(s);
         return written;
     }
@@ -3264,9 +2964,7 @@ static uint64_t poll_headless_shell(
             pthread_mutex_lock(&cur->mu);
             written = ui_inbox_finish_drain_quit(&cur->quit_pending, &cur->quit_pending_mods, &cur->quit_pending_ns, cur->inbox_head, cur->inbox_tail, ev_buf, written, ev_cap);
             if (cur->quit_pending) (void)inbox_flush_quit_locked(cur);
-            bool more_fd = cur->fd_overflow;
             pthread_mutex_unlock(&cur->mu);
-            if (more_fd) flush_fd_overflow(host, cur);
         }
     }
     return written;
@@ -3347,12 +3045,11 @@ static bool owns_key(const MacShell *s, NSEvent *e, uint32_t mods) {
 static uint64_t drain_shell(uint64_t host, HostEvent *ev_buf, uint64_t ev_cap) {
     BORROW_SHELL(s, host);
     if (!s || shell_hold_ms(s) > 0uLL) return 0u;
-    flush_fd_overflow(host, s);
     pthread_mutex_lock(&s->mu);
+    (void)inbox_flush_quit_locked(s);
+    (void)inbox_flush_repaint_locked(s);
     uint64_t written = inbox_drain_locked(s, ev_buf, ev_cap);
-    bool more_fd = s->fd_overflow && written > 0u;
     pthread_mutex_unlock(&s->mu);
-    if (more_fd) flush_fd_overflow(host, s);
     return written;
 }
 
@@ -3370,11 +3067,10 @@ static uint64_t blood_ui_poll_impl(
         return 0u;
     }
 
-    flush_fd_overflow(host, s);
     pthread_mutex_lock(&s->mu);
     (void)inbox_flush_quit_locked(s);
     (void)inbox_flush_repaint_locked(s);
-    bool wake_pending = s->wake_pending || s->fd_overflow || s->quit_pending;
+    bool wake_pending = s->wake_pending || s->quit_pending;
     s->wake_pending = false;
     pthread_mutex_unlock(&s->mu);
     // Events that already wait, in any window, say how long to sleep. A wakeup of this window does too.
@@ -3465,10 +3161,10 @@ static uint64_t blood_ui_poll_impl(
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
                                 inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                             }
-                            // Forward standard-window motion to AppKit (matching LeftMouseDown/Up and
+                            // Forward motion to AppKit (matching LeftMouseDown/Up and
                             // RightMouse*) so native resize-edge tracking, titlebar hover, and cursor
                             // rects stay live without leaking through an active overlay.
-                            if (!dst->is_panel && !over_overlay && !sibling_drag) {
+                            if (!over_overlay && !sibling_drag) {
                                 end_shell_borrow(dst);
                                 dst = NULL;
                                 tl_live_poll.in_appkit_send = true;
@@ -3487,14 +3183,14 @@ static uint64_t blood_ui_poll_impl(
                             // forwarding to AppKit so they never leak through to occluded sibling NSViews.
                             if (dst->metal_view) {
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                bool first = !dst->is_panel && !dst->window.isKeyWindow;
+                                bool first = !dst->window.isKeyWindow;
                                 inbox_push(dst, (HostEvent){ .kind = 4u, .mods = first_press_mods(e, first), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                             }
                             NSWindow *win = dst->window;
                             NSView *mv = dst->metal_view;
                             // Command-click works in a window behind and leaves it there, as AppKit does.
                             bool stays_behind = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
-                            bool need_key = !dst->is_panel && win && !win.isKeyWindow && !stays_behind;
+                            bool need_key = win && !win.isKeyWindow && !stays_behind;
                             bool need_resign = win && mv && win.firstResponder != mv
                                 && [win.firstResponder isKindOfClass:[NSView class]]
                                 && hosted_sibling_for_view(dst, (NSView *)win.firstResponder);
@@ -3514,11 +3210,6 @@ static uint64_t blood_ui_poll_impl(
                             // Standard windows push EV_DOWN inside -[UiMetalView mouseDown:] so resize-edge
                             // drags and traffic-light clicks (which AppKit tracks modally without calling
                             // mouseDown:) never leave an unmatched phantom EV_DOWN in the inbox.
-                            if (dst->is_panel && !hit_sibling && dst->metal_view) {
-                                dst->pointer_on_sibling = false;
-                                NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = press_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
-                            }
                             end_shell_borrow(dst);
                             dst = NULL;
                             tl_live_poll.in_appkit_send = true;
@@ -3607,18 +3298,11 @@ static uint64_t blood_ui_poll_impl(
                             push_button(dst_handle, dst->metal_view, e, t == NSEventTypeRightMouseDown ? 4u : 5u);
                         }
                     } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active, e)) {
-                        bool pass_close = dst->tabbed;
-                        bool is_key = (e.window == [NSApp keyWindow]);
-                        bool suppress_nonkey_close = !is_key && pass_close
-                            && (translate_mods(e.modifierFlags) & 1u) != 0 && event_is_close_key(e);
                         end_shell_borrow(dst);
                         dst = NULL;
-                        if (is_key) sync_close_menu_item(pass_close);
-                        if (!suppress_nonkey_close) {
-                            tl_live_poll.in_appkit_send = true;
-                            [NSApp sendEvent:e];
-                            tl_live_poll.in_appkit_send = false;
-                        }
+                        tl_live_poll.in_appkit_send = true;
+                        [NSApp sendEvent:e];
+                        tl_live_poll.in_appkit_send = false;
                     } else if (t == NSEventTypeKeyDown) {
                         uint32_t mods = translate_mods(e.modifierFlags);
                         uint32_t key_mods = mods | (e.isARepeat ? UI_MOD_REPEAT : 0u);
@@ -3631,14 +3315,11 @@ static uint64_t blood_ui_poll_impl(
                         bool by_menu = false;
                         bool waits = dst->holds_keys;
                         if (!waits && may_be_shortcut(e) && !owns_key(dst, e, mods)) {
-                            bool pass_close = dst->tabbed;
-                            bool is_key = (e.window == [NSApp keyWindow]);
                             bool alone = !shell_has_foreign_view(dst);
                             end_shell_borrow(dst);
                             dst = NULL;
-                            if (is_key) sync_close_menu_item(pass_close);
                             tl_live_poll.in_appkit_send = true;
-                            by_menu = menu_takes_key(e, !is_key && pass_close, alone);
+                            by_menu = menu_takes_key(e, alone);
                             tl_live_poll.in_appkit_send = false;
                             if (!by_menu) dst = borrow_shell(dst_handle);
                         }
@@ -3788,44 +3469,6 @@ uint64_t blood_ui_poll_live(
     uint64_t n = blood_ui_poll_impl(host, wait_ms, ev_buf, ev_cap, on_live, ctx);
     if (entered_live) mac_live_leave(host);
     return n;
-}
-
-void blood_ui_wait(uint64_t wait_ms) {
-    if (wait_ms == 0uLL || tl_live_poll.in_callback || any_scripted_headless() || any_live_inbox_pending() ||
-        any_headless_inbox_pending()) {
-        return;
-    }
-    uint64_t capped = wait_ms > 2000uLL ? 2000uLL : wait_ms;
-    if ([NSThread isMainThread] && NSApp != nil && !tl_live_poll.in_appkit_send && !any_live_windowed_shell()) {
-        @autoreleasepool {
-            NSDate *until = [NSDate dateWithTimeIntervalSinceNow:(double)capped / 1000.0];
-            for (uint32_t i = 0u; i < 64u; i++) {
-                NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                                untilDate:(i == 0u ? until : [NSDate distantPast])
-                                                   inMode:NSDefaultRunLoopMode
-                                                  dequeue:YES];
-                if (!e) break;
-                if (e.type == NSEventTypeApplicationDefined) {
-                    // Wakeup sentinel posted by post_wakeup_event(); do not forward as an app event.
-                } else {
-                    tl_live_poll.in_appkit_send = true;
-                    [NSApp sendEvent:e];
-                    tl_live_poll.in_appkit_send = false;
-                }
-                if (tl_live_poll.in_callback || any_live_windowed_shell() || any_live_inbox_pending() || any_scripted_headless() ||
-                    any_headless_inbox_pending()) {
-                    break;
-                }
-            }
-        }
-        return;
-    }
-    (void)poll(NULL, 0, (int)capped);
-}
-
-uint64_t blood_ui_gpu_fence(uint64_t host, uint64_t token) {
-    BORROW_SHELL(s, host);
-    return s ? ui_metal_gpu_fence(s->metal, token) : 0;
 }
 
 static bool frame_has_overlay(
@@ -4063,7 +3706,7 @@ uint64_t blood_ui_present_frame(
 
 uint64_t blood_ui_toggle_fullscreen(uint64_t host) {
     BORROW_SHELL(s, host);
-    if (!s || s->headless || !s->window || s->is_panel) return 0;
+    if (!s || s->headless || !s->window) return 0;
     @autoreleasepool {
         [s->window toggleFullScreen:nil];
     }
@@ -4096,7 +3739,7 @@ uint64_t blood_ui_move_window(uint64_t host) {
     NSEvent *press = nil;
     {
         BORROW_SHELL(s, host);
-        if (!s || s->headless || !s->window || s->is_panel) return 0;
+        if (!s || s->headless || !s->window) return 0;
         win = s->window;
         press = s->title_press;
         s->title_press = nil;
@@ -4110,80 +3753,6 @@ uint64_t blood_ui_move_window(uint64_t host) {
             post_wakeup_event();
         } else [win performWindowDragWithEvent:press];
     }
-    return 1;
-}
-
-static uint64_t unregister_hotkey_shell(MacShell *s, uint32_t id) {
-    ptrdiff_t i = hotkey_slot(s, id);
-    if (i < 0) return 0;
-    if (s->hotkeys[i].ref) UnregisterEventHotKey(s->hotkeys[i].ref);
-    s->hotkeys[i] = (HotkeySlot){ 0 };
-    return 1;
-}
-
-static void clear_hotkeys_shell(MacShell *s) {
-    for (size_t i = 0; i < s->hotkeys_cap; i++) {
-        if (s->hotkeys[i].used) (void)unregister_hotkey_shell(s, s->hotkeys[i].id);
-    }
-    if (s->hotkey_handler) {
-        RemoveEventHandler(s->hotkey_handler);
-        s->hotkey_handler = NULL;
-    }
-    free(s->hotkeys);
-    s->hotkeys = NULL;
-    s->hotkeys_cap = 0u;
-}
-
-static ptrdiff_t reserve_hotkey_slot(MacShell *s) {
-    _Static_assert(HOTKEYS_INIT_CAP > 0u
-                   && (size_t)HOTKEYS_INIT_CAP <= (size_t)PTRDIFF_MAX
-                   && (size_t)HOTKEYS_INIT_CAP <= SIZE_MAX / sizeof(HotkeySlot),
-                   "HOTKEYS_INIT_CAP must fit in ptrdiff_t and size_t");
-    for (size_t i = 0; i < s->hotkeys_cap; i++) {
-        if (!s->hotkeys[i].used) return (ptrdiff_t)i;
-    }
-    if (s->hotkeys_cap > (size_t)PTRDIFF_MAX / 2u
-        || s->hotkeys_cap > (SIZE_MAX / sizeof(HotkeySlot)) / 2u) {
-        return -1;
-    }
-    size_t new_cap = (s->hotkeys_cap == 0u) ? (size_t)HOTKEYS_INIT_CAP : s->hotkeys_cap * 2u;
-    HotkeySlot *grown = realloc(s->hotkeys, new_cap * sizeof(HotkeySlot));
-    if (!grown) return -1;
-    memset(grown + s->hotkeys_cap, 0, (new_cap - s->hotkeys_cap) * sizeof(HotkeySlot));
-    ptrdiff_t idx = (ptrdiff_t)s->hotkeys_cap;
-    s->hotkeys = grown;
-    s->hotkeys_cap = new_cap;
-    return idx;
-}
-
-uint64_t blood_ui_unregister_hotkey(uint64_t host, uint64_t id) {
-    BORROW_SHELL(s, host);
-    if (!s || id > UINT32_MAX) return 0;
-    return unregister_hotkey_shell(s, (uint32_t)id);
-}
-
-uint64_t blood_ui_register_hotkey(uint64_t host, uint64_t id, uint64_t key_code, uint64_t mods) {
-    BORROW_SHELL(s, host);
-    if (!s || id > UINT32_MAX || key_code > UINT32_MAX) return 0;
-    (void)unregister_hotkey_shell(s, (uint32_t)id);
-    ptrdiff_t free_i = reserve_hotkey_slot(s);
-    if (free_i < 0) return 0;
-    EventHotKeyRef ref = NULL;
-    if (!s->headless) {
-        if (!s->hotkey_handler) {
-            EventTypeSpec spec = { .eventClass = kEventClassKeyboard, .eventKind = kEventHotKeyPressed };
-            if (InstallApplicationEventHandler(on_hotkey, 1, &spec, s, &s->hotkey_handler) != noErr) return 0;
-        }
-        UInt32 carbon = 0;
-        if (mods & UI_MOD_CMD) carbon |= cmdKey;
-        if (mods & UI_MOD_SHIFT) carbon |= shiftKey;
-        if (mods & UI_MOD_OPT) carbon |= optionKey;
-        if (mods & UI_MOD_CTRL) carbon |= controlKey;
-        OSType sig = (OSType)atomic_load_explicit(&s->hotkey_sig, memory_order_acquire);
-        EventHotKeyID hk = { .signature = sig, .id = (UInt32)id };
-        if (RegisterEventHotKey((UInt32)key_code, carbon, hk, GetApplicationEventTarget(), 0, &ref) != noErr || !ref) return 0;
-    }
-    s->hotkeys[free_i] = (HotkeySlot){ .used = true, .id = (uint32_t)id, .ref = ref };
     return 1;
 }
 
@@ -4212,32 +3781,6 @@ uint64_t blood_ui_image_release(uint64_t host, uint64_t image) {
     if (!s || !s->metal || image == 0 || image > UINT32_MAX) return 0;
     ui_metal_release_image(s->metal, (uint32_t)image);
     return 1;
-}
-
-uint64_t blood_mac_set_external_texture(uint64_t host, uint64_t slot, uint64_t kind, uint64_t object, uint64_t flags) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal || slot == 0 || slot > UI_MAX_EXTERNAL || kind > UINT32_MAX || flags > UINT32_MAX || object == 0) return 0;
-    bool ok;
-    @autoreleasepool {
-        ok = ui_metal_set_external(s->metal, (uint32_t)slot, (uint32_t)kind, (void *)(uintptr_t)object, (uint32_t)flags);
-    }
-    return ok ? 1u : 0u;
-}
-
-uint64_t blood_ui_upload_external_pixels(uint64_t host, uint64_t slot, const uint8_t *pixels, uint64_t pixels_len, uint64_t w, uint64_t h, uint64_t row_bytes, uint64_t order) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal || slot == 0 || slot > UI_MAX_EXTERNAL || w > UINT32_MAX || h > UINT32_MAX || order > UINT32_MAX) return 0;
-    bool ok;
-    @autoreleasepool {
-        ok = ui_metal_upload_external(s->metal, (uint32_t)slot, pixels, pixels_len, (uint32_t)w, (uint32_t)h, row_bytes, (uint32_t)order);
-    }
-    return ok ? 1u : 0u;
-}
-
-uint64_t blood_ui_clear_external_texture(uint64_t host, uint64_t slot) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal || slot == 0 || slot > UI_MAX_EXTERNAL) return 0;
-    return ui_metal_clear_external(s->metal, (uint32_t)slot) ? 1u : 0u;
 }
 
 uint64_t blood_ui_field_offsets(uint64_t host, const uint8_t *text, uint64_t len, float size,
@@ -4306,71 +3849,6 @@ uint64_t blood_ui_font_metrics(uint64_t host, float size_pt, uint64_t face, floa
     return 4;
 }
 
-uint64_t blood_ui_haptic(uint64_t host, uint64_t kind) {
-    BORROW_SHELL(s, host);
-    if (!s || kind > UI_HAPTIC_GENERIC) return 0;
-    if (s->headless) return 1;
-    @autoreleasepool {
-        NSHapticFeedbackPattern pat = NSHapticFeedbackPatternAlignment;
-        if (kind == UI_HAPTIC_LEVEL_CHANGE) pat = NSHapticFeedbackPatternLevelChange;
-        else if (kind == UI_HAPTIC_GENERIC) pat = NSHapticFeedbackPatternGeneric;
-        [[NSHapticFeedbackManager defaultPerformer] performFeedbackPattern:pat performanceTime:NSHapticFeedbackPerformanceTimeNow];
-    }
-    return 1;
-}
-
-uint64_t blood_ui_set_screen_share_private(uint64_t host, uint64_t hidden) {
-    BORROW_SHELL(s, host);
-    if (!s || hidden > 1u) return 0;
-    s->screen_share_private = hidden != 0;
-    if (s->headless || !s->window) return 1;
-    @autoreleasepool {
-        [s->window setSharingType:s->screen_share_private ? NSWindowSharingNone : NSWindowSharingReadOnly];
-    }
-    return 1;
-}
-
-uint64_t blood_ui_set_dock_icon_visible(uint64_t host, uint64_t visible) {
-    BORROW_SHELL(s, host);
-    if (!s || visible > 1u) return 0;
-    s->dock_icon_visible = visible != 0;
-    if (s->headless) return 1;
-    bool ok = false;
-    @autoreleasepool {
-        NSApplicationActivationPolicy policy = s->dock_icon_visible
-            ? NSApplicationActivationPolicyRegular
-            : NSApplicationActivationPolicyAccessory;
-        s->changing_policy = true;
-        ok = [NSApp setActivationPolicy:policy];
-        s->changing_policy = false;
-    }
-    return ok ? 1u : 0u;
-}
-
-uint64_t blood_ui_evict_icon(uint64_t host, const uint8_t *key, uint64_t key_len) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal) return 0;
-    uint64_t n = 0;
-    @autoreleasepool {
-        n = ui_metal_evict_icon(s->metal, key, key_len);
-    }
-    return n;
-}
-
-uint64_t blood_ui_screenshot(uint64_t host, const uint8_t *path, uint64_t path_len) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal || !path || path_len == 0 || path_len >= 4096u) return 0;
-    if (memchr(path, 0, (size_t)path_len) != NULL) return 0;
-    char cpath[4096];
-    memcpy(cpath, path, (size_t)path_len);
-    cpath[path_len] = '\0';
-    bool ok = false;
-    @autoreleasepool {
-        ok = ui_metal_screenshot(s->metal, cpath);
-    }
-    return ok ? 1u : 0u;
-}
-
 uint64_t blood_ui_read_pixels(uint64_t host, uint8_t *dst, uint64_t dst_cap) {
     BORROW_SHELL(s, host);
     if (!s || !s->metal) return 0uLL;
@@ -4399,27 +3877,6 @@ static void fill_display_metrics(NSScreen *scr, UiDisplayMetrics *out) {
     out->flags = flags;
 }
 
-uint64_t blood_ui_display_at_pointer(uint64_t host, UiDisplayMetrics *out, uint64_t out_cap) {
-    BORROW_SHELL(s, host);
-    if (!s || !out || out_cap < 1u || s->headless) return 0u;
-    @autoreleasepool {
-        NSPoint mouse = [NSEvent mouseLocation];
-        NSScreen *target = nil;
-        NSArray<NSScreen *> *screens = [NSScreen screens];
-        for (NSScreen *scr in screens) {
-            if (NSPointInRect(mouse, scr.frame)) {
-                target = scr;
-                break;
-            }
-        }
-        if (!target) target = s->window ? s->window.screen : nil;
-        if (!target) target = [NSScreen mainScreen] ?: screens.firstObject;
-        if (!target) return 0u;
-        fill_display_metrics(target, out);
-    }
-    return 1u;
-}
-
 uint64_t blood_ui_window_display(uint64_t host, UiDisplayMetrics *out, uint64_t out_cap) {
     BORROW_SHELL(s, host);
     if (!s || !out || out_cap < 1u || s->headless || !s->window) return 0u;
@@ -4429,39 +3886,6 @@ uint64_t blood_ui_window_display(uint64_t host, UiDisplayMetrics *out, uint64_t 
         fill_display_metrics(target, out);
     }
     return 1u;
-}
-
-uint64_t blood_ui_panel_has_key_focus(uint64_t host) {
-    BORROW_SHELL(s, host);
-    if (!s || s->headless || !s->is_panel || !ui_shell_core_is_visible(&s->core) || s->changing_policy) return 1u;
-    bool focused = true;
-    @autoreleasepool {
-        if (s->window && s->window.isVisible) {
-            focused = s->activating
-                ? (NSApp.isActive && (s->window.isKeyWindow || NSApp.keyWindow != nil))
-                : (s->window.isKeyWindow || (NSApp.isActive && NSApp.keyWindow != nil));
-        }
-    }
-    return focused ? 1u : 0u;
-}
-
-uint64_t blood_ui_panel_origin(uint64_t host, float *xy_out, uint64_t xy_cap) {
-    BORROW_SHELL(s, host);
-    if (!s || !xy_out || xy_cap < 2u) return 0u;
-    if (!s->headless && s->window) {
-        @autoreleasepool {
-            NSRect f = s->window.frame;
-            xy_out[0] = (float)f.origin.x;
-            xy_out[1] = (float)f.origin.y;
-        }
-        return 1u;
-    }
-    if (s->has_origin) {
-        xy_out[0] = s->win_x;
-        xy_out[1] = s->win_y;
-        return 1u;
-    }
-    return 0u;
 }
 
 static bool mac_frame_intersects_visible_screens(NSRect want, const NSRect *visible_frames, size_t count) {
@@ -4476,41 +3900,6 @@ static bool mac_frame_intersects_visible_screens(NSRect want, const NSRect *visi
         }
     }
     return false;
-}
-
-static bool mac_frame_on_any_screen(NSRect want) {
-    for (NSScreen *scr in [NSScreen screens]) {
-        NSRect vf = scr.visibleFrame;
-        if (mac_frame_intersects_visible_screens(want, &vf, 1u)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-uint64_t blood_ui_set_panel_origin(uint64_t host, float x, float y) {
-    BORROW_SHELL(s, host);
-    if (!s || !isfinite(x) || !isfinite(y)) return 0u;
-    if (s->headless || !s->window) {
-        s->has_origin = true;
-        s->win_x = x;
-        s->win_y = y;
-        return 1u;
-    }
-    bool moved = false;
-    @autoreleasepool {
-        NSRect cur = s->window.frame;
-        NSRect want = NSMakeRect((CGFloat)x, (CGFloat)y, cur.size.width, cur.size.height);
-        if (mac_frame_on_any_screen(want)) {
-            [s->window setFrameOrigin:NSMakePoint((CGFloat)x, (CGFloat)y)];
-            NSPoint actual = s->window.frame.origin;
-            s->has_origin = true;
-            s->win_x = (float)actual.x;
-            s->win_y = (float)actual.y;
-            moved = true;
-        }
-    }
-    return moved ? 1u : 0u;
 }
 
 static float clamp_min_dim_pt(float v) {
@@ -4532,7 +3921,6 @@ static void apply_min_size(MacShell *s) {
         NSRect next_frame = [s->window frameRectForContentRect:NSMakeRect(cur_frame.origin.x, cur_frame.origin.y, target_w, target_h)];
         next_frame.origin.x = cur_frame.origin.x;
         next_frame.origin.y = (cur_frame.origin.y + cur_frame.size.height) - next_frame.size.height;
-        if (s->has_origin) s->win_y = (float)next_frame.origin.y;
         [CATransaction setDisableActions:YES];
         s->resizing_programmatic = true;
         s->sync_next_present = true;
@@ -4542,10 +3930,9 @@ static void apply_min_size(MacShell *s) {
         s->w_pt = (uint32_t)lround(target_w / (double)ui_sc);
         s->h_pt = (uint32_t)lround(target_h / (double)ui_sc);
         NSSize msz = s->metal_view ? s->metal_view.bounds.size : NSZeroSize;
-        bool use_bounds = !s->is_panel && msz.width >= 10.0 && msz.height >= 10.0;
+        bool use_bounds = msz.width >= 10.0 && msz.height >= 10.0;
         float ev_w = use_bounds ? ((float)msz.width / ui_sc) : ((float)target_w / ui_sc);
         float ev_h = use_bounds ? ((float)msz.height / ui_sc) : ((float)target_h / ui_sc);
-        if (s->is_panel) { ev_w = (float)s->w_pt; ev_h = (float)s->h_pt; }
         shell_record_ev_size(s, (int32_t)roundf(ev_w * 16.0f), (int32_t)roundf(ev_h * 16.0f));
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
@@ -4733,97 +4120,6 @@ uint64_t blood_ui_set_overlay_hits(uint64_t host, const ClipRect *rects, uint64_
     return 1uLL;
 }
 
-uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
-    BORROW_SHELL(s, host);
-    if (!s || scale_milli == 0uLL) return 0u;
-    if (scale_milli < 750uLL) scale_milli = 750uLL;
-    // Panels resize to their logical content. Document windows zoom in place.
-    if (s->is_panel) {
-        if (scale_milli > 1600uLL) scale_milli = 1600uLL;
-    } else if (scale_milli > 2000uLL) scale_milli = 2000uLL;
-    float next_ui = (float)scale_milli / 1000.0f;
-    if (fabsf(next_ui - s->ui_scale) < 0.0005f) return 1u;
-    s->ui_scale = next_ui;
-    pthread_mutex_lock(&s->a11y_mu);
-    if (s->a11y) ui_mac_a11y_set_ui_scale(s->a11y, next_ui);
-    pthread_mutex_unlock(&s->a11y_mu);
-    if (s->headless) {
-        if (s->metal) ui_metal_resize(s->metal, s->w_pt, s->h_pt, s->scale * s->ui_scale);
-        return 1u;
-    }
-    if (!s->window) return 1u;
-    @autoreleasepool {
-        if (!s->is_panel && s->metal_view) {
-            // Reuse the live resize path for logical bounds, hit testing and
-            // Metal scale. The physical frame and minimum stay in screen points.
-            [s->metal_view setFrameSize:s->metal_view.frame.size];
-            if (s->overlay_metal_view && !s->overlay_metal_view.isHidden
-                && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT) {
-                [s->window invalidateCursorRectsForView:s->overlay_metal_view];
-            }
-            caret_moved(host);
-            return 1u;
-        }
-        if (s->min_w_pt > 0.0f || s->min_h_pt > 0.0f) {
-            CGFloat mw = s->min_w_pt > 0.0f ? round((CGFloat)s->min_w_pt * (CGFloat)s->ui_scale) : 0.0;
-            CGFloat mh = s->min_h_pt > 0.0f ? round((CGFloat)s->min_h_pt * (CGFloat)s->ui_scale) : 0.0;
-            [s->window setContentMinSize:NSMakeSize(mw, mh)];
-        }
-        NSRect old_f = s->window.frame;
-        CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)s->ui_scale);
-        CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)s->ui_scale);
-        if (phys_w < 16.0) phys_w = 16.0;
-        if (phys_h < 16.0) phys_h = 16.0;
-        CGFloat top_y = old_f.origin.y + old_f.size.height;
-        CGFloat next_x = round(old_f.origin.x + (old_f.size.width - phys_w) * 0.5);
-        if (s->is_panel && !s->has_origin) {
-            NSPoint mouse = [NSEvent mouseLocation];
-            NSScreen *target = s->window.screen ?: [NSScreen mainScreen];
-            for (NSScreen *scr in [NSScreen screens]) {
-                if (NSPointInRect(mouse, scr.frame)) {
-                    target = scr;
-                    break;
-                }
-            }
-            if (target) {
-                NSRect vf = target.visibleFrame;
-                next_x = vf.origin.x + round((vf.size.width - phys_w) * 0.5);
-                if (top_y > vf.origin.y + vf.size.height) {
-                    top_y = vf.origin.y + vf.size.height;
-                }
-            }
-        }
-        CGFloat next_y = top_y - phys_h;
-        if (s->has_origin) {
-            s->win_x = (float)next_x;
-            s->win_y = (float)next_y;
-        }
-        // Keep the resize inside the thread's open implicit CATransaction (no premature commit)
-        // so the following sync_next_present Metal drawable commits atomically on one vsync.
-        [CATransaction setDisableActions:YES];
-        s->resizing_programmatic = true;
-        s->sync_next_present = true;
-        s->shadow_dirty = true;
-        [s->window setFrame:NSMakeRect(next_x, next_y, phys_w, phys_h) display:NO];
-        s->resizing_programmatic = false;
-        float bs = (float)s->window.backingScaleFactor;
-        if (bs >= 1.0f) s->scale = bs;
-        if (s->metal_view) layout_backdrop(s, s->metal_view.bounds.size);
-        sync_metal_scale(s);
-        if (s->overlay_metal_view && !s->overlay_metal_view.isHidden
-            && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT) {
-            [s->window invalidateCursorRectsForView:s->overlay_metal_view];
-        }
-    }
-    return 1u;
-}
-
-float blood_ui_ui_scale(uint64_t host) {
-    BORROW_SHELL(s, host);
-    if (!s || s->ui_scale <= 0.0f) return 1.0f;
-    return s->ui_scale;
-}
-
 void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
     BORROW_SHELL(s, host);
     if (!s || w_pt < 10u || h_pt < 10u) return;
@@ -4857,7 +4153,6 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         }
         CGFloat top_y = old_f.origin.y + old_f.size.height;
         CGFloat next_y = top_y - phys_h;
-        if (s->has_origin) s->win_y = (float)next_y;
         // Keep the resize inside the thread's open implicit CATransaction (no premature commit)
         // so the following sync_next_present Metal drawable commits atomically on one vsync.
         [CATransaction setDisableActions:YES];
@@ -4867,7 +4162,7 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         [s->window setFrame:NSMakeRect(old_f.origin.x, next_y, phys_w, phys_h) display:NO];
         s->resizing_programmatic = false;
         // AppKit keeps a titled window on its screen, so it can come out smaller.
-        if (!s->is_panel && s->metal_view) {
+        if (s->metal_view) {
             NSSize got = s->metal_view.bounds.size;
             s->w_pt = (uint32_t)lround(got.width / (double)ui_sc);
             s->h_pt = (uint32_t)lround(got.height / (double)ui_sc);
@@ -4877,56 +4172,6 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         if (s->metal_view) layout_backdrop(s, s->metal_view.bounds.size);
         sync_metal_scale(s);
     }
-}
-
-uint64_t blood_ui_reload_shaders(uint64_t host, const uint8_t *msl_src, uint64_t msl_len) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal || !msl_src || msl_len == 0) return 0u;
-    bool ok = false;
-    @autoreleasepool {
-        ok = ui_metal_reload_shaders_async(s->metal, msl_src, msl_len);
-    }
-    return ok ? 1u : 0u;
-}
-
-uint64_t blood_ui_shader_reload_status(uint64_t host, uint8_t *msg_out, uint64_t msg_cap) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal) return 0u;
-    return ui_metal_shader_reload_status(s->metal, msg_out, msg_cap);
-}
-
-int32_t blood_ui_launch_prev_pid(uint64_t host) {
-    BORROW_SHELL(s, host);
-    if (!s || s->headless) return 0;
-    return s->launch_prev_pid;
-}
-
-// Lets another app come to the front, which macOS allows only when the one that is there agrees.
-static void bring_forward(NSRunningApplication *app) {
-    if (!app || app.terminated) return;
-    if (NSApp.isActive) [NSApp yieldActivationToApplication:app];
-    (void)[app activateWithOptions:0];
-}
-
-uint64_t blood_ui_hide_to_app(uint64_t host, int32_t target_pid) {
-    BORROW_SHELL(s, host);
-    if (!s) return 0u;
-    ui_shell_core_set_visible(&s->core, false);
-    if (s->headless || !s->window) return 1u;
-    @autoreleasepool {
-        shell_clear_pointer_latch(s);
-        set_display_link_active(s, false);
-        [s->window orderOut:nil];
-        NSRunningApplication *target = target_pid > 0
-            ? [NSRunningApplication runningApplicationWithProcessIdentifier:(pid_t)target_pid]
-            : nil;
-        if (target && !target.terminated && !target.isActive) {
-            bring_forward(target);
-        } else if (s->is_panel && NSApp.isActive) {
-            [NSApp hide:nil];
-        }
-    }
-    return 1u;
 }
 
 uint64_t blood_ui_a11y_update(
@@ -5039,414 +4284,12 @@ uint64_t blood_ui_set_text_spots(uint64_t host, const UiTextSpot *spots, uint64_
     return 1u;
 }
 
-#define UI_FD_WATCH_CAP 256u
-
-@interface UiFdWatch : NSObject
-@property (nonatomic, strong) dispatch_source_t src;
-@property (nonatomic, strong) dispatch_semaphore_t done;
-@property (nonatomic, assign) uint64_t host;
-@property (nonatomic, assign) uint32_t event_kind;
-@property (nonatomic, assign) int32_t orig_fd;
-@property (nonatomic, assign) bool published;
-@property (nonatomic, assign) bool armed;
-@property (nonatomic, assign) bool canceled;
-@property (nonatomic, assign) bool event_pending;
-@property (nonatomic, assign) uint64_t epoch;
-@end
-
-@implementation UiFdWatch
-@end
-
-typedef struct {
-    uint32_t idx;
-    uint32_t gen;
-    uint64_t epoch;
-    uint32_t event_kind;
-    int32_t orig_fd;
-} PendingFdEvent;
-
-static pthread_mutex_t g_fd_mu = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t g_fd_flush_cv = PTHREAD_COND_INITIALIZER;
-static __strong UiFdWatch *g_fd_slots[UI_FD_WATCH_CAP];
-static uint32_t g_fd_gen[UI_FD_WATCH_CAP];
-static uint32_t g_fd_slot_flushing[UI_FD_WATCH_CAP];
-
-static dispatch_queue_t fd_watch_queue(void) {
-    static dispatch_once_t once;
-    static dispatch_queue_t q = nil;
-    dispatch_once(&once, ^{
-        q = dispatch_queue_create("ui.fd_wake", DISPATCH_QUEUE_SERIAL);
-    });
-    return q;
-}
-
-static UiFdWatch *fd_watch_lookup_locked(uint64_t watch, uint32_t *idx_out) {
-    uint64_t slot1 = watch & 0xFFFFuLL;
-    uint64_t gen = watch >> 16u;
-    if (slot1 == 0uLL || slot1 > (uint64_t)UI_FD_WATCH_CAP || gen == 0uLL || gen > 0xFFFFFFFFuLL) {
-        return nil;
-    }
-    uint32_t idx = (uint32_t)(slot1 - 1uLL);
-    UiFdWatch *w = g_fd_slots[idx];
-    if (!w || !w.published || (uint64_t)g_fd_gen[idx] != gen) return nil;
-    if (idx_out) *idx_out = idx;
-    return w;
-}
-
-// Drains any one-shot event_kind != 0 FD watches that overflowed s->inbox into freed slots.
-// Caller holds a borrow on s and MUST NOT hold s->mu, g_shells.mu, or g_fd_mu.
-static void flush_fd_overflow(uint64_t host, MacShell *s) {
-    if (!s) return;
-    pthread_mutex_lock(&s->mu);
-    (void)inbox_flush_quit_locked(s);
-    (void)inbox_flush_repaint_locked(s);
-    if (!s->fd_overflow) {
-        pthread_mutex_unlock(&s->mu);
-        return;
-    }
-    s->fd_overflow = false;
-    pthread_mutex_unlock(&s->mu);
-
-    PendingFdEvent batch[UI_FD_WATCH_CAP];
-    uint32_t count = 0u;
-    pthread_mutex_lock(&g_fd_mu);
-    for (uint32_t i = 0u; i < UI_FD_WATCH_CAP; i++) {
-        UiFdWatch *w = g_fd_slots[i];
-        if (w && !w.canceled && !w.armed && w.event_pending && w.host == host) {
-            w.event_pending = false;
-            g_fd_slot_flushing[i] += 1u;
-            batch[count++] = (PendingFdEvent){
-                .idx = i,
-                .gen = g_fd_gen[i],
-                .epoch = w.epoch,
-                .event_kind = w.event_kind,
-                .orig_fd = w.orig_fd,
-            };
-        }
-    }
-    pthread_mutex_unlock(&g_fd_mu);
-    if (count == 0u) return;
-
-    uint64_t ts = shell_now_ns(s);
-    uint32_t first_failed = count;
-    pthread_mutex_lock(&s->mu);
-    for (uint32_t i = 0u; i < count; i++) {
-        HostEvent ev = {
-            .kind = batch[i].event_kind,
-            .mods = 0u,
-            .a = batch[i].orig_fd,
-            .b = 0,
-            .t_ns = ts,
-        };
-        if (!inbox_push_locked(s, ev)) {
-            first_failed = i;
-            break;
-        }
-    }
-    pthread_mutex_unlock(&s->mu);
-
-    bool any_requeued = false;
-    pthread_mutex_lock(&g_fd_mu);
-    for (uint32_t i = 0u; i < count; i++) {
-        uint32_t idx = batch[i].idx;
-        if (i >= first_failed) {
-            UiFdWatch *w = g_fd_slots[idx];
-            if (w && g_fd_gen[idx] == batch[i].gen && !w.canceled && !w.armed && w.epoch == batch[i].epoch) {
-                w.event_pending = true;
-                any_requeued = true;
-            }
-        }
-        g_fd_slot_flushing[idx] -= 1u;
-    }
-    pthread_cond_broadcast(&g_fd_flush_cv);
-    pthread_mutex_unlock(&g_fd_mu);
-    if (any_requeued) {
-        bool should_post = false;
-        pthread_mutex_lock(&s->mu);
-        s->fd_overflow = true;
-        should_post = !s->headless;
-        pthread_cond_signal(&s->cv);
-        pthread_mutex_unlock(&s->mu);
-        if (should_post) post_wakeup_event();
-    }
-}
-
-static void wake_host_from_fd(UiFdWatch *w, uint64_t host, uint32_t event_kind, int32_t orig_fd, uint64_t epoch) {
-    if (event_kind != 0u) {
-        bool alive = false;
-        bool pushed = false;
-        bool should_post = false;
-        {
-            BORROW_SHELL(s, host);
-            if (s) {
-                alive = true;
-                HostEvent ev = { .kind = event_kind, .mods = 0u, .a = orig_fd, .b = 0, .t_ns = shell_now_ns(s) };
-                pthread_mutex_lock(&s->mu);
-                pushed = inbox_push_locked(s, ev);
-                should_post = !s->headless;
-                pthread_mutex_unlock(&s->mu);
-            }
-        }
-        if (!alive) return;
-        if (pushed) {
-            if (should_post) post_wakeup_event();
-            return;
-        }
-        bool marked = false;
-        pthread_mutex_lock(&g_fd_mu);
-        if (!w.canceled && !w.armed && w.epoch == epoch) {
-            w.event_pending = true;
-            marked = true;
-        }
-        pthread_mutex_unlock(&g_fd_mu);
-        if (!marked) return;
-        should_post = false;
-        {
-            BORROW_SHELL(s, host);
-            if (s) {
-                pthread_mutex_lock(&s->mu);
-                s->fd_overflow = true;
-                should_post = !s->headless;
-                pthread_cond_signal(&s->cv);
-                pthread_mutex_unlock(&s->mu);
-            }
-        }
-        if (should_post) post_wakeup_event();
-        return;
-    }
-    bool should_post = false;
-    {
-        BORROW_SHELL(s, host);
-        if (!s) return;
-        pthread_mutex_lock(&s->mu);
-        s->wake_pending = true;
-        should_post = !s->headless;
-        pthread_cond_signal(&s->cv);
-        pthread_mutex_unlock(&s->mu);
-    }
-    if (should_post) post_wakeup_event();
-}
-
-// Caller holds g_fd_mu with g_fd_slots[idx] != nil. Detaches, cancels/resumes the
-// dispatch source, optionally waits for an in-flight flush, unlocks g_fd_mu, drains
-// the cancellation semaphore, and clears w.src = nil.
-static void fd_watch_cancel_and_drain_locked(uint32_t idx, bool wait_flush) {
-    UiFdWatch *w = g_fd_slots[idx];
-    if (!w) {
-        pthread_mutex_unlock(&g_fd_mu);
-        return;
-    }
-    g_fd_slots[idx] = nil;
-    uint32_t next_gen = g_fd_gen[idx] + 1u;
-    g_fd_gen[idx] = next_gen == 0u ? 1u : next_gen;
-    w.canceled = true;
-    w.event_pending = false;
-    dispatch_source_cancel(w.src);
-    if (!w.armed) {
-        w.armed = true;
-        dispatch_resume(w.src);
-    }
-    if (wait_flush) {
-        while (g_fd_slot_flushing[idx] > 0u) {
-            pthread_cond_wait(&g_fd_flush_cv, &g_fd_mu);
-        }
-    }
-    dispatch_semaphore_t done = w.done;
-    pthread_mutex_unlock(&g_fd_mu);
-    dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-    w.src = nil;
-}
-
-uint64_t blood_ui_watch_fd(uint64_t host, int32_t fd, uint32_t event_kind) {
-    if (host == 0uLL || fd < 0) return 0uLL;
-    {
-        BORROW_SHELL(s, host);
-        if (!s) return 0uLL;
-    }
-    int dup_fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
-    if (dup_fd < 0) return 0uLL;
-
-    dispatch_queue_t q = fd_watch_queue();
-    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-    UiFdWatch *w = [[UiFdWatch alloc] init];
-    if (!q || !sem || !w) {
-        close(dup_fd);
-        return 0uLL;
-    }
-    dispatch_source_t src = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)dup_fd, 0uLL, q);
-    if (!src) {
-        close(dup_fd);
-        return 0uLL;
-    }
-    w.src = src;
-    w.done = sem;
-    w.host = host;
-    w.event_kind = event_kind;
-    w.orig_fd = fd;
-    w.published = false;
-    w.armed = false;
-    w.canceled = false;
-    w.event_pending = false;
-    w.epoch = 0uLL;
-
-    __weak UiFdWatch *ww = w;
-    dispatch_source_set_event_handler(src, ^{
-        UiFdWatch *sw = ww;
-        if (!sw) return;
-        pthread_mutex_lock(&g_fd_mu);
-        if (sw.canceled || !sw.armed) {
-            pthread_mutex_unlock(&g_fd_mu);
-            return;
-        }
-        sw.armed = false;
-        dispatch_suspend(sw.src);
-        uint64_t whost = sw.host;
-        uint32_t wkind = sw.event_kind;
-        int32_t wfd = sw.orig_fd;
-        uint64_t wepoch = sw.epoch;
-        pthread_mutex_unlock(&g_fd_mu);
-        wake_host_from_fd(sw, whost, wkind, wfd, wepoch);
-    });
-
-    int cfd = dup_fd;
-    dispatch_semaphore_t done = sem;
-    dispatch_source_set_cancel_handler(src, ^{
-        if (cfd >= 0) close(cfd);
-        dispatch_semaphore_signal(done);
-    });
-
-    pthread_mutex_lock(&g_fd_mu);
-    uint32_t idx = UI_FD_WATCH_CAP;
-    for (uint32_t i = 0u; i < UI_FD_WATCH_CAP; i++) {
-        if (g_fd_slots[i] == nil && g_fd_slot_flushing[i] == 0u) {
-            idx = i;
-            break;
-        }
-    }
-    if (idx == UI_FD_WATCH_CAP) {
-        pthread_mutex_unlock(&g_fd_mu);
-        dispatch_source_cancel(src);
-        dispatch_resume(src);
-        dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
-        w.src = nil;
-        return 0uLL;
-    }
-    if (g_fd_gen[idx] == 0u) g_fd_gen[idx] = 1u;
-    uint32_t gen = g_fd_gen[idx];
-    uint64_t handle = ((uint64_t)gen << 16u) | (uint64_t)(idx + 1u);
-    g_fd_slots[idx] = w;
-    pthread_mutex_unlock(&g_fd_mu);
-
-    bool alive = false;
-    {
-        BORROW_SHELL(s, host);
-        alive = (s != NULL);
-    }
-    pthread_mutex_lock(&g_fd_mu);
-    if (!alive || g_fd_slots[idx] != w || w.canceled) {
-        if (g_fd_slots[idx] != w) {
-            pthread_mutex_unlock(&g_fd_mu);
-            return 0uLL;
-        }
-        fd_watch_cancel_and_drain_locked(idx, false);
-        return 0uLL;
-    }
-    w.published = true;
-    if (!w.armed) {
-        w.armed = true;
-        dispatch_resume(src);
-    }
-    pthread_mutex_unlock(&g_fd_mu);
-    return handle;
-}
-
-uint64_t blood_ui_rearm_fd(uint64_t watch) {
-    pthread_mutex_lock(&g_fd_mu);
-    UiFdWatch *w = fd_watch_lookup_locked(watch, NULL);
-    if (!w || w.canceled) {
-        pthread_mutex_unlock(&g_fd_mu);
-        return 0uLL;
-    }
-    if (!w.armed) {
-        w.event_pending = false;
-        w.epoch += 1uLL;
-        w.armed = true;
-        dispatch_resume(w.src);
-    }
-    pthread_mutex_unlock(&g_fd_mu);
-    return 1uLL;
-}
-
-uint64_t blood_ui_unwatch_fd(uint64_t watch) {
-    pthread_mutex_lock(&g_fd_mu);
-    uint32_t idx = 0u;
-    UiFdWatch *w = fd_watch_lookup_locked(watch, &idx);
-    if (!w) {
-        pthread_mutex_unlock(&g_fd_mu);
-        return 0uLL;
-    }
-    fd_watch_cancel_and_drain_locked(idx, true);
-    return 1uLL;
-}
-
-uint64_t blood_ui_font_features(uint64_t host, uint64_t face, const uint8_t *features, uint64_t features_len) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal || face > 255uLL) return 0uLL;
-    if (features_len > 0uLL && !features) return 0uLL;
-    bool ok;
-    @autoreleasepool {
-        ok = ui_metal_set_face_features(s->metal, (uint32_t)face, features, features_len);
-    }
-    return ok ? 1uLL : 0uLL;
-}
-
-// Cancels every live one-shot FD watch bound to host through fd_watch_cancel_and_drain_locked.
-// Caller holds a borrow on host and MUST NOT hold s->mu or g_shells.
-static void unwatch_all_fds_for_host(uint64_t host) {
-    if (host == 0uLL) return;
-    for (;;) {
-        pthread_mutex_lock(&g_fd_mu);
-        uint32_t idx = UI_FD_WATCH_CAP;
-        for (uint32_t i = 0u; i < UI_FD_WATCH_CAP; i++) {
-            UiFdWatch *w = g_fd_slots[i];
-            if (w && !w.canceled && w.host == host) {
-                idx = i;
-                break;
-            }
-        }
-        if (idx == UI_FD_WATCH_CAP) {
-            pthread_mutex_unlock(&g_fd_mu);
-            return;
-        }
-        fd_watch_cancel_and_drain_locked(idx, true);
-    }
-}
-
 void *blood_mac_nswindow(uint64_t host) {
     BORROW_SHELL(s, host);
     if (!s || s->headless || !s->window) return NULL;
     // Retain-autorelease while borrowed so the returned pointer stays valid for the
     // caller's enclosing autorelease pool even if host closes concurrently.
     return (void *)CFAutorelease(CFBridgingRetain(s->window));
-}
-
-void blood_mac_set_post_pass(uint64_t host, UiMetalPostPassFn fn, void *ctx) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal) return;
-    ui_metal_set_post_pass(s->metal, fn, ctx);
-}
-
-uint32_t blood_mac_register_material(
-    uint64_t host, uint32_t slot,
-    const char *msl_src, uint64_t msl_len,
-    const char *fn_name, uint64_t fn_len
-) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->metal) return 0u;
-    if (msl_len > (8uLL << 20) || fn_len > 1024uLL) return 0u;
-    return ui_metal_register_material(
-        s->metal, slot, msl_src, (size_t)msl_len, fn_name, (size_t)fn_len, NULL, 0
-    ) ? slot : 0u;
 }
 
 static void finish_close_shell(MacShell *s) {
@@ -5468,11 +4311,8 @@ static void finish_close_shell(MacShell *s) {
     // owns these: left attached, the next setFrameSize:/windowWillClose:/display link tick would
     // lock the destroyed mutex and write through freed memory.
     ui_metal_set_icon_ready_cb(s->metal, NULL, NULL);
-    ui_metal_set_shader_ready_cb(s->metal, NULL, NULL);
-    ui_metal_set_post_pass(s->metal, NULL, NULL);
     // The layer autoreleases its view, and the thread's own pool never drains.
     @autoreleasepool { ui_metal_set_overlay_layer(s->metal, NULL); }
-    clear_hotkeys_shell(s);
     if (!s->headless) {
         @autoreleasepool {
             detach_appkit(s);
@@ -5508,7 +4348,7 @@ uint64_t blood_ui_close(uint64_t host) {
         wrong_thread = (!s->headless && ![NSThread isMainThread]);
     }
     if (wrong_thread) {
-        // detach_appkit and Carbon hotkey teardown are main-thread-only;
+        // detach_appkit is main-thread-only;
         // keep headless shells closeable from any thread without dispatch_sync.
         return UI_CLOSE_WRONG_THREAD;
     }
@@ -5539,9 +4379,6 @@ uint64_t blood_ui_adopt(uint64_t host) {
     pthread_mutex_unlock(&s->mu);
     if (closing) return 0uLL;
 
-    unwatch_all_fds_for_host(host);
-    if (s->metal) ui_metal_set_post_pass(s->metal, NULL, NULL);
-    clear_hotkeys_shell(s);
     bool focused = true;
     if (!s->headless && s->window) {
         @autoreleasepool {
@@ -5562,9 +4399,6 @@ uint64_t blood_ui_adopt(uint64_t host) {
     }
     old_a11y = s->a11y;
     s->a11y = fresh_a11y;
-    // Rotate the Carbon hotkey signature so stale deliveries from the previous generation cannot
-    // match a newly registered hotkey with the same id.
-    atomic_store_explicit(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature(), memory_order_release);
     atomic_store_explicit(&s->cursor_kind, UI_CURSOR_DEFAULT, memory_order_release);
     if (s->a11y) ui_mac_a11y_set_cursor_override(s->a11y, false);
     free(s->overlay_hits_heap);
@@ -5587,7 +4421,7 @@ uint64_t blood_ui_adopt(uint64_t host) {
     s->ime_key_repeat = false;
     inbox_drop_non_quit_locked(s);
     if (s->headless) s->custom_headless = true;
-    if (s->headless || s->is_panel || s->ev_w_16 <= 0 || s->ev_h_16 <= 0) {
+    if (s->headless || s->ev_w_16 <= 0 || s->ev_h_16 <= 0) {
         s->ev_w_16 = (int32_t)(s->w_pt * 16u);
         s->ev_h_16 = (int32_t)(s->h_pt * 16u);
     }
@@ -5641,9 +4475,6 @@ bool ui_shell_test_async_wakes(void);
 bool ui_shell_test_icon_ready_wake(void);
 bool ui_shell_test_ime_repeat(void);
 bool ui_shell_test_modal_present_no_glyph_budget(void);
-uint32_t ui_shell_test_hotkey_sig(uint64_t host);
-bool ui_shell_test_frame_intersects_screens(NSRect want, const NSRect *visible_frames, size_t count);
-bool ui_shell_test_stored_origin(uint64_t host, float *x_out, float *y_out);
 bool ui_metal_test_budget_active_for_live(UiMetal *m);
 void ui_metal_test_set_glyph_budget(UiMetal *m, uint32_t min_per_frame, uint64_t budget_ns, bool force);
 bool ui_metal_test_glyph_budget_short(UiMetal *m);
@@ -5665,24 +4496,6 @@ uint32_t ui_shell_test_flags(uint64_t host) {
          | (s->in_live_resize ? 2u : 0u)
          | (s->sync_next_present ? 4u : 0u)
          | (s->shadow_dirty ? 8u : 0u);
-}
-
-uint32_t ui_shell_test_hotkey_sig(uint64_t host) {
-    BORROW_SHELL(s, host);
-    if (!s) return 0u;
-    return atomic_load_explicit(&s->hotkey_sig, memory_order_acquire);
-}
-
-bool ui_shell_test_frame_intersects_screens(NSRect want, const NSRect *visible_frames, size_t count) {
-    return mac_frame_intersects_visible_screens(want, visible_frames, count);
-}
-
-bool ui_shell_test_stored_origin(uint64_t host, float *x_out, float *y_out) {
-    BORROW_SHELL(s, host);
-    if (!s || !s->has_origin) return false;
-    if (x_out) *x_out = s->win_x;
-    if (y_out) *y_out = s->win_y;
-    return true;
 }
 
 uint32_t ui_shell_test_pack_wheel_mods(uint64_t flags, uint64_t phase, uint64_t momentum_phase, bool precise) {
@@ -5886,7 +4699,7 @@ bool ui_shell_test_async_wakes(void) {
         }
         const char title[] = "async-wakes";
         uint64_t h = blood_ui_open(200, 150, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
+            0u | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
         if (!h) {
             fprintf(stderr, "async_wakes failed: open\n");
             return false;
@@ -6143,7 +4956,7 @@ bool ui_shell_test_icon_ready_wake(void) {
         }
         const char title[] = "icon-wake";
         uint64_t h = blood_ui_open(300, 200, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
+            0u | UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_SCALE_1X);
         if (!h) {
             fprintf(stderr, "icon_wake failed: open\n");
             return false;
@@ -6381,7 +5194,6 @@ bool ui_shell_test_icon_ready_wake(void) {
                     ms->queued_resize_synthetic = false;
                     ms->repaint_pending = false;
                     ms->wake_pending = false;
-                    ms->fd_overflow = false;
                     ms->quit_pending = false;
                     ms->quit_pending_mods = 0u;
                     ms->quit_pending_ns = 0uLL;
@@ -6460,7 +5272,6 @@ bool ui_shell_test_icon_ready_wake(void) {
                     ms->inbox_tail = 0u;
                     ms->queued_resize_synthetic = false;
                     ms->wake_pending = false;
-                    ms->fd_overflow = false;
                     ms->quit_pending = false;
                     ms->quit_pending_mods = 0u;
                     ms->quit_pending_ns = 0uLL;
@@ -6604,7 +5415,7 @@ bool ui_shell_test_ime_repeat(void) {
         }
         const char title[] = "ime-repeat";
         uint64_t h = blood_ui_open(200, 100, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
+            0u | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
         if (!h) {
             fprintf(stderr, "ime_repeat failed: open\n");
             return false;
@@ -6948,7 +5759,7 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
         }
         const char title[] = "modal-budget";
         uint64_t h = blood_ui_open(320, 200, (const uint8_t *)title, sizeof(title) - 1,
-            UI_WINDOW_STANDARD | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
+            0u | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
         if (!h) {
             fprintf(stderr, "modal_budget failed: open\n");
             return false;
@@ -7080,7 +5891,6 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
 
 #include "probe_shell_mac.inc"
 
-uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
 uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_now_ns(NULL); }
 
 // Draws the window again, without anything new from the app.

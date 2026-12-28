@@ -165,7 +165,6 @@ static void draw_outline(CGContextRef ctx, const UiOutline *k, uint8_t weight, b
     CGPathRelease(path);
 }
 
-#if !TARGET_OS_IOS
 /// The symbol called `name` as a template image, for AppKit's menus. Nil for any other name.
 NSImage *ui_outline_image(NSString *name, CGFloat points) {
     const char *utf8 = name.UTF8String;
@@ -180,4 +179,3 @@ NSImage *ui_outline_image(NSString *name, CGFloat points) {
     image.template = YES;
     return image;
 }
-#endif

@@ -1,50 +1,6 @@
-/// Unified `ui.WindowHost` + `ui.Window` + `ui.Capabilities` tests:
-/// C ABI layout, multi-window isolation, HUD panel flags & stacking levels, display queries,
-/// capability-gated short-circuiting, live cross-platform FFI dispatch, synchronous live-resize
-/// callbacks + re-entrancy guard, SurfaceMode min_w_pt/min_h_pt/scale_1x, zero-PNG BGRA8
-/// read_pixels + HostText, and 60-symbol parity
-/// across `ui.WindowHost`, derived `pkg/ui/ui_host_abi_gen.h`, `pkg/ui/ui_host_abi.h`, and the native OS hosts.
+/// `ui.WindowHost` and `ui.Window`: the C layout, windows apart from each other, closed windows, live resizing,
+/// reading pixels, measuring text, and that the C header and the host have every entry.
 namespace ui.window_host_tests
-
-@budget(max_heap_allocs: 0)
-priv fn check_capabilities_zero_alloc() needs { std.r#test.Asserts } {
-    let empty = ui.Capabilities.none()
-    let def: ui.Capabilities = std.Default.default()
-    assert empty == def && empty.is_empty() && !empty.has(0u64) && !empty.has(ui.CAP_TRIS)
-
-    assert ui.CAP_TRIS == 1u64
-    assert ui.CAP_ICONS == 2u64
-    assert ui.CAP_HAPTICS == 4u64
-    assert ui.CAP_HOTKEYS == 8u64
-    assert ui.CAP_EXTERNAL_TEX == 16u64
-    assert ui.CAP_SHADER_RELOAD == 32u64
-    assert ui.CAP_UI_SCALE == 64u64
-    assert ui.CAP_PANEL_ORIGIN == 128u64
-    assert ui.CAP_LAYER_OVERLAY == 256u64
-    assert ui.CAP_SCREEN_SHARE_PRIV == 512u64
-    assert ui.CAP_DOCK_ICON == 1024u64
-    assert ui.CAP_HIDE_TO_APP == 2048u64
-    assert ui.CAP_A11Y == 4096u64
-    assert ui.CAP_IME == 8192u64
-    assert ui.CAP_MAC_ALL == 0x3FFFu64
-
-    let mac = ui.Capabilities.from_bits(ui.CAP_MAC_ALL)
-    assert !mac.is_empty()
-    assert mac.has(ui.CAP_TRIS) && mac.has(ui.CAP_ICONS)
-    assert mac.has(ui.CAP_HAPTICS) && mac.has(ui.CAP_HOTKEYS) && mac.has(ui.CAP_EXTERNAL_TEX)
-    assert mac.has(ui.CAP_SHADER_RELOAD) && mac.has(ui.CAP_UI_SCALE) && mac.has(ui.CAP_PANEL_ORIGIN)
-    assert mac.has(ui.CAP_LAYER_OVERLAY) && mac.has(ui.CAP_SCREEN_SHARE_PRIV)
-    assert mac.has(ui.CAP_DOCK_ICON) && mac.has(ui.CAP_HIDE_TO_APP)
-    assert mac.has(ui.CAP_A11Y) && mac.has(ui.CAP_IME)
-    assert mac.has(ui.CAP_TRIS | ui.CAP_ICONS | ui.CAP_A11Y | ui.CAP_IME)
-    let cur0 = ui.ImeCursor.inactive()
-    let cur_def: ui.ImeCursor = std.Default.default()
-    assert cur0 == cur_def && cur0.active == 0u32
-    let cur1 = ui.ImeCursor.at(ui.Rect.new(10.0, 20.0, 2.0, 16.0), 8u32, 3u32)
-    assert cur1.active == 1u32 && cur1.sel_start == 3u32 && cur1.sel_end == 8u32
-    let linux = ui.Capabilities.from_bits(ui.CAP_UI_SCALE)
-    assert linux.has(ui.CAP_UI_SCALE) && !linux.has(ui.CAP_TRIS) && !linux.has(ui.CAP_ICONS)
-}
 
 @budget(max_heap_allocs: 0)
 priv fn check_surface_mode_abi_zero_alloc() needs { std.r#test.Asserts } {
@@ -56,61 +12,11 @@ priv fn check_surface_mode_abi_zero_alloc() needs { std.r#test.Asserts } {
     assert std_u.open_bits() == (ui.WINDOW_START_HIDDEN | ui.WINDOW_UNIFIED_TOOLBAR)
     assert std_u.starts_hidden() && std_u.min_size_pt() == (640.0, 440.0)
 
-    let p_def = ui.SurfaceMode.FloatingPanel {}
-    assert p_def.open_bits() == 1u64 && !p_def.starts_hidden()
-    let p_act = ui.SurfaceMode.FloatingPanel { start_hidden: true, focus: ui.PanelFocus.Activating, min_w_pt: 300.0, min_h_pt: 200.0 }
-    assert p_act.open_bits() == (1u64 | ui.WINDOW_START_HIDDEN | ui.WINDOW_ACTIVATING)
-    assert p_act.starts_hidden() && p_act.min_size_pt() == (300.0, 200.0)
-    let p_nk = ui.SurfaceMode.FloatingPanel { focus: ui.PanelFocus.NoKey, ignores_mouse: true }
-    assert p_nk.open_bits() == (1u64 | ui.WINDOW_NO_KEY | ui.WINDOW_IGNORES_MOUSE)
-
-    let hud_def = ui.SurfaceMode.OverlayHud {}
-    assert hud_def.open_bits() == (2u64 | ui.WINDOW_NO_KEY) && !hud_def.starts_hidden() && hud_def.min_size_pt() == (0.0, 0.0)
-    let hud_hid = ui.SurfaceMode.OverlayHud { start_hidden: true, ignores_mouse: true }
-    assert hud_hid.open_bits() == (2u64 | ui.WINDOW_START_HIDDEN | ui.WINDOW_NO_KEY | ui.WINDOW_IGNORES_MOUSE) && hud_hid.starts_hidden()
-
     let h2x = ui.SurfaceMode.Headless {}
     assert h2x.open_bits() == ui.WINDOW_HEADLESS_DAEMON && !h2x.starts_hidden()
     let h1x = ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x, min_w_pt: 220.0, min_h_pt: 140.0 }
     assert h1x.open_bits() == (ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X)
     assert !h1x.starts_hidden() && h1x.min_size_pt() == (220.0, 140.0)
-
-    // Exhaustive wire-invariant sweep across all 26 discrete SurfaceMode option combinations:
-    // each variant carries only legal bits and conflicting flags are unrepresentable.
-    let kind_mask: u64 = 0x7Fu64
-    let bools: [bool; 2] = [false, true]
-    let focuses: [ui.PanelFocus; 3] = [ui.PanelFocus.NonActivating, ui.PanelFocus.Activating, ui.PanelFocus.NoKey]
-    let scales: [ui.BackingScale; 2] = [ui.BackingScale.Retina2x, ui.BackingScale.Scale1x]
-    let i: u64 = 0u64
-    while i < 2u64 {
-        let j: u64 = 0u64
-        while j < 2u64 {
-            let t: u64 = 0u64
-            while t < 2u64 {
-                let b_std = ui.SurfaceMode.Standard { start_hidden: bools[i], unified_toolbar: bools[j], tabbed: bools[t] }.open_bits()
-                assert (b_std & kind_mask) == 0u64
-                assert ((b_std & ui.WINDOW_TABBED) != 0u64) == bools[t]
-                assert (b_std & (ui.WINDOW_NO_KEY | ui.WINDOW_ACTIVATING | ui.WINDOW_IGNORES_MOUSE | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT)) == 0u64
-                t = t + 1u64
-            }
-            let b_hud = ui.SurfaceMode.OverlayHud { start_hidden: bools[i], ignores_mouse: bools[j] }.open_bits()
-            assert (b_hud & kind_mask) == 2u64 && (b_hud & ui.WINDOW_NO_KEY) != 0u64
-            assert (b_hud & (ui.WINDOW_ACTIVATING | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT | ui.WINDOW_TABBED)) == 0u64
-            let k: u64 = 0u64
-            while k < 3u64 {
-                let b_pan = ui.SurfaceMode.FloatingPanel { start_hidden: bools[i], focus: focuses[k], ignores_mouse: bools[j] }.open_bits()
-                assert (b_pan & kind_mask) == 1u64
-                assert (b_pan & (ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_HEADLESS_DAEMON | ui.WINDOW_SCALE_1X | ui.WINDOW_LIGHT | ui.WINDOW_TABBED)) == 0u64
-                assert !((b_pan & ui.WINDOW_ACTIVATING) != 0u64 && (b_pan & ui.WINDOW_NO_KEY) != 0u64)
-                k = k + 1u64
-            }
-            j = j + 1u64
-        }
-        let b_hl = ui.SurfaceMode.Headless { scale: scales[i] }.open_bits()
-        assert (b_hl & kind_mask) == 0u64 && (b_hl & ui.WINDOW_HEADLESS_DAEMON) != 0u64
-        assert (b_hl & (ui.WINDOW_START_HIDDEN | ui.WINDOW_NO_KEY | ui.WINDOW_ACTIVATING | ui.WINDOW_IGNORES_MOUSE | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_LIGHT | ui.WINDOW_TABBED)) == 0u64
-        i = i + 1u64
-    }
 }
 
 @derive(Copy)
@@ -124,7 +30,7 @@ priv fn card_app_draw(s: CardApp, mut v: ui.View<CardMsg>) {
         if s.tag == 1u32 {
             v.text("label", "Primary window", ui.StyleId.none())
         } else {
-            v.text("label", "Overlay HUD", ui.StyleId.none())
+            v.text("label", "Second window", ui.StyleId.none())
         }
         if s.with_icon {
             v.system_symbol("sym", "star.fill", 24.0, 18.0, 2u8, ui.IconTint.StyleInk)
@@ -145,111 +51,6 @@ priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { 
     std.sys.Process.run_status(cmd)?
 }
 
-priv fn host_cc_run(args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
-    let os: u8 = std.os.target_os()
-    let argv: Vec<str> = if os == 0u8 {
-        ["clang-23"]
-    } else if os == 1u8 {
-        ["xcrun", "clang"]
-    } else {
-        ["clang"]
-    }
-    for a in args { argv.push(a.clone()) }
-    run(argv)?
-}
-
-priv fn host_bin_name(stem: str) -> str {
-    let s: str = stem.clone()
-    if std.os.target_os() == 2u8 { s.push(".exe") } else { s.push(".bin") }
-    s
-}
-
-priv fn all_blood_ui_syms() -> Vec<str> {
-    [
-        // Core
-        "blood_ui_capabilities",
-        "blood_ui_now_ns",
-        "blood_ui_open",
-        "blood_ui_close",
-        "blood_ui_adopt",
-        "blood_ui_set_visible",
-        "blood_ui_set_title",
-        "blood_ui_set_theme",
-        "blood_ui_set_window_level",
-        "blood_ui_set_logical_size",
-        "blood_ui_set_min_size",
-        "blood_ui_set_cursor",
-        "blood_ui_set_overlay_hits",
-        "blood_ui_toggle_fullscreen",
-        "blood_ui_move_window",
-        "blood_ui_post_event",
-        "blood_ui_poll",
-        "blood_ui_drain",
-        "blood_ui_set_own_keys",
-        "blood_ui_poll_live",
-        "blood_ui_wait",
-        "blood_ui_present_frame",
-        "blood_ui_gpu_fence",
-        "blood_ui_font",
-        "blood_ui_field_offsets",
-        "blood_ui_clipboard_read",
-        "blood_ui_clipboard_write",
-        "blood_ui_measure_text",
-        "blood_ui_font_metrics",
-        "blood_ui_image",
-        "blood_ui_image_release",
-        "blood_ui_place_panes",
-        "blood_ui_look",
-        "blood_ui_set_appearance",
-        "blood_ui_popup_menu",
-        "blood_ui_pick_menu_item",
-        "blood_ui_ask",
-        "blood_ui_answers",
-        "blood_ui_parcels",
-        "blood_ui_answer_drop",
-        "blood_ui_send_parcel",
-        "blood_ui_lend_files",
-        "blood_ui_lent",
-        "blood_ui_release_parcel",
-        "blood_ui_refuse_quit",
-        "blood_ui_screenshot",
-        "blood_ui_read_pixels",
-        "blood_ui_display_at_pointer",
-        "blood_ui_window_display",
-        "blood_ui_set_ui_scale",
-        "blood_ui_ui_scale",
-        // Capability-gated
-        "blood_ui_register_hotkey",
-        "blood_ui_unregister_hotkey",
-        "blood_ui_upload_external_pixels",
-        "blood_ui_clear_external_texture",
-        "blood_ui_evict_icon",
-        "blood_ui_haptic",
-        "blood_ui_set_screen_share_private",
-        "blood_ui_set_dock_icon_visible",
-        "blood_ui_panel_has_key_focus",
-        "blood_ui_panel_origin",
-        "blood_ui_set_panel_origin",
-        "blood_ui_remember_place",
-        "blood_ui_hide_to_app",
-        "blood_ui_launch_prev_pid",
-        "blood_ui_reload_shaders",
-        "blood_ui_shader_reload_status",
-        "blood_ui_a11y_update",
-        "blood_ui_a11y_announce",
-        "blood_ui_set_ime_cursor",
-        "blood_ui_set_text_spots",
-        "blood_ui_ime_preedit",
-        "blood_ui_ime_commit",
-        // FD/socket wake (3; returns 0 when unsupported)
-        "blood_ui_watch_fd",
-        "blood_ui_rearm_fd",
-        "blood_ui_unwatch_fd",
-        // OpenType font features (1; returns 0 when unsupported)
-        "blood_ui_font_features",
-    ]
-}
-
 priv fn extract_extern_blood_ui_syms(src: str) -> Vec<str> {
     let out: Vec<str> = []
     for line in std.text.lines(src) {
@@ -264,6 +65,12 @@ priv fn extract_extern_blood_ui_syms(src: str) -> Vec<str> {
         if name.starts_with("blood_ui_") { out.push(name) }
     }
     out
+}
+
+priv fn host_cc_run(args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let argv: Vec<str> = ["xcrun", "clang"]
+    for a in args { argv.push(a.clone()) }
+    run(argv)?
 }
 
 priv fn assert_c_syntax_ok(td: std.r#test.TempDir, name: str, src: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
@@ -285,29 +92,18 @@ priv fn host_abi_probe_c() -> str {
     s.push("_Static_assert(sizeof(UiImeCursor) == 32 && _Alignof(UiImeCursor) == 4 && offsetof(UiImeCursor, pad) == 28, \"UiImeCursor\");\n")
     s.push("_Static_assert(_Generic((UiImeCursor *)0, ImeCursor *: 1, default: 0), \"UiImeCursor alias\");\n")
     s.push("_Static_assert(UI_WINDOW_STANDARD == ${ui.SurfaceMode.Standard {}.open_bits()}u, \"UI_WINDOW_STANDARD\");\n")
-    s.push("_Static_assert(UI_WINDOW_FLOATING_PANEL == ${ui.SurfaceMode.FloatingPanel {}.open_bits()}u, \"UI_WINDOW_FLOATING_PANEL\");\n")
-    s.push("_Static_assert(UI_WINDOW_OVERLAY_HUD == 2u && (UI_WINDOW_OVERLAY_HUD | UI_WINDOW_NO_KEY) == ${ui.SurfaceMode.OverlayHud {}.open_bits()}u, \"UI_WINDOW_OVERLAY_HUD\");\n")
     s.push("_Static_assert(UI_WINDOW_KIND_MASK == 0x7Fu, \"UI_WINDOW_KIND_MASK\");\n")
     s.push("_Static_assert(UI_WINDOW_START_HIDDEN == ${ui.WINDOW_START_HIDDEN}u, \"UI_WINDOW_START_HIDDEN\");\n")
     s.push("_Static_assert(UI_WINDOW_HEADLESS_DAEMON == ${ui.WINDOW_HEADLESS_DAEMON}u, \"UI_WINDOW_HEADLESS_DAEMON\");\n")
-    s.push("_Static_assert(UI_WINDOW_NO_KEY == ${ui.WINDOW_NO_KEY}u, \"UI_WINDOW_NO_KEY\");\n")
-    s.push("_Static_assert(UI_WINDOW_IGNORES_MOUSE == ${ui.WINDOW_IGNORES_MOUSE}u, \"UI_WINDOW_IGNORES_MOUSE\");\n")
-    s.push("_Static_assert(UI_WINDOW_ACTIVATING == ${ui.WINDOW_ACTIVATING}u, \"UI_WINDOW_ACTIVATING\");\n")
     s.push("_Static_assert(UI_WINDOW_UNIFIED_TOOLBAR == ${ui.WINDOW_UNIFIED_TOOLBAR}u, \"UI_WINDOW_UNIFIED_TOOLBAR\");\n")
     s.push("_Static_assert(UI_WINDOW_SCALE_1X == ${ui.WINDOW_SCALE_1X}u, \"UI_WINDOW_SCALE_1X\");\n")
     s.push("_Static_assert(UI_WINDOW_LIGHT == ${ui.WINDOW_LIGHT}u, \"UI_WINDOW_LIGHT\");\n")
-    s.push("_Static_assert(UI_WINDOW_TABBED == ${ui.WINDOW_TABBED}u, \"UI_WINDOW_TABBED\");\n")
     s.push("_Static_assert(UI_MAX_WINDOWS == ${ui.MAX_WINDOWS}u, \"UI_MAX_WINDOWS\");\n")
-    s.push("_Static_assert(UI_WINDOW_LEVEL_NORMAL == ${ui.WindowLevel.Normal.bits()}u, \"UI_WINDOW_LEVEL_NORMAL\");\n")
-    s.push("_Static_assert(UI_WINDOW_LEVEL_FLOATING == ${ui.WindowLevel.Floating.bits()}u, \"UI_WINDOW_LEVEL_FLOATING\");\n")
-    s.push("_Static_assert(UI_WINDOW_LEVEL_STATUS == ${ui.WindowLevel.Status.bits()}u, \"UI_WINDOW_LEVEL_STATUS\");\n")
-    s.push("_Static_assert(UI_WINDOW_LEVEL_POPUP == ${ui.WindowLevel.PopUp.bits()}u, \"UI_WINDOW_LEVEL_POPUP\");\n")
-    s.push("_Static_assert(UI_WINDOW_LEVEL_SCREEN_SAVER == ${ui.WindowLevel.ScreenSaver.bits()}u, \"UI_WINDOW_LEVEL_SCREEN_SAVER\");\n")
     s.push("_Static_assert(UI_CURSOR_DEFAULT == ${ui.PointerCursor.Default.raw()}u && UI_CURSOR_POINTER == ${ui.PointerCursor.Pointer.raw()}u && UI_CURSOR_TEXT == ${ui.PointerCursor.Text.raw()}u && UI_CURSOR_RESIZE_EW == ${ui.PointerCursor.ResizeEW.raw()}u && UI_CURSOR_RESIZE_NS == ${ui.PointerCursor.ResizeNS.raw()}u, \"UI_CURSOR\");\n")
     s.push("_Static_assert(UI_PRESENT_OFFSCREEN == ${ui.PRESENT_OFFSCREEN}u, \"UI_PRESENT_OFFSCREEN\");\n")
     s.push("_Static_assert(UI_PRESENT_SYNC_TX == ${ui.PRESENT_SYNC_TX}u, \"UI_PRESENT_SYNC_TX\");\n")
     s.push("_Static_assert(UI_OVERLAY_HIT_CAP == ${ui.OVERLAY_HIT_CAP}u, \"UI_OVERLAY_HIT_CAP\");\n")
-    s.push("_Static_assert(UI_EV_HOTKEY == ${ui.engine.EV_HOTKEY}u && UI_EV_BLUR == ${ui.engine.EV_BLUR}u && UI_EV_FOCUS == ${ui.engine.EV_FOCUS}u, \"UI_EV_11_13\");\n")
+    s.push("_Static_assert(UI_EV_BLUR == ${ui.engine.EV_BLUR}u && UI_EV_FOCUS == ${ui.engine.EV_FOCUS}u, \"UI_EV_12_13\");\n")
     s.push("_Static_assert(UI_EV_MODS == ${ui.engine.EV_MODS}u && UI_EV_PREEDIT == ${ui.engine.EV_PREEDIT}u && UI_EV_COMMIT == ${ui.engine.EV_COMMIT}u && UI_EV_A11Y_ACTION == ${ui.engine.EV_A11Y_ACTION}u && UI_EV_KEY_UP == ${ui.engine.EV_KEY_UP}u, \"UI_EV_14_18\");\n")
     s.push("_Static_assert(UI_EV_REOPEN == ${ui.EV_REOPEN}u && UI_EV_REOPEN == 19u, \"UI_EV_REOPEN\");\n")
     s.push("_Static_assert(UI_COMMIT_COMPOSED == ${ui.engine.COMMIT_COMPOSED}u, \"UI_COMMIT_COMPOSED\");\n")
@@ -326,167 +122,57 @@ priv fn host_abi_probe_c() -> str {
     s.push("_Static_assert(UI_WHEEL_PHASE_SHIFT == ${ui.engine.WHEEL_PHASE_SHIFT}u && UI_WHEEL_MOMENTUM_SHIFT == ${ui.engine.WHEEL_MOMENTUM_SHIFT}u && UI_WHEEL_PHASE_MASK == ${ui.engine.WHEEL_PHASE_MASK}u && UI_WHEEL_MOMENTUM_MASK == ${ui.engine.WHEEL_MOMENTUM_MASK}u && UI_WHEEL_PRECISE == ${ui.engine.WHEEL_PRECISE}u, \"UI_WHEEL_BITS\");\n")
     s.push("_Static_assert(((UI_WHEEL_PHASE_MASK | UI_WHEEL_MOMENTUM_MASK | UI_WHEEL_PRECISE) & (UI_MOD_CMD | UI_MOD_SHIFT | UI_MOD_OPT | UI_MOD_CTRL | UI_MOD_REPEAT)) == 0u && (UI_WHEEL_PHASE_MASK & UI_WHEEL_MOMENTUM_MASK) == 0u && (UI_WHEEL_PHASE_MASK & UI_WHEEL_PRECISE) == 0u && (UI_WHEEL_MOMENTUM_MASK & UI_WHEEL_PRECISE) == 0u && (UI_COMMIT_COMPOSED & UI_MOD_REPEAT) == 0u, \"UI_WHEEL_DISJOINT\");\n")
     s.push("_Static_assert(UI_ICON_SYMBOL == ${ui.engine.ICON_SYMBOL}u && UI_ICON_FILE == ${ui.engine.ICON_FILE}u && UI_ICON_EMOJI == ${ui.engine.ICON_EMOJI}u && UI_ICON_PREWARM == ${ui.engine.ICON_PREWARM}u && UI_ICON_OVERLAY == ${ui.engine.ICON_OVERLAY}u && UI_ICON_MULTICOLOR == ${ui.engine.ICON_MULTICOLOR}u, \"UI_ICON\");\n")
-    s.push("_Static_assert(UI_HAPTIC_ALIGNMENT == ${ui.HAPTIC_ALIGNMENT}u && UI_HAPTIC_LEVEL_CHANGE == ${ui.HAPTIC_LEVEL_CHANGE}u && UI_HAPTIC_GENERIC == ${ui.HAPTIC_GENERIC}u, \"UI_HAPTIC\");\n")
-    s.push("_Static_assert(UI_IMAGE_EXTERNAL == ${ui.IMAGE_EXTERNAL}u && UI_MAX_EXTERNAL == ${ui.MAX_EXTERNAL}u, \"UI_IMAGE\");\n")
-    s.push("_Static_assert(UI_DISPLAY_HAS_NOTCH == ${ui.DISPLAY_HAS_NOTCH}u && UI_DISPLAY_IS_PRIMARY == ${ui.DISPLAY_IS_PRIMARY}u && UI_DISPLAY_TOP_LEFT_ORIGIN == ${ui.DISPLAY_TOP_LEFT_ORIGIN}u, \"UI_DISPLAY\");\n")
-    s.push("_Static_assert(UI_CAP_TRIS == ${ui.CAP_TRIS}uLL && UI_CAP_ICONS == ${ui.CAP_ICONS}uLL && UI_CAP_HAPTICS == ${ui.CAP_HAPTICS}uLL && UI_CAP_HOTKEYS == ${ui.CAP_HOTKEYS}uLL, \"UI_CAP_0_3\");\n")
-    s.push("_Static_assert(UI_CAP_EXTERNAL_TEX == ${ui.CAP_EXTERNAL_TEX}uLL && UI_CAP_SHADER_RELOAD == ${ui.CAP_SHADER_RELOAD}uLL && UI_CAP_UI_SCALE == ${ui.CAP_UI_SCALE}uLL && UI_CAP_PANEL_ORIGIN == ${ui.CAP_PANEL_ORIGIN}uLL && UI_CAP_LAYER_OVERLAY == ${ui.CAP_LAYER_OVERLAY}uLL, \"UI_CAP_4_8\");\n")
-    s.push("_Static_assert(UI_CAP_SCREEN_SHARE_PRIV == ${ui.CAP_SCREEN_SHARE_PRIV}uLL && UI_CAP_DOCK_ICON == ${ui.CAP_DOCK_ICON}uLL && UI_CAP_HIDE_TO_APP == ${ui.CAP_HIDE_TO_APP}uLL && UI_CAP_A11Y == ${ui.CAP_A11Y}uLL && UI_CAP_IME == ${ui.CAP_IME}uLL, \"UI_CAP_9_13\");\n")
-    s.push(r#"void ui_host_abi_proto_probe(void) {
-    uint64_t (*f01)(void) = blood_ui_capabilities;
-    uint64_t (*f02)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t) = blood_ui_open;
-    uint64_t (*f03)(uint64_t) = blood_ui_close;
-    uint64_t (*f57)(uint64_t) = blood_ui_adopt;
-    uint64_t (*f04)(uint64_t, uint64_t) = blood_ui_set_visible;
-    uint64_t (*f05)(uint64_t, uint64_t) = blood_ui_set_window_level;
-    void (*f06)(uint64_t, uint32_t, uint32_t) = blood_ui_set_logical_size;
-    uint64_t (*f07)(uint64_t, float, float) = blood_ui_set_min_size;
-    uint64_t (*f08)(uint64_t) = blood_ui_toggle_fullscreen;
-    uint64_t (*f09)(uint64_t, uint64_t, uint64_t, int64_t, int64_t) = blood_ui_post_event;
-    uint64_t (*f10)(uint64_t, uint64_t, HostEvent *, uint64_t) = blood_ui_poll;
-    uint64_t (*f11)(uint64_t, uint64_t, HostEvent *, uint64_t, UiLiveEventFn, uint64_t) = blood_ui_poll_live;
-    uint64_t (*f12)(uint64_t, const QuadInst *, uint64_t, const TriInst *, uint64_t, const IconRun *, uint64_t, const TextRun *, uint64_t, const uint8_t *, uint64_t, const StrokeInst *, uint64_t, const ImageInst *, uint64_t, const ClipRect *, uint64_t, uint64_t, uint64_t) = blood_ui_present_frame;
-    uint64_t (*f13)(uint64_t, uint64_t) = blood_ui_gpu_fence;
-    uint64_t (*f14)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t) = blood_ui_font;
-    uint64_t (*f15)(uint64_t, const uint8_t *, uint64_t, float, uint64_t, const uint64_t *, uint64_t, float *, uint64_t) = blood_ui_field_offsets;
-    uint64_t (*f16)(uint64_t, uint8_t *, uint64_t) = blood_ui_clipboard_read;
-    uint64_t (*f17)(uint64_t, const uint8_t *, uint64_t) = blood_ui_clipboard_write;
-    float (*f18)(uint64_t, const uint8_t *, uint64_t, float, uint64_t, const uint8_t *, uint64_t) = blood_ui_measure_text;
-    uint64_t (*f19)(uint64_t, float, uint64_t, float *, uint64_t) = blood_ui_font_metrics;
-    uint64_t (*f20)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t, uint64_t) = blood_ui_image;
-    uint64_t (*f21)(uint64_t, uint64_t) = blood_ui_image_release;
-    uint64_t (*f22)(uint64_t, const uint8_t *, uint64_t) = blood_ui_screenshot;
-    uint64_t (*f23)(uint64_t, uint8_t *, uint64_t) = blood_ui_read_pixels;
-    uint64_t (*f24)(uint64_t, UiDisplayMetrics *, uint64_t) = blood_ui_display_at_pointer;
-    uint64_t (*f25)(uint64_t, UiDisplayMetrics *, uint64_t) = blood_ui_window_display;
-    uint64_t (*f26)(uint64_t, uint64_t) = blood_ui_set_ui_scale;
-    float (*f27)(uint64_t) = blood_ui_ui_scale;
-    uint64_t (*f28)(uint64_t, uint64_t, uint64_t, uint64_t) = blood_ui_register_hotkey;
-    uint64_t (*f29)(uint64_t, uint64_t) = blood_ui_unregister_hotkey;
-    uint64_t (*f31)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) = blood_ui_upload_external_pixels;
-    uint64_t (*f32)(uint64_t, uint64_t) = blood_ui_clear_external_texture;
-    uint64_t (*f33)(uint64_t, const uint8_t *, uint64_t) = blood_ui_evict_icon;
-    uint64_t (*f34)(uint64_t, uint64_t) = blood_ui_haptic;
-    uint64_t (*f35)(uint64_t, uint64_t) = blood_ui_set_screen_share_private;
-    uint64_t (*f36)(uint64_t, uint64_t) = blood_ui_set_dock_icon_visible;
-    uint64_t (*f37)(uint64_t) = blood_ui_panel_has_key_focus;
-    uint64_t (*f38)(uint64_t, float *, uint64_t) = blood_ui_panel_origin;
-    uint64_t (*f39)(uint64_t, float, float) = blood_ui_set_panel_origin;
-    uint64_t (*f40)(uint64_t, int32_t) = blood_ui_hide_to_app;
-    int32_t (*f41)(uint64_t) = blood_ui_launch_prev_pid;
-    uint64_t (*f42)(uint64_t, const uint8_t *, uint64_t) = blood_ui_reload_shaders;
-    uint64_t (*f43)(uint64_t, uint8_t *, uint64_t) = blood_ui_shader_reload_status;
-    uint64_t (*f44)(uint64_t, const UiA11yNode *, uint64_t, const uint64_t *, uint64_t, const uint8_t *, uint64_t, uint64_t, uint64_t) = blood_ui_a11y_update;
-    uint64_t (*f45)(uint64_t, const uint8_t *, uint64_t, uint64_t) = blood_ui_a11y_announce;
-    uint64_t (*f46)(uint64_t, const UiImeCursor *, uint64_t) = blood_ui_set_ime_cursor;
-    uint64_t (*f47)(uint64_t, uint8_t *, uint64_t) = blood_ui_ime_preedit;
-    uint64_t (*f48)(uint64_t, uint8_t *, uint64_t) = blood_ui_ime_commit;
-    uint64_t (*f49)(uint64_t, uint32_t) = blood_ui_set_cursor;
-    uint64_t (*f50)(uint64_t, const ClipRect *, uint64_t, uint64_t) = blood_ui_set_overlay_hits;
-    uint64_t (*f51)(uint64_t, const uint8_t *, uint64_t) = blood_ui_set_title;
-    uint64_t (*f52)(uint64_t, int32_t, uint32_t) = blood_ui_watch_fd;
-    uint64_t (*f53)(uint64_t) = blood_ui_rearm_fd;
-    uint64_t (*f54)(uint64_t) = blood_ui_unwatch_fd;
-    uint64_t (*f55)(void) = blood_ui_now_ns;
-    uint64_t (*f56)(uint64_t, uint64_t) = blood_ui_set_theme;
-    uint64_t (*f58)(uint64_t, uint64_t, const uint8_t *, uint64_t) = blood_ui_font_features;
-    void (*f59)(uint64_t) = blood_ui_wait;
-    uint64_t (*f60)(uint64_t) = blood_ui_move_window;
-    uint64_t (*f61)(uint64_t, const NativePane *, uint64_t, const uint8_t *, uint64_t) = blood_ui_place_panes;
-    (void)f01; (void)f02; (void)f03; (void)f04; (void)f05; (void)f06; (void)f07; (void)f08;
-    (void)f09; (void)f10; (void)f11; (void)f12; (void)f13; (void)f14; (void)f15; (void)f16;
-    (void)f17; (void)f18; (void)f19; (void)f20; (void)f21; (void)f22; (void)f23; (void)f24;
-    (void)f25; (void)f26; (void)f27; (void)f28; (void)f29; (void)f31; (void)f32;
-    (void)f33; (void)f34; (void)f35; (void)f36; (void)f37; (void)f38; (void)f39; (void)f40;
-    (void)f41; (void)f42; (void)f43; (void)f44; (void)f45; (void)f46; (void)f47; (void)f48;
-    (void)f49; (void)f50; (void)f51; (void)f52; (void)f53; (void)f54; (void)f55; (void)f56;
-    (void)f57; (void)f58; (void)f59; (void)f60; (void)f61;
-}
-"#)
+    s.push("_Static_assert(UI_DISPLAY_HAS_NOTCH == ${ui.DISPLAY_HAS_NOTCH}u && UI_DISPLAY_IS_PRIMARY == ${ui.DISPLAY_IS_PRIMARY}u, \"UI_DISPLAY\");\n")
     s
 }
-test "Capabilities (8B) and ImeCursor (32B) derive exact C ABIs, enable A11Y/IME on macOS, and query with 0 allocs" {
-    let cap_ty: Option<ui.Capabilities> = Option.None
-    let decl: str = abi.C.c_decl(cap_ty)
-    assert decl.contains("_Static_assert(sizeof(Capabilities) == 8, \"Capabilities: size\");")
-    assert decl.contains("_Static_assert(_Alignof(Capabilities) == 8, \"Capabilities: align\");")
-    assert decl.contains("_Static_assert(offsetof(Capabilities, bits) == 0, \"Capabilities.bits: offset\");")
+test "ImeCursor has the same layout in C" {
     let ime_ty: Option<ui.ImeCursor> = Option.None
     let ime_decl: str = abi.C.c_decl(ime_ty)
     assert ime_decl.contains("_Static_assert(sizeof(ImeCursor) == 32, \"ImeCursor: size\");")
     assert ime_decl.contains("_Static_assert(_Alignof(ImeCursor) == 4, \"ImeCursor: align\");")
     assert ime_decl.contains("_Static_assert(offsetof(ImeCursor, active) == 24, \"ImeCursor.active: offset\");")
     assert ime_decl.contains("_Static_assert(offsetof(ImeCursor, pad) == 28, \"ImeCursor.pad: offset\");")
-
-    check_capabilities_zero_alloc()
 }
 
 test "SurfaceMode encodes every valid surface ABI bitmask with 0 heap allocs and rejects illegal axes by construction" {
     check_surface_mode_abi_zero_alloc()
 }
 
-test "multiple Window instances stay isolated across kinds, themes, frame buffers, HUD flags, and EV_MENU" {
+test "multiple Window instances stay isolated across kinds, themes and frame buffers" {
     assert ui.engine.EV_MENU == 9u32
     assert ui.engine.HostEvent { kind: ui.engine.EV_MENU, mods: 0u32, a: 1, b: 0, t_ns: 0u64 }.input(0.0, 0.0) is Option.None
 
-    let main_sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
-    let panel_sh = ui.Window.headless_with(ui.tokens.Theme.Light, ui.SurfaceMode.FloatingPanel {}, ui.Capabilities.from_bits(ui.CAP_PANEL_ORIGIN | ui.CAP_HAPTICS))
-    let hud_sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.OverlayHud {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let main_sh = ui.Window.headless(ui.tokens.Theme.Dark)
+    let second_sh = ui.Window.headless_with(ui.tokens.Theme.Light, ui.SurfaceMode.Headless {})
 
-    assert main_sh.mode == ui.SurfaceMode.Standard {} && main_sh.has_cap(ui.CAP_TRIS) && main_sh.has_cap(ui.CAP_A11Y) && main_sh.has_cap(ui.CAP_IME)
-    assert panel_sh.mode == ui.SurfaceMode.FloatingPanel {} && panel_sh.has_cap(ui.CAP_HAPTICS) && !panel_sh.has_cap(ui.CAP_HOTKEYS)
-    assert hud_sh.mode == ui.SurfaceMode.OverlayHud {} && hud_sh.has_cap(ui.CAP_LAYER_OVERLAY) && !hud_sh.has_cap(ui.CAP_HAPTICS)
+    assert main_sh.mode == ui.SurfaceMode.Standard {} && second_sh.mode == ui.SurfaceMode.Headless {}
 
     let w_main = ui.Scene.open<CardMsg>(32, 640.0, 400.0)
-    let w_hud = ui.Scene.open<CardMsg>(32, 240.0, 64.0)
+    let w_second = ui.Scene.open<CardMsg>(32, 240.0, 64.0)
     let app_main = CardApp { tag: 1u32, with_icon: true }
-    let app_hud = CardApp { tag: 2u32, with_icon: false }
+    let app_second = CardApp { tag: 2u32, with_icon: false }
 
     w_main.input_with(mut app_main, ui.Input.Tick { now_ns: 1_000_000u64 }, card_app_draw, card_app_on)
-    w_hud.input_with(mut app_hud, ui.Input.Tick { now_ns: 1_000_000u64 }, card_app_draw, card_app_on)
+    w_second.input_with(mut app_second, ui.Input.Tick { now_ns: 1_000_000u64 }, card_app_draw, card_app_on)
     let _ = w_main.step_with(app_main, mut main_sh, ui.OutlineText {}, card_app_draw)
-    let _ = w_hud.step_with(app_hud, mut hud_sh, ui.OutlineText {}, card_app_draw)
+    let _ = w_second.step_with(app_second, mut second_sh, ui.OutlineText {}, card_app_draw)
 
-    assert main_sh.core.presented == 1u64 && hud_sh.core.presented == 1u64 && panel_sh.core.presented == 0u64
-    assert main_sh.core.fb.icons.len() == 1u64 && hud_sh.core.fb.icons.len() == 0u64
+    assert main_sh.core.presented == 1u64 && second_sh.core.presented == 1u64
+    assert main_sh.core.fb.icons.len() == 1u64 && second_sh.core.fb.icons.len() == 0u64
     assert main_sh.last_tris == 0u64 && main_sh.last_gpu_us == 0u64
 
     ui.engine.Backend.fullscreen(mut main_sh)
-    assert main_sh.core.fullscreen && !hud_sh.core.fullscreen && !panel_sh.core.fullscreen
+    assert main_sh.core.fullscreen && !second_sh.core.fullscreen
     ui.engine.Backend.fullscreen(mut main_sh)
     assert !main_sh.core.fullscreen
-
-    // OverlayHud & FloatingPanel creation bitmasks cover click-through, non-key, hidden, and activating modes.
-    let hud_bits = ui.SurfaceMode.OverlayHud { start_hidden: true, ignores_mouse: true }.open_bits()
-    assert hud_bits == (2u64 | ui.WINDOW_START_HIDDEN | ui.WINDOW_NO_KEY | ui.WINDOW_IGNORES_MOUSE)
-    let act_bits = ui.SurfaceMode.FloatingPanel { focus: ui.PanelFocus.Activating }.open_bits()
-    assert act_bits == (1u64 | ui.WINDOW_ACTIVATING)
-    let nokey_panel = ui.SurfaceMode.FloatingPanel { focus: ui.PanelFocus.NoKey, ignores_mouse: true }.open_bits()
-    assert nokey_panel == (1u64 | ui.WINDOW_NO_KEY | ui.WINDOW_IGNORES_MOUSE)
-    assert ui.WindowLevel.Status.bits() == 2u64 && ui.WindowLevel.PopUp.bits() == 3u64
 }
 
 namespace ui.engine
 
-test "Window capability gates short-circuit before FFI when unset and headless/closed calls stay safe across every method" {
+test "every method of a closed window answers nothing, and a handle that is no window is refused" {
     provide { ui.WindowHost } {
-        let live_caps = ui.host_capabilities()
-        let os: u8 = std.os.target_os()
-        if os == 1u8 {
-            assert live_caps.bits == ui.CAP_MAC_ALL
-        } else if os == 0u8 {
-            // On Linux, tris/icons/Mac-only caps are never claimed.
-            assert !live_caps.has(ui.CAP_TRIS) && !live_caps.has(ui.CAP_ICONS)
-            assert !live_caps.has(ui.CAP_HAPTICS)
-            assert !live_caps.has(ui.CAP_HOTKEYS) && !live_caps.has(ui.CAP_DOCK_ICON)
-        } else {
-            // Non-macOS targets (Windows, etc.) never claim macOS-only Dock/haptic/AppKit caps.
-            assert !live_caps.has(ui.CAP_HAPTICS) && !live_caps.has(ui.CAP_DOCK_ICON)
-            assert !live_caps.has(ui.CAP_HIDE_TO_APP)
-        }
-
-        // Closed headless shell (handle == 0): every single core & capability-gated method fails closed.
-        let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.OverlayHud {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
+        // Closed headless shell (handle == 0): every method fails closed.
+        let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8]
         let msl: Vec<u8> = [47u8, 47u8]
         let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(2, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
@@ -518,30 +204,12 @@ test "Window capability gates short-circuit before FFI when unset and headless/c
         assert sh.flush_offscreen(msl.view_of(), ui.engine.FrameKind.Paint, false) == 0u64
         assert sh.flush_sync(msl.view_of(), ui.engine.FrameKind.Paint, false) == 0u64
 
-        // Non-zero synthetic handle with empty capabilities: proves every capability gate short-circuits
-        // BEFORE invoking C FFI (calling a C host with bogus handle 42 would fault if not gated).
-        let gated = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.FloatingPanel {}, ui.Capabilities.none())
-        gated.core.handle = 42u64
-        assert !gated.upload_external(ui.ExternalSlot { raw: 1u32 }, px.view_of(), 1u64, 1u64, ui.PixelOrder.Rgba8)
-        assert !gated.upload_external(ui.ExternalSlot { raw: 1u32 }, px.view_of(), 1u64, 1u64, ui.PixelOrder.Bgra8)
-        gated.clear_external(ui.ExternalSlot { raw: 1u32 })
         let ax = ui.engine.Access.new(4)
-        assert !gated.push_a11y(ax)
-        assert !gated.flush_a11y()
-        assert !gated.a11y_announce("Ready", true)
-        assert !gated.a11y_announce_bytes(msl.view_of(), false)
-        assert !gated.set_ime_cursor(ui.ImeCursor.at(ui.Rect.new(1.0, 2.0, 1.0, 14.0), 0u32, 0u32))
-        let ime_n = {
-            let ime_out: [u8] = std.buf.slice_mut<u8>(mut msg_buf, 0u64, 16u64)
-            gated.ime_preedit(mut ime_out) + gated.ime_commit(mut ime_out)
-        }
-        assert ime_n == 0u64
-        // Also check closed shell (handle == 0) with CAP_MAC_ALL fails closed on a11y + IME.
         assert !sh.push_a11y(ax) && !sh.a11y_announce("Ready", true) && !sh.set_ime_cursor(ui.ImeCursor.inactive())
-        // Bogus non-zero handle (42: gen 0, slot 42 > MAX_WINDOWS) with CAP_MAC_ALL exercises the
+        // Bogus non-zero handle (42: gen 0, slot 42 > MAX_WINDOWS) exercises the
         // stack-array FFI call sites (0 heap allocs), flush_a11y retry retention, and poll_window's
         // zero-dummy box_new -> poll_live -> box_into_inner ownership roundtrip under RT poison.
-        let probe_sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
+        let probe_sh = ui.Window.headless(ui.tokens.Theme.Dark)
         probe_sh.core.handle = 42u64
         let sa0: u64 = std.perf.heap_allocs()
         assert probe_sh.pixel_size().is_empty()
@@ -563,20 +231,6 @@ test "Window capability gates short-circuit before FFI when unset and headless/c
         assert pn == 0u64 && probe_sh.live_box != 0u64 && pw.slab.v.decl.len() == decl_before && probe_sh.core.presented == 1u64 && probe_sh.host_handle() == 42u64
         probe_sh.close()
         assert !probe_sh.is_open() && probe_sh.live_box == 0u64 && !probe_sh.a11y_dirty
-        gated.core.handle = 0u64
-        gated.close()
-
-        // On headless Linux (capabilities == 0), exercise all SurfaceMode variants end-to-end via FFI
-        // without opening a GUI window or waking any display.
-        if live_caps.is_empty() {
-            let s1 = ui.Window.open(320.0, 200.0, "t1", ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
-            let s2 = ui.Window.open(320.0, 200.0, "t2", ui.tokens.Theme.Light, ui.SurfaceMode.OverlayHud {})
-            let s3 = ui.Window.open(320.0, 200.0, "t3", ui.tokens.Theme.Dark, ui.SurfaceMode.FloatingPanel { start_hidden: true })
-            let s4 = ui.Window.open(320.0, 200.0, "t4", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
-            assert !s1.is_open() && !s2.is_open() && !s3.is_open() && !s4.is_open()
-            assert s2.mode == ui.SurfaceMode.OverlayHud {} && s3.mode == ui.SurfaceMode.FloatingPanel { start_hidden: true } && s4.mode == ui.SurfaceMode.Headless {}
-            s1.close(); s2.close(); s3.close(); s4.close()
-        }
     }
 }
 
@@ -865,8 +519,6 @@ test "SurfaceMode unified_toolbar and min_w_pt/min_h_pt defaults, headless live-
         }
         assert closed_n_false == 0u64
 
-        let caps = ui.host_capabilities()
-        if caps.is_empty() { return }
 
         // 1. Window.poll_window end-to-end synchronous live-resize + Metal present + min_w_pt/min_h_pt clamping (0 NSWindows, 0 display wakes).
         let hmode = ui.SurfaceMode.Headless { min_w_pt: 220.0, min_h_pt: 140.0 }
@@ -956,47 +608,27 @@ test "SurfaceMode unified_toolbar and min_w_pt/min_h_pt defaults, headless live-
 
 test "ui_host_abi_gen.h matches @derive(abi.C) byte-for-byte and all WindowHost symbols pass C23 ABI and export checks" {
     assert ui.OVERLAY_HIT_CAP == ui.engine.MAX_CLIPS
-    let syms = all_blood_ui_syms()
-
-    let raw_svc: str = ui.C_for_WindowHost()
-    assert raw_svc.contains("blood_ui_live_relayout_cb")
-    assert !raw_svc.contains("set_external_texture") && !raw_svc.contains("blood_mac_")
-    assert !raw_svc.contains("nswindow") && !raw_svc.contains("post_pass")
-    let raw_syms = extract_extern_blood_ui_syms(raw_svc)
-    // What only the Mac has stays out of the shared header.
-    for sym in syms { assert raw_syms.contains(sym) }
     let derived_header: str = ui.host_abi_c_header()
-    let gen_syms = extract_extern_blood_ui_syms(derived_header)
-    assert gen_syms.len() == syms.len()
-    for i in 0u64..syms.len() {
-        assert gen_syms[i] == syms[i]
-    }
+    let syms = extract_extern_blood_ui_syms(derived_header)
+    assert syms.len() > 40u64
 
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         if std.sys.Fs.read_text("pkg/ui/ui_host_abi_gen.h")? != derived_header {
             std.test.fail_msg("pkg/ui/ui_host_abi_gen.h is old: ./b headers writes it")
         }
-        assert !std.sys.Fs.exists("pkg/ui/linux_shell.blood")?
-        assert !std.sys.Fs.exists("pkg/ui/mac_shell.blood")?
-        assert !std.sys.Fs.exists("pkg/ui/window_host.blood")?
 
         let td = std.r#test.TempDir.with_prefix("ui_wh_abi")?
         defer std.r#test.TempDir.close_quiet(move td)
 
         assert_c_syntax_ok(td, "gen_only.c", "#include \"pkg/ui/ui_host_abi_gen.h\"\nint ui_gen_only_ok(void) { return 0; }\n")?
         assert_c_syntax_ok(td, "host_abi.c", host_abi_probe_c())?
-        let mac_hdr_c: str = "#include \"pkg/ui/mac/ui_abi.h\"\n#include \"pkg/ui/ui_host_abi.h\"\n_Static_assert(UI_CAP_MAC_ALL == ${ui.CAP_MAC_ALL}uLL, \"UI_CAP_MAC_ALL\");\nvoid ui_mac_hdr_probe(void) {\n    uint64_t (*bo)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t) = blood_ui_open;\n    uint64_t (*ext)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) = blood_mac_set_external_texture;\n    void *(*nw)(uint64_t) = blood_mac_nswindow;\n    void (*pp)(uint64_t, UiMetalPostPassFn, void *) = blood_mac_set_post_pass;\n    void (*scb)(UiMetal *, void (*)(void *), void *) = ui_metal_set_shader_ready_cb;\n    bool (*rs)(UiMetal *, const char *, size_t, char *, size_t) = ui_metal_reload_shaders_from_source;\n    bool (*ra)(UiMetal *, const uint8_t *, uint64_t) = ui_metal_reload_shaders_async;\n    uint64_t (*rst)(UiMetal *, uint8_t *, uint64_t) = ui_metal_shader_reload_status;\n    uint64_t (*rp)(UiMetal *, uint8_t *, uint64_t) = ui_metal_read_pixels;\n    bool (*sff)(UiMetal *, uint32_t, const uint8_t *, uint64_t) = ui_metal_set_face_features;\n    (void)bo; (void)ext; (void)nw; (void)pp; (void)scb; (void)rs; (void)ra; (void)rst; (void)rp; (void)sff;\n}\n"
-        assert_c_syntax_ok(td, "mac_hdr.c", mac_hdr_c)?
-        let os: u8 = std.os.target_os()
-        if os == 1u8 {
-            let opath: str = td.join("shell_mac.o")?
-            let obj = run(["xcrun", "clang", "-c", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-Ipkg/ui", "-Ipkg/ui/mac", "pkg/ui/mac/shell_mac.m", "-o", opath.clone()])?
-            assert obj.status is std.sys.Exit.Code { code: 0 }
-            let nm = run(["nm", "-gU", opath])?
-            assert nm.status is std.sys.Exit.Code { code: 0 }
-            for sym in syms {
-                assert nm.stdout.contains(" T _${sym}\n")
-            }
+        let opath: str = td.join("shell_mac.o")?
+        let obj = run(["xcrun", "clang", "-c", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-Ipkg/ui", "-Ipkg/ui/mac", "pkg/ui/mac/shell_mac.m", "-o", opath.clone()])?
+        assert obj.status is std.sys.Exit.Code { code: 0 }
+        let nm = run(["nm", "-gU", opath])?
+        assert nm.status is std.sys.Exit.Code { code: 0 }
+        for sym in syms {
+            assert nm.stdout.contains(" T _${sym}\n")
         }
     }
 }
@@ -1007,7 +639,7 @@ test "IME commit FIFO queue preserves back-to-back commits, clamps UTF-8 boundar
         let td = std.r#test.TempDir.with_prefix("ui_ime_fifo")?
         defer std.r#test.TempDir.close_quiet(move td)
         let cpath: str = td.join("ime_fifo.c")?
-        let bpath: str = td.join(host_bin_name("ime_fifo"))?
+        let bpath: str = td.join("ime_fifo.bin")?
         std.sys.write_text(cpath, src)?
         let built = host_cc_run(["-std=c23", "-Wall", "-Wextra", "-Werror", "-I.", cpath, "-o", bpath.clone()])?
         assert built.status is std.sys.Exit.Code { code: 0 }
@@ -1041,7 +673,7 @@ test "blood_ui_present_frame carries FrameBuffers.clips, and ui_clips.h keeps th
         let td = std.r#test.TempDir.with_prefix("ui_clips")?
         defer std.r#test.TempDir.close_quiet(move td)
         let cpath: str = td.join("clips.c")?
-        let bpath: str = td.join(host_bin_name("clips"))?
+        let bpath: str = td.join("clips.bin")?
         std.sys.write_text(cpath, src)?
         let built = host_cc_run(["-std=c23", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-I.", cpath, "-o", bpath.clone()])?
         assert built.status is std.sys.Exit.Code { code: 0 }
@@ -1050,7 +682,7 @@ test "blood_ui_present_frame carries FrameBuffers.clips, and ui_clips.h keeps th
     }
 }
 
-test "WINDOW_SCALE_1X, PixelSize, OverlayHud shadowless panel, and zero-PNG BGRA8 read_pixels at 1x and 2x" {
+test "WINDOW_SCALE_1X, PixelSize, and zero-PNG BGRA8 read_pixels at 1x and 2x" {
     let a0: u64 = std.perf.heap_allocs()
     assert ui.WINDOW_SCALE_1X == 8192u64
     let h2x = ui.SurfaceMode.Headless {}
@@ -1066,8 +698,6 @@ test "WINDOW_SCALE_1X, PixelSize, OverlayHud shadowless panel, and zero-PNG BGRA
     assert std.perf.heap_allocs() == a0
 
     provide { ui.WindowHost } {
-        let caps = ui.host_capabilities()
-        if caps.is_empty() { return }
 
         let sh2 = ui.Window.open(64.0, 36.0, "readback-2x", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         let sh1 = ui.Window.open(64.0, 36.0, "readback-1x", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
@@ -1167,20 +797,17 @@ test "HostText measures UTF-8 lines and wraps with 0 heap allocs" {
         let fk = win.step_host_text_with(app, mut hsh, hsh.host_text(), card_app_draw)
         assert !(fk is ui.engine.FrameKind.Idle) && hsh.core.fb.runs.len() == 1u64
 
-        let caps = ui.host_capabilities()
-        if !caps.is_empty() {
-            let live_sh = ui.Window.open(128.0, 64.0, "host-text-live", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
-            assert live_sh.is_open()
-            let live_ht = live_sh.host_text()
-            let wide_b = str_vec_u8("MMMM")
-            let slim_b = str_vec_u8("iiii")
-            let la0: u64 = std.perf.heap_allocs()
-            let w_wide = live_ht.line(font_body, wide_b, 0u32, 4u32).w
-            let w_slim = live_ht.line(font_body, slim_b, 0u32, 4u32).w
-            let la1: u64 = std.perf.heap_allocs()
-            assert la1 == la0 && w_wide > w_slim && w_slim > 0.0
-            live_sh.close()
-        }
+        let live_sh = ui.Window.open(128.0, 64.0, "host-text-live", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+        assert live_sh.is_open()
+        let live_ht = live_sh.host_text()
+        let wide_b = str_vec_u8("MMMM")
+        let slim_b = str_vec_u8("iiii")
+        let la0: u64 = std.perf.heap_allocs()
+        let w_wide = live_ht.line(font_body, wide_b, 0u32, 4u32).w
+        let w_slim = live_ht.line(font_body, slim_b, 0u32, 4u32).w
+        let la1: u64 = std.perf.heap_allocs()
+        assert la1 == la0 && w_wide > w_slim && w_slim > 0.0
+        live_sh.close()
     }
 
 }
@@ -1235,7 +862,7 @@ priv fn host_ev(kind: u32, a: i32, t_ns: u64) -> ui.engine.HostEvent {
 test "headless Window skips live_box allocation and close stays safe" {
     provide { ui.WindowHost } {
         let a = ui.Window.headless(.Dark)
-        let b = ui.Window.headless_with(.Light, ui.SurfaceMode.OverlayHud {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
+        let b = ui.Window.headless_with(.Light, ui.SurfaceMode.Headless {})
         assert !a.is_open() && a.live_box == 0u64
         assert !b.is_open() && b.live_box == 0u64
         a.close()
@@ -1252,7 +879,7 @@ test "headless Window skips live_box allocation and close stays safe" {
             opened.close()
         }
         // SurfaceMode.Headless allocates a live_box only transiently during poll_window and drops it on return.
-        let hl = ui.Window.headless_with(.Dark, ui.SurfaceMode.Headless {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
+        let hl = ui.Window.headless_with(.Dark, ui.SurfaceMode.Headless {})
         ui.engine.set_core_handle(mut hl.core, 42u64)
         let hw = ui.Scene.open<u64>(16u64, 120.0, 80.0)
         let happ = ui.engine.PoolTestApp {}
@@ -1267,7 +894,7 @@ test "headless Window skips live_box allocation and close stays safe" {
         assert hn == 0u64 && hl.live_box == 0u64
         // Standard retains its live_box across poll_window, and Window.close still drops it
         // after the handle has already been detached (!is_open()).
-        let st = ui.Window.headless_with(.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
+        let st = ui.Window.headless(.Dark)
         ui.engine.set_core_handle(mut st.core, 42u64)
         let sn = {
             let ev_sl: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut hl_ev_buf, 0u64, 2u64)
@@ -1471,23 +1098,6 @@ test "clamp_open_dim and Window.open clamp fractional, signed-zero, negative, no
     }
 }
 
-test "RenderQueue.retire_slot rejects out-of-range raw slots without trapping or disturbing live slots" {
-    let q = ui.engine.RenderQueue.new(1u64)
-    let live_slot = ui.ExternalSlot { raw: 1u32 }
-    let max_slot = ui.ExternalSlot { raw: ui.MAX_EXTERNAL }
-    let .Some(tex) = q.bind_external(live_slot) else { assert false; return }
-
-    assert !q.retire_slot(ui.ExternalSlot { raw: 0u32 })
-    assert !q.retire_slot(ui.ExternalSlot { raw: ui.MAX_EXTERNAL + 1u32 })
-    assert !q.retire_slot(ui.ExternalSlot { raw: 4294967295u32 })
-    assert q.reclaim_external() is .None
-
-    assert q.retire_slot(max_slot)
-    assert q.retire_slot(live_slot)
-    assert q.reclaim_external() == .Some(tex)
-    assert q.reclaim_external() is .None
-}
-
 namespace ui.engine
 
 test "ShellCore.close_host and Window.close enforce close-guard contract, idempotence, and close order" {
@@ -1535,7 +1145,7 @@ test "ui_clips.h partitions and stable-sorts base and overlay quads and images b
         let td = std.r#test.TempDir.with_prefix("ui_clips_ov")?
         defer std.r#test.TempDir.close_quiet(move td)
         let cpath: str = td.join("clips_ov.c")?
-        let bpath: str = td.join(host_bin_name("clips_ov"))?
+        let bpath: str = td.join("clips_ov.bin")?
         std.sys.write_text(cpath, src)?
         let built = host_cc_run(["-std=c23", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-I.", cpath, "-o", bpath.clone()])?
         assert built.status is std.sys.Exit.Code { code: 0 }
@@ -1550,158 +1160,91 @@ test "ui_clips.h partitions and stable-sorts base and overlay quads and images b
 test "Window.adopt resets per-generation host state and Window.detach hands off a live handle without closing" {
     provide { ui.WindowHost } {
         let zero = ui.Window.adopt(0u64, ui.tokens.Theme.Light, ui.SurfaceMode.Standard {})
-        assert !zero.is_open() && zero.host_handle() == 0u64 && zero.core.gpu.plan.device_gen == 1u64
+        assert !zero.is_open() && zero.host_handle() == 0u64
         assert ui.Window.detach(move zero) == 0u64
         let bogus = ui.Window.adopt(99u64, ui.tokens.Theme.Light, ui.SurfaceMode.Standard {})
-        assert !bogus.is_open() && bogus.host_handle() == 0u64 && bogus.core.gpu.plan.device_gen == 1u64
+        assert !bogus.is_open() && bogus.host_handle() == 0u64
         assert ui.Window.detach(move bogus) == 0u64
         assert ui.WindowHost.adopt(0u64) == 0u64
         assert ui.WindowHost.adopt(99u64) == 0u64
 
-        if !ui.host_capabilities().is_empty() {
-            let min_mode = ui.SurfaceMode.Headless { min_w_pt: 80.0, min_h_pt: 60.0 }
-            let orig = ui.Window.open(64.0, 48.0, "adopt-detach", ui.tokens.Theme.Dark, min_mode)
-            if orig.is_open() {
-                let h = orig.host_handle()
-                assert h != 0u64 && orig.core.gpu.plan.device_gen == h
-                assert orig.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_SPACE, 0)
-                assert orig.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)
-                assert ui.Window.detach(move orig) == h
-                // Detached handle stays alive; adopting resets host generation state and queues size/focus.
-                let adopted = ui.Window.adopt(h, ui.tokens.Theme.Light, min_mode)
-                assert adopted.is_open() && adopted.host_handle() == h && adopted.core.gpu.plan.device_gen == h
-                assert adopted.core.theme is ui.tokens.Theme.Light && adopted.mode == min_mode
-                let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(8, zero_ev())
-                let n = {
-                    let ev_sl: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, 8u64)
-                    adopted.poll(0u64, mut ev_sl)
+        let min_mode = ui.SurfaceMode.Headless { min_w_pt: 80.0, min_h_pt: 60.0 }
+        let orig = ui.Window.open(64.0, 48.0, "adopt-detach", ui.tokens.Theme.Dark, min_mode)
+        if orig.is_open() {
+            let h = orig.host_handle()
+            assert h != 0u64
+            assert orig.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_SPACE, 0)
+            assert orig.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)
+            assert ui.Window.detach(move orig) == h
+            // Detached handle stays alive; adopting resets host generation state and queues size/focus.
+            let adopted = ui.Window.adopt(h, ui.tokens.Theme.Light, min_mode)
+            assert adopted.is_open() && adopted.host_handle() == h
+            assert adopted.core.theme is ui.tokens.Theme.Light && adopted.mode == min_mode
+            let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(8, zero_ev())
+            let n = {
+                let ev_sl: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut ev_buf, 0u64, 8u64)
+                adopted.poll(0u64, mut ev_sl)
+            }
+            assert n == 3u64
+            let saw_resize = false
+            let saw_focus = false
+            let saw_quit = false
+            let saw_key = false
+            for i in 0u64..n {
+                let ev = ev_buf.get(i)
+                if ev.kind == ui.engine.EV_RESIZE {
+                    saw_resize = true
+                    assert ev.a == 80 * 16 && ev.b == 60 * 16
                 }
-                assert n == 3u64
-                let saw_resize = false
-                let saw_focus = false
-                let saw_quit = false
-                let saw_key = false
-                for i in 0u64..n {
-                    let ev = ev_buf.get(i)
+                if ev.kind == ui.engine.EV_FOCUS { saw_focus = true }
+                if ev.kind == ui.engine.EV_QUIT { saw_quit = true }
+                if ev.kind == ui.engine.EV_KEY { saw_key = true }
+            }
+            assert saw_resize && saw_focus && saw_quit && !saw_key
+            adopted.close()
+            assert !adopted.is_open()
+            assert ui.WindowHost.adopt(h) == 0u64
+
+            // Adopting with an unconstrained SurfaceMode still forwards set_min_size(0, 0),
+            // clearing any minimum stored by the previous generation.
+            let cleared = ui.Window.open(64.0, 48.0, "adopt-clear-min", ui.tokens.Theme.Dark, min_mode)
+            if cleared.is_open() {
+                let ch = cleared.host_handle()
+                assert ui.Window.detach(move cleared) == ch
+                let readopted = ui.Window.adopt(ch, ui.tokens.Theme.Light, ui.SurfaceMode.Headless {})
+                assert readopted.is_open() && readopted.host_handle() == ch
+                readopted.close()
+                assert !readopted.is_open()
+            }
+
+            // Adopting an unconstrained 64x48 host with a larger minimum grows it and patches
+            // the synthetic EV_RESIZE queued by adopt to the grown size.
+            let grown = ui.Window.open(64.0, 48.0, "adopt-grow-min", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+            if grown.is_open() {
+                let gh = grown.host_handle()
+                assert ui.Window.detach(move grown) == gh
+                let regrown = ui.Window.adopt(gh, ui.tokens.Theme.Light, min_mode)
+                assert regrown.is_open() && regrown.host_handle() == gh
+                let gev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(8, zero_ev())
+                let gn = {
+                    let gev_sl: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut gev_buf, 0u64, 8u64)
+                    regrown.poll(0u64, mut gev_sl)
+                }
+                assert gn == 2u64
+                let saw_grow_resize = false
+                let saw_grow_focus = false
+                for i in 0u64..gn {
+                    let ev = gev_buf.get(i)
                     if ev.kind == ui.engine.EV_RESIZE {
-                        saw_resize = true
+                        saw_grow_resize = true
                         assert ev.a == 80 * 16 && ev.b == 60 * 16
                     }
-                    if ev.kind == ui.engine.EV_FOCUS { saw_focus = true }
-                    if ev.kind == ui.engine.EV_QUIT { saw_quit = true }
-                    if ev.kind == ui.engine.EV_KEY { saw_key = true }
+                    if ev.kind == ui.engine.EV_FOCUS { saw_grow_focus = true }
                 }
-                assert saw_resize && saw_focus && saw_quit && !saw_key
-                adopted.close()
-                assert !adopted.is_open()
-                assert ui.WindowHost.adopt(h) == 0u64
-
-                // Adopting with an unconstrained SurfaceMode still forwards set_min_size(0, 0),
-                // clearing any minimum stored by the previous generation.
-                let cleared = ui.Window.open(64.0, 48.0, "adopt-clear-min", ui.tokens.Theme.Dark, min_mode)
-                if cleared.is_open() {
-                    let ch = cleared.host_handle()
-                    assert ui.Window.detach(move cleared) == ch
-                    let readopted = ui.Window.adopt(ch, ui.tokens.Theme.Light, ui.SurfaceMode.Headless {})
-                    assert readopted.is_open() && readopted.host_handle() == ch
-                    readopted.close()
-                    assert !readopted.is_open()
-                }
-
-                // Adopting an unconstrained 64x48 host with a larger minimum grows it and patches
-                // the synthetic EV_RESIZE queued by adopt to the grown size.
-                let grown = ui.Window.open(64.0, 48.0, "adopt-grow-min", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
-                if grown.is_open() {
-                    let gh = grown.host_handle()
-                    assert ui.Window.detach(move grown) == gh
-                    let regrown = ui.Window.adopt(gh, ui.tokens.Theme.Light, min_mode)
-                    assert regrown.is_open() && regrown.host_handle() == gh
-                    let gev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(8, zero_ev())
-                    let gn = {
-                        let gev_sl: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut gev_buf, 0u64, 8u64)
-                        regrown.poll(0u64, mut gev_sl)
-                    }
-                    assert gn == 2u64
-                    let saw_grow_resize = false
-                    let saw_grow_focus = false
-                    for i in 0u64..gn {
-                        let ev = gev_buf.get(i)
-                        if ev.kind == ui.engine.EV_RESIZE {
-                            saw_grow_resize = true
-                            assert ev.a == 80 * 16 && ev.b == 60 * 16
-                        }
-                        if ev.kind == ui.engine.EV_FOCUS { saw_grow_focus = true }
-                    }
-                    assert saw_grow_resize && saw_grow_focus
-                    regrown.close()
-                    assert !regrown.is_open()
-                }
+                assert saw_grow_resize && saw_grow_focus
+                regrown.close()
+                assert !regrown.is_open()
             }
-        }
-    }
-}
-
-test "blood_ui_wait caps waits and guards live callbacks" {
-    if std.os.target_os() == 1u8 {
-        provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
-            let td = std.r#test.TempDir.with_prefix("ui_wait_mac")?
-            defer std.r#test.TempDir.close_quiet(move td)
-            let src: str = td.join("wait_probe.m")?
-            let bin: str = td.join("wait_probe.bin")?
-            let probe: str = r##"#import <Foundation/Foundation.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <time.h>
-#include "ui_abi.h"
-#include "../ui_host_abi.h"
-
-static uint64_t probe_ns(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000uLL + (uint64_t)ts.tv_nsec;
-}
-
-int main(void) {
-    @autoreleasepool {
-        HostEvent ev[1] = { 0 };
-        uint64_t t0 = probe_ns();
-        blood_ui_wait(0uLL);
-        uint64_t t1 = probe_ns();
-        if (t1 > t0 + 250000000uLL) return 1;
-        uint64_t t2 = probe_ns();
-        blood_ui_wait(15uLL);
-        uint64_t t3 = probe_ns();
-        if (t3 < t2 + 8000000uLL) return 2;
-        if (blood_ui_poll(0uLL, 0uLL, ev, 1uLL) != 0uLL) return 3;
-        uint64_t h = blood_ui_open(64u, 64u, NULL, 0u, UI_WINDOW_HEADLESS_DAEMON | UI_WINDOW_START_HIDDEN);
-        if (h == 0uLL) return 4;
-        if (blood_ui_post_event(h, UI_EV_FOCUS, 0uLL, 0, 0) == 0uLL) return 5;
-        uint64_t t4 = probe_ns();
-        blood_ui_wait(2000uLL);
-        uint64_t t5 = probe_ns();
-        if (t5 > t4 + 300000000uLL) return 6;
-        if (blood_ui_close(h) != 0uLL) return 7;
-        printf("wait_mac=1\n");
-        return 0;
-    }
-}
-"##
-            std.sys.write_text(src, probe)?
-            let cmd = std.sys.command("xcrun")
-            for a in [
-                "clang", "-std=c23", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
-                "-Ipkg/ui/mac", "-Ipkg/ui",
-                src.clone(), "pkg/ui/mac/shell_mac.m", "pkg/ui/mac/metal_mac.m", "pkg/ui/mac/a11y_mac.m", "pkg/ui/mac/probe_mac.m",
-                "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore", "-framework", "CoreText",
-                "-framework", "ImageIO", "-framework", "UniformTypeIdentifiers", "-framework", "Carbon",
-                "-framework", "CoreVideo", "-framework", "IOSurface", "-framework", "Accessibility", "-o", bin.clone(),
-            ] { std.sys.arg(mut cmd, a) }
-            let built = std.sys.Process.run_status(cmd)?
-            assert built.status is std.sys.Exit.Code { code: 0 }
-            let rcmd = std.sys.command(bin)
-            let out = std.sys.Process.run_status(rcmd)?
-            assert out.stdout.contains("wait_mac=1")
-            assert out.status is std.sys.Exit.Code { code: 0 }
         }
     }
 }

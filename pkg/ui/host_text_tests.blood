@@ -1033,28 +1033,26 @@ test "WindowHost text methods and HostTextOps dispatch perform zero heap allocat
         exercise_host_text_window_ops_zero_alloc(sample)
 
         // Also cover a real display-free host handle when the linked platform backend provides one.
-        if !ui.host_capabilities().is_empty() {
-            let live = ui.Window.open(128.0, 64.0, "host-text-budget", .Dark, .Headless {})
-            defer live.close()
-            if live.is_open() {
-                let handle = live.host_handle()
-                let raw_slots: [f32; 4] = [0.0; 4]
-                let got = ui.WindowHost.font_metrics(
-                    handle, BODY_SIZE_PT, ui.FACE_REGULAR.to_u64(), mut raw_slots,
-                )
-                let expected_metrics = txa_host_reply(got, raw_slots)
-                let sample_view = sample.view_of()
-                let word = sample_view[0..HOST_SAMPLE_WORD_LEN.to_u64()]
-                let raw_width = ui.WindowHost.measure_text(
-                    handle, word, BODY_SIZE_PT, ui.FACE_REGULAR.to_u64(), b"",
-                )
-                let expected_width = if std.f32.is_finite(raw_width) && raw_width > 0.0 {
-                    raw_width
-                } else {
-                    host_fallback_width(DEFAULT_FALLBACK_ADVANCE, 1.0, word)
-                }
-                exercise_live_host_text_zero_alloc(live, sample, expected_metrics, expected_width)
+        let live = ui.Window.open(128.0, 64.0, "host-text-budget", .Dark, .Headless {})
+        defer live.close()
+        if live.is_open() {
+            let handle = live.host_handle()
+            let raw_slots: [f32; 4] = [0.0; 4]
+            let got = ui.WindowHost.font_metrics(
+                handle, BODY_SIZE_PT, ui.FACE_REGULAR.to_u64(), mut raw_slots,
+            )
+            let expected_metrics = txa_host_reply(got, raw_slots)
+            let sample_view = sample.view_of()
+            let word = sample_view[0..HOST_SAMPLE_WORD_LEN.to_u64()]
+            let raw_width = ui.WindowHost.measure_text(
+                handle, word, BODY_SIZE_PT, ui.FACE_REGULAR.to_u64(), b"",
+            )
+            let expected_width = if std.f32.is_finite(raw_width) && raw_width > 0.0 {
+                raw_width
+            } else {
+                host_fallback_width(DEFAULT_FALLBACK_ADVANCE, 1.0, word)
             }
+            exercise_live_host_text_zero_alloc(live, sample, expected_metrics, expected_width)
         }
     }
 }

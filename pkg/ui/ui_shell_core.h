@@ -1,10 +1,7 @@
 // Shared lock-free shell lifecycle state and wake-coalescing handle for native UI shells.
 // The wake handle coalesces asynchronous OS wake notifications into one pending byte/event:
 // claim() transitions false -> true with seq_cst so only one producer enqueues the wake, cancel()
-// reverts a claim after an enqueue failure that leaves no wake guaranteed queued (dedicated wake
-// queues such as a Linux pipe or eventfd may skip cancel on full/EAGAIN because a full queue
-// already holds a wake for the reader; shared queues such as Win32 PostMessageW must always
-// cancel), and clear() runs only after the wake source has been drained so a concurrent claim
+// reverts a claim after an enqueue failure that leaves no wake guaranteed queued, and clear() runs only after the wake source has been drained so a concurrent claim
 // cannot lose its wake.
 // The core bundles this handle with a monotonic closing latch, a bounded live-poll depth counter,
 // and visibility.
@@ -30,10 +27,7 @@ static inline bool ui_shell_wake_claim(UiShellWake *w) {
     return w && !atomic_exchange_explicit(&w->pending, true, memory_order_seq_cst);
 }
 
-// Reverts a claim after an enqueue failure that leaves no wake guaranteed queued. Only dedicated
-// wake queues (such as a Linux pipe or eventfd, where full/EAGAIN proves a wake is already pending
-// for the reader) may skip this on a full queue; shared queues (such as Win32 PostMessageW) can be
-// filled by unrelated messages and must cancel on every enqueue failure.
+// Reverts a claim after an enqueue failure that leaves no wake guaranteed queued.
 static inline void ui_shell_wake_cancel(UiShellWake *w) {
     if (w) atomic_store_explicit(&w->pending, false, memory_order_seq_cst);
 }

@@ -6,7 +6,6 @@ namespace ui.engine
 priv fn make_field_key_host_window(handle: u64) -> ui.Window {
     let shell = ui.Window.headless(.Dark)
     shell.core.handle = handle
-    shell.core.gpu.plan.device_gen = handle
     shell
 }
 
@@ -49,7 +48,6 @@ priv enum Shortcut {
     Insert
     PageUp
     PageDown
-    Hotkey
     Save
     CommandShiftA
     OptionA
@@ -185,7 +183,6 @@ priv fn bind_window_shortcuts(mut v: ui.View<Message>) {
     v.key(.Insert, plain, .Fired { shortcut: .Insert })
     v.key(.PageUp, plain, .Fired { shortcut: .PageUp })
     v.key(.PageDown, plain, .Fired { shortcut: .PageDown })
-    v.key(.Hotkey { id: 7u32 }, plain, .Fired { shortcut: .Hotkey })
     v.key(.Char { ch: 's' }, command, .Fired { shortcut: .Save })
     v.key(.Char { ch: 'a' }, command_shift, .Fired { shortcut: .CommandShiftA })
     v.key(.Char { ch: 'a' }, option, .Fired { shortcut: .OptionA })
@@ -752,15 +749,14 @@ test "non-editing shortcuts, function-key scalars, and overlay Escape still reac
     send_key(mut scene, mut state, mut shell, .Insert, plain)
     send_key(mut scene, mut state, mut shell, .PageUp, plain)
     send_key(mut scene, mut state, mut shell, .PageDown, plain)
-    send_key(mut scene, mut state, mut shell, .Hotkey { id: 7u32 }, plain)
     send_key(mut scene, mut state, mut shell, .Char { ch: 's' }, command)
     send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, ui.Mods { cmd: true, shift: true })
     send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, ui.Mods { opt: true })
     send_key(mut scene, mut state, mut shell, .Char { ch: 'x' }, ui.Mods { ctrl: true })
     send_key(mut scene, mut state, mut shell, .Char { ch: 'f' }, ui.Mods { cmd: true, ctrl: true })
-    let expected_fallthrough: [Shortcut; 16] = [
+    let expected_fallthrough: [Shortcut; 15] = [
         .Escape, .Tab, .ShiftTab, .Enter, .Function5, .Function13, .PrivateUseEnd, .Insert,
-        .PageUp, .PageDown, .Hotkey, .Save, .CommandShiftA, .OptionA, .ControlX, .CommandControlF,
+        .PageUp, .PageDown, .Save, .CommandShiftA, .OptionA, .ControlX, .CommandControlF,
     ]
     assert_fired(state.fired.view_of(), expected_fallthrough)
     assert state.text_field.value == "plum"

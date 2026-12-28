@@ -1055,7 +1055,6 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: ui.engine
         && (!std.f32.is_finite(spec.pt_size) || spec.pt_size < 0.0) { return }
     let ov = spec.overlay || st.overlay
     // Prewarm requests atlas work for a future frame and draws no glyphs on either layer.
-    if !(spec.kind is .Prewarm) { fb.glyph_layers |= if ov { 2u8 } else { 1u8 } }
     match spec.kind {
         ui.IconKind.Prewarm => fb.icons.push(ui.engine.icon_prewarm(off, len))
         ui.IconKind.Symbol => {
@@ -1324,7 +1323,6 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             // button can leave a zero-height text rect, and descenders overhang.
             if !touches_clip(if is_btn { at } else { tr }, clip, 16.0 * f.effective_scale()) { continue }
             let overlay = shown.style[i].overlay
-            fb.glyph_layers |= if overlay { 2u8 } else { 1u8 }
             let (rgba, ink_lin) = resolve_ink_with_luma_state(shown.style[i], state, bands.ink, alpha)
             let face: u8 = ui.engine.effective_face(f, shown.style[i])
             let al_enum = match shown.style[i].text_align {

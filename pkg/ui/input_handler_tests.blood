@@ -3379,7 +3379,6 @@ namespace ui.engine
 priv fn disarm_synthetic_window(handle: u64) -> ui.Window {
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     sh.core.handle = handle
-    sh.core.gpu.plan.device_gen = handle
     sh
 }
 

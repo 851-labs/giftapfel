@@ -521,31 +521,24 @@ test "Window.route_event_with, poll_inputs_with, and step_host_with match host e
 
 test "Window.run_with exits cleanly on live headless host" {
     assert !ui.Window.headless(.Dark).is_open()
-    let checked = false
     provide { ui.WindowHost } {
-        if ui.host_capabilities().is_empty() {
-            checked = true
-        } else {
-            // Live host: avoid popping an interactive Standard window during headless tests.
-            let sh = ui.Window.open(160.0, 120.0, "run-with-quit", .Dark, ui.SurfaceMode.Headless {})
-            assert sh.is_open()
-            defer sh.close()
-            let w = ui.Scene.open<Msg>(32u64, 160.0, 120.0)
-            let st = Counter {}
-            assert sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_SPACE, 0)
-            assert sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_ESCAPE, 0)
-            sh.run_with(mut w, mut st, 0u64, draw_counter, on_counter)
-            assert w.frames >= 1u64 && st.n == 1 && w.quit
+        // Live host: avoid popping an interactive Standard window during headless tests.
+        let sh = ui.Window.open(160.0, 120.0, "run-with-quit", .Dark, ui.SurfaceMode.Headless {})
+        assert sh.is_open()
+        defer sh.close()
+        let w = ui.Scene.open<Msg>(32u64, 160.0, 120.0)
+        let st = Counter {}
+        assert sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_SPACE, 0)
+        assert sh.post_event(ui.engine.EV_KEY, 0u32, ui.engine.HOST_KEY_ESCAPE, 0)
+        sh.run_with(mut w, mut st, 0u64, draw_counter, on_counter)
+        assert w.frames >= 1u64 && st.n == 1 && w.quit
 
-            let w2 = ui.Scene.open<Msg>(32u64, 160.0, 120.0)
-            let st2 = Counter {}
-            assert sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)
-            sh.run_with(mut w2, mut st2, 0u64, draw_counter, on_counter)
-            assert w2.frames >= 1u64 && !w2.quit
-            checked = true
-        }
+        let w2 = ui.Scene.open<Msg>(32u64, 160.0, 120.0)
+        let st2 = Counter {}
+        assert sh.post_event(ui.engine.EV_QUIT, 0u32, 0, 0)
+        sh.run_with(mut w2, mut st2, 0u64, draw_counter, on_counter)
+        assert w2.frames >= 1u64 && !w2.quit
     }
-    assert checked
 }
 
 @derive(Copy)

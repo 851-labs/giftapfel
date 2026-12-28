@@ -1036,7 +1036,7 @@ test "same-frame duplicate shortcut ids keep first binding authority and retire 
         v.key(.Char { ch: 97u32 }, ui.Mods {}, .A(.Keyed(1)))
     })
     for i in 0..65u32 {
-        lv.key(.Hotkey { id: i }, ui.Mods {}, .OuterKey)
+        lv.key(.Char { ch: 0x4E00u32 + i }, ui.Mods {}, .OuterKey)
     }
     lv.scope("a", wrap_copy_a, |mut v| {
         v.key(.Char { ch: 97u32 }, ui.Mods {}, .Keyed(2))

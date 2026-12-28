@@ -43,13 +43,12 @@ static void overlay_add_glyphs(FrameSum *s, const GlyphInst *g, uint32_t n, cons
 
 // A number for all that the overlay of `f` shows, or 0 when something in it can change by itself.
 static uint64_t overlay_key(UiMetal *m, const UiLastFrame *f, uint32_t clip_n) {
-    if (f->ov_i_count || m->materials.any || m->icon_atlas_prev) return 0u;
+    if (f->ov_i_count || m->icon_atlas_prev) return 0u;
     if (m->atlas_needs_clear || m->color_atlas_needs_clear) return 0u;
     const InstanceSlot *slot = &m->slots[f->ri];
     const InstanceBuffer *clips = &slot->clips;
     (void)clip_n;
     FrameSum s = { 1u };
-    sum_add(&s, &m->shader_reload_gen, sizeof(m->shader_reload_gen));
     sum_add(&s, &f->uniforms, offsetof(FrameUniforms, frame_ix));
     const uint32_t counts[] = {
         f->ov_q_count, f->ov_t_count, f->ov_s_count, f->ov_ic_count, f->ov_g_count, f->ov_max_band,

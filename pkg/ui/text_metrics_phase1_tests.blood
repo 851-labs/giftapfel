@@ -176,15 +176,13 @@ test "empty label matches MetricText and live HostText line height and baseline 
     assert laid.probes[1] == 1u8 && laid.probes[2] == 0u8
     assert laid.nat[2].h == laid.nat[1].h && laid.base[2] == laid.base[1]
     provide { ui.WindowHost } {
-        if !ui.host_capabilities().is_empty() {
-            let sh = ui.Window.open(128.0, 64.0, "empty-metrics", .Dark, .Headless {})
-            assert sh.is_open()
-            defer sh.close()
-            let ht = sh.host_text()
-            ui.engine.place_host_text(v.decl, 200.0, 100.0, ht, mut laid)
-            assert laid.probes[2] == 0u8
-            assert laid.nat[2].h == laid.nat[1].h && laid.base[2] == laid.base[1]
-        }
+        let sh = ui.Window.open(128.0, 64.0, "empty-metrics", .Dark, .Headless {})
+        assert sh.is_open()
+        defer sh.close()
+        let ht = sh.host_text()
+        ui.engine.place_host_text(v.decl, 200.0, 100.0, ht, mut laid)
+        assert laid.probes[2] == 0u8
+        assert laid.nat[2].h == laid.nat[1].h && laid.base[2] == laid.base[1]
     }
 }
 

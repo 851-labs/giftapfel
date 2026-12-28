@@ -133,12 +133,11 @@ pub fn alt(ch: str) -> ui.KeyChord {
 }
 
 /// Builds a shortcut chord from a `ui.KeyIn` and `ui.Mods`, returning `KeyChord { key_code: 0,
-/// mods: 0 }` when `key` does not map to a valid key code (such as `Hotkey`, an out-of-range
+/// mods: 0 }` when `key` does not map to a valid key code (such as an out-of-range
 /// function key, or a `Char` that is zero, a surrogate, above `0x10_FFFF`, or a disallowed
 /// control/bidi/invisible format scalar).
 ///
-/// ASCII uppercase letters in `KeyIn.Char` are folded to lowercase. `mods.cmd` maps to `Command`
-/// on macOS and `Ctrl` on Linux/Windows (matching `ui.engine.mac_mods`).
+/// ASCII uppercase letters in `KeyIn.Char` are folded to lowercase. `mods.cmd` maps to `Command`.
 pub fn keys(key: ui.KeyIn, mods: ui.Mods) -> ui.KeyChord {
     match key {
         ui.KeyIn.Char { ch } => {

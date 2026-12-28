@@ -310,7 +310,6 @@ priv fn exercise_emit_paint_texts_zero_alloc(
     )
     assert mismatch_end == node_zero_end
     assert frame.runs.is_empty()
-    assert frame.glyph_layers == 0
 
     // Node-level extent, alpha, and paint_bounds_ok guards skip the whole batch cleanly.
     let saved_box = shown.presented[0]
@@ -337,13 +336,11 @@ priv fn exercise_emit_paint_texts_zero_alloc(
     }
     shown.alpha[0] = saved_alpha
     assert frame.runs.is_empty()
-    assert frame.glyph_layers == 0
     assert bands.base.count == 0
 
     // Node 0: base layer, dark backdrop, rounded clip_children, 7 skipped marks + 2 emitted runs.
     let after_base = emit_paint_texts_at(decl, shown, .Dark, 0, 0, mut bands, mut frame)
     assert after_base == node_zero_end
-    assert frame.glyph_layers == 1
     assert frame.runs.len() == 2
     assert frame.clips.len() == 1
     assert bands.base.count == 2
@@ -427,7 +424,6 @@ priv fn exercise_emit_paint_texts_zero_alloc(
         decl, shown, .Light, 1, after_base, mut bands, mut frame,
     )
     assert after_overlay == total
-    assert frame.glyph_layers == 3
     assert frame.runs.len() == 5
     assert frame.clips.len() == 2
     // Zero-width and zero-height marks take band_current; only the positive mark records a box.

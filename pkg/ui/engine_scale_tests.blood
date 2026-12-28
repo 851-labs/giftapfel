@@ -130,7 +130,6 @@ test "quad padding includes shadow dy, Metal feather and border; runs, images, i
     // Button labels 13 pt below the clip stay within the 16 pt glyph reach; the
     // panel's label has an empty clip, and images and icons have no reach at all.
     assert sh.core.fb.runs.len() == 2 && sh.core.fb.images.len() == 0 && sh.core.fb.icons.len() == 0
-    assert sh.core.fb.glyph_layers == 1
     assert w.slab.shown.clip[6] == ui.engine.empty_clip() && w.slab.out.hits.len() == 0
 }
 
@@ -459,7 +458,7 @@ priv fn actions_draw(s: Actions, mut v: ui.View<u64>) {
     v.col("actions", ui.Box {}, |mut v| {
         for i in 0..s.count {
             v.row_ix(i, ui.Box { h: .Fixed(20.0) }, |mut v| {
-                v.key(.Hotkey(i.to_u32()), ui.Mods {}, i)
+                v.key(.Char { ch: 0x4E00u32 + i.to_u32() }, ui.Mods {}, i)
                 v.button("button", "Button", i)
                 if i % 2 == 0 { v.describe(ui.SELECTED, "Selected") }
             })
