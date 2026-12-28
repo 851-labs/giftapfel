@@ -56,3 +56,32 @@ test "the toolbar makes the search a button before it gives up the flag and the 
     assert(bar_plan(BAR_LEAST - 1.0) == (3, 0.0))
     assert(bar_plan(300.0) == (1, 0.0))
 }
+
+priv fn turns(mut r: ui.app.Runner<Win, Msg>, mut s: State, n: u64) -> bool needs { ui.WindowHost, ui.ProbeHost } {
+    for _ in 0..n { if !r.next(mut s, windows, draw, on, { mut _s, _id, mut _w, mut _scene, move _t => (false, 1000) }) { return false } }
+    true
+}
+
+test "each draft has its own window, which closes at once only while it is empty" {
+    provide { ui.WindowHost, ui.ProbeHost } {
+        let s = State.first()
+        let r = ui.app.Runner.headless<Win, Msg>()
+        let sent = s.all.len()
+        let _ = on(mut s, .Write(.New), ui.Cmds.new<Msg>())
+        let _ = on(mut s, .Write(.Reply), ui.Cmds.new<Msg>())
+        assert(turns(mut r, mut s, 4) && r.count() == 3 && s.drafts.len() == 2)
+        // A window without a screen gets no ticks of its own, and what the first frame told waits for one.
+        for id in [1u64, 2] { assert(ui.WindowHost.post_event(r.host(.Letter(id)), ui.engine.EV_TICK.to_u64(), 0, 0, 0) != 0) }
+        assert(turns(mut r, mut s, 3))
+        assert(s.drafts[0].began && s.drafts[1].began)
+        // The close button of the empty one, and of the answer, which has somebody to go to.
+        for id in [1u64, 2] { assert(ui.WindowHost.post_event(r.host(.Letter(id)), ui.engine.EV_QUIT.to_u64(), 0, 0, 0) != 0) }
+        assert(turns(mut r, mut s, 3) && !r.is_open(.Letter(1)) && r.is_open(.Letter(2)) && s.all.len() == sent)
+        let _ = on(mut s, .Draft(2, .Keep), ui.Cmds.new<Msg>())
+        assert(turns(mut r, mut s, 3) && r.count() == 1 && s.all.len() == sent + 1 && s.all[sent].folder is .Drafts)
+        // A window that is gone is not heard any more.
+        let _ = on(mut s, .Draft(2, .Send), ui.Cmds.new<Msg>())
+        assert(s.all.len() == sent + 1)
+        r.close()
+    }
+}

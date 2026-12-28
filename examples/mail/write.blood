@@ -4,7 +4,17 @@ namespace mail
 @derive(Copy, Eq) enum Start { New, Reply, ReplyAll, Forward }
 @derive(Copy, Eq) enum Field { To, Cc, Subject }
 
+/// What a person does in the window of a draft.
+enum DraftMsg {
+    Shown(ui.Id), Typed(Field, str), Text(ui.AreaMsg), FormatRow, Mono(bool), Size(u64), Bold(bool), Italic(bool)
+    Send, Close, Keep, Drop
+}
+/// What becomes of a draft: it is written on, put into a folder, or thrown away.
+@derive(Copy, Eq) enum End { Stays, Goes(Folder), Dropped }
+
 struct Draft {
+    /// The number of its window.
+    id: u64 = 0
     to: str = ""
     cc: str = ""
     subject: str = ""
@@ -68,6 +78,34 @@ fn found(field: str, people: Vec<Person>) -> Vec<u64> {
 }
 
 fn Draft.is_empty(d: Draft) -> bool { std.text.trim(d.text.text).is_empty() && d.to.is_empty() && d.subject.is_empty() }
+
+/// It has somebody to go to.
+fn Draft.can_go(d: Draft) -> bool { !split_names(d.to).is_empty() }
+
+fn Draft.on(mut d: Draft, move m: DraftMsg, mut c: ui.Cmds<DraftMsg>) -> End {
+    match move m {
+        .Shown(id) => { d.began = true; c.focus(id) }
+        .Typed(field, text) => match field { .To => d.to = move text, .Cc => d.cc = move text, .Subject => d.subject = move text }
+        .Text(m) => { let _: bool = c.scope(DraftMsg.Text) { mut c => kit.area_on(mut d.text, move m, mut c) } }
+        .FormatRow => d.format = !d.format
+        .Bold(on) => d.bold = on
+        .Italic(on) => d.italic = on
+        .Mono(on) => d.mono = on
+        .Size(n) => d.size = n
+        .Send => return if d.can_go() { .Goes(.Sent) } else { .Stays }
+        .Keep => return .Goes(.Drafts)
+        .Drop => return .Dropped
+        .Close => {
+            if d.is_empty() { return .Dropped }
+            let a = ui.Alert.new<DraftMsg>("Save this message as a draft?", "You can find it in Drafts and go on with it later.")
+            a.button("Save", .Normal, .Keep)
+            a.button("Don’t Save", .Destructive, .Drop)
+            a.cancel("Cancel")
+            c.alert(move a)
+        }
+    }
+    .Stays
+}
 
 /// The letter that comes of it, in Sent or in Drafts, in the thread that it answers.
 fn Draft.letter(d: Draft, all: Vec<Letter>, people: Vec<Person>, folder: Folder) -> Letter {

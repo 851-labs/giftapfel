@@ -1,6 +1,8 @@
 /// A copy of Mail's window on made-up letters: mailboxes, a list, and what is chosen in it. ./b mail
 namespace mail
 
+@derive(Copy, Eq) enum Win { Mail, Letter(u64) }
+
 struct State {
     columns: giftapfel.Columns
     people: Vec<Person>
@@ -25,7 +27,11 @@ struct State {
     landed: u64 = 0
     /// The search has the toolbar, where there is little room.
     searching: bool = false
-    draft: Option<Draft> = .None
+    /// What is being written, each in a window of its own, and the number of the last one.
+    drafts: Vec<Draft> = []
+    last: u64 = 0
+    /// The window with the mailboxes was closed.
+    shut: bool = false
     swipe: Swipe = Swipe {}
     /// The list has had the keyboard once.
     began: bool = false
@@ -41,15 +47,32 @@ fn State.first() -> State {
     s
 }
 
-fn draw(s: State, mut v: ui.View<Msg>) {
-    let root = v.open_stack("mail", ui.Box { h: .Fill })
+const MAIL: giftapfel.WindowSize = giftapfel.WindowSize { w: 1180.0, h: 760.0, least_w: 760.0, least_h: 420.0 }
+/// What letters without a look of their own are read in.
+priv const FACES: [ui.WindowFace; 2] = [ui.WindowFace { face: PLAIN, spec: "Helvetica", weight: 0 }, ui.WindowFace { face: PLAIN_BOLD, spec: "Helvetica-Bold", weight: 0 }]
+
+fn windows(s: State, mut ask: ui.app.Shell<Win, Msg>) {
+    if !s.shut { ask.window(.Mail, "Mail", MAIL.spec("Mail", FACES), .Shut) }
+    for d in s.drafts { ask.window(.Letter(d.id), d.title, LETTER.spec("Letter"), .Draft(d.id, .Close)) }
+}
+
+fn draw(id: Win, s: State, mut v: ui.View<Msg>) {
+    match id {
+        .Mail => mailboxes(s, mut v)
+        .Letter(n) => {
+            let .Some(at) = s.drafts.find_index({ d => d.id == n }) else { return }
+            v.scope("letter", { move m => Msg.Draft(n, move m) }) { mut v => letter_window(s.drafts[at], mut v) }
+        }
+    }
+}
+
+priv fn mailboxes(s: State, mut v: ui.View<Msg>) {
     let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters"), alike: true, least: 400.0, page_bar_least: BAR_LEAST }
     if !s.began { v.tell(.Began(rows_id(v))) }
     giftapfel.columns(mut v, s.columns, frame, Msg.Columns
         { mut v, w => sidebar(s, w, mut v) }, { mut v, w => rows(s, w, mut v) }, { mut v, w => page(s, w, mut v) }
         { mut v, lead, w => list_bar(s, lead, w, mut v) }, { mut v, w => page_bar(s, w, mut v) })
-    if s.draft is .Some(d) { sheet(s, d, mut v) } else { shortcuts(mut v) }
-    v.end(move root)
+    shortcuts(mut v)
 }
 
 priv fn shortcuts(mut v: ui.View<Msg>) {
@@ -63,6 +86,5 @@ priv fn shortcuts(mut v: ui.View<Msg>) {
 }
 
 pub fn main() -> u8 {
-    let size = giftapfel.WindowSize { w: 1180.0, h: 760.0, least_w: 760.0, least_h: 420.0 }
-    provide { ui.WindowHost } { giftapfel.run("Mail", size, State.first(), draw, on, [ui.WindowFace { face: PLAIN, spec: "Helvetica", weight: 0 }, ui.WindowFace { face: PLAIN_BOLD, spec: "Helvetica-Bold", weight: 0 }]) }
+    provide { ui.WindowHost, ui.ProbeHost } { giftapfel.run_windows(State.first(), windows, draw, on) }
 }
