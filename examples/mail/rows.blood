@@ -11,9 +11,15 @@ priv const LIES_LEAST: f32 = 29.0
 /// The part of the list that has the keyboard.
 fn rows_id<Msg>(v: ui.View<Msg>) -> ui.Id { giftapfel.list_id(v, "rows").child("all") }
 
-fn list_bar(s: State, lead: f32, w: f32, mut v: ui.View<Msg>) {
+/// How many rows have an unread letter that lies in the shown mailbox. A sent answer in the same thread doesn't count.
+fn State.unread_rows(s: State) -> u64 {
     let n: u64 = 0
-    for t in s.rows { if t.unread(s.all) { n += 1 } }
+    for t in s.rows { for i in t.letters { if s.all[i].unread && s.place.has(s.all[i], NOW) { n += 1; break } } }
+    n
+}
+
+fn list_bar(s: State, lead: f32, w: f32, mut v: ui.View<Msg>) {
+    let n = s.unread_rows()
     let all = if s.rows.len() == 1 { "1 message" } else { "${s.rows.len()} messages" }
     let under = if s.filter.unread { "Filtered by: Unread" } else if n > 0 { "$all, $n unread" } else { move all }
     v.row("row", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets { left: lead, right: 8.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>

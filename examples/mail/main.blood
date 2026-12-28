@@ -52,7 +52,7 @@ const MAIL: giftapfel.WindowSize = giftapfel.WindowSize { w: 1180.0, h: 760.0, l
 priv const FACES: [ui.WindowFace; 2] = [ui.WindowFace { face: PLAIN, spec: "Helvetica", weight: 0 }, ui.WindowFace { face: PLAIN_BOLD, spec: "Helvetica-Bold", weight: 0 }]
 
 fn windows(s: State, mut ask: ui.app.Shell<Win, Msg>) {
-    if !s.shut { ask.window(.Mail, "Mail", MAIL.spec("Mail", FACES), .Shut) }
+    if !s.shut { ask.window(.Mail, "Giftapfel Mail", MAIL.spec("Mail", FACES), .Shut) }
     for d in s.drafts { ask.window(.Letter(d.id), d.title, LETTER.spec("Letter"), .Draft(d.id, .Close)) }
 }
 

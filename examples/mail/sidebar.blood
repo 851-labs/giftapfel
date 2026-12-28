@@ -98,13 +98,16 @@ priv fn place_row(s: State, p: Place, within: bool, w: f32, mut v: ui.View<Msg>)
     if p is .All(_) {
         let open = s.unfolded.contains(p.name())
         kit.place(mut v, "fold", ui.Rect.new(10.0, 0.0, 17.0, ROW)) { mut v =>
-            mark(mut v, "arrow", if open { "chevron.down" } else { "chevron.right" }, 9.0, 15.5, 10.0, ui.SYMBOL_SEMIBOLD, c.fold)
+            // The box of `place` begins at the row's corner, so the click belongs to one inside it.
+            v.stack("arrow", ui.Box { h: .Fill }) { mut v =>
+                mark(mut v, "sign", if open { "chevron.down" } else { "chevron.right" }, 9.0, 15.5, 10.0, ui.SYMBOL_SEMIBOLD, c.fold)
+            }
+            v.on_click(.Unfold(p.name()))
+            v.describe_role(.Disclosure)
+            v.describe_name("Accounts in ${p.name()}")
+            v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, "")
+            v.keep_focus()
         }
-        v.on_click(.Unfold(p.name()))
-        v.describe_role(.Disclosure)
-        v.describe_name("Accounts in ${p.name()}")
-        v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, "")
-        v.keep_focus()
     }
     v.end(move g)
     v.on_click(.Go { place: p, within })

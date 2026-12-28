@@ -85,3 +85,11 @@ test "each draft has its own window, which closes at once only while it is empty
         r.close()
     }
 }
+
+test "the title counts the unread rows of its mailbox, also while something is looked for" {
+    let s = State.first()
+    let _ = on(mut s, .Search("barn"), ui.Cmds.new<Msg>())
+    assert(s.rows.len() == 3 && s.unread_rows() == 1)
+    let _ = on(mut s, .Go { place: .All(.Sent), within: false }, ui.Cmds.new<Msg>())
+    assert(s.rows.len() == 2 && s.unread_rows() == 0)
+}
