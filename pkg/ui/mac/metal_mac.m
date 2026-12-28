@@ -4250,8 +4250,8 @@ static bool ensure_icon_atlas(UiMetal *m) {
 }
 
 #if TARGET_OS_IOS
-static bool raster_file_icon_bgra(NSString *spec, uint16_t pw, uint16_t ph, uint8_t *dst) {
-    (void)spec; (void)pw; (void)ph; (void)dst;
+static bool raster_file_icon_bgra(NSString *spec, CGFloat scale, uint16_t pw, uint16_t ph, uint8_t *dst) {
+    (void)spec; (void)scale; (void)pw; (void)ph; (void)dst;
     return false;
 }
 #else
@@ -4289,14 +4289,18 @@ static NSImage *icon_for_spec(NSString *spec) {
 // and cache their reps when rasterized: every file-icon raster, render thread or worker, holds this.
 static os_unfair_lock icon_appkit_lock = OS_UNFAIR_LOCK_INIT;
 
-// Draws spec's file icon into dst, pw x ph premultiplied BGRA (zeroed by the caller).
-static bool raster_file_icon_bgra(NSString *spec, uint16_t pw, uint16_t ph, uint8_t *dst) {
+// Draws spec's file icon into dst, pw x ph premultiplied BGRA (zeroed by the caller). An icon has pictures for sizes
+// in points: at 16 points on a Retina display it is the one for 16, not the one for 32 with its small words.
+static bool raster_file_icon_bgra(NSString *spec, CGFloat scale, uint16_t pw, uint16_t ph, uint8_t *dst) {
     bool drew = false;
     os_unfair_lock_lock(&icon_appkit_lock);
     @autoreleasepool {
         NSImage *img = icon_for_spec(spec);
-        NSRect prop = NSMakeRect(0, 0, (CGFloat)pw, (CGFloat)ph);
-        CGImageRef cg = img ? [img CGImageForProposedRect:&prop context:nil hints:nil] : NULL;
+        if (scale < 1.0) scale = 1.0;
+        NSRect prop = NSMakeRect(0, 0, (CGFloat)pw / scale, (CGFloat)ph / scale);
+        NSAffineTransform *ctm = [NSAffineTransform transform];
+        [ctm scaleBy:scale];
+        CGImageRef cg = img ? [img CGImageForProposedRect:&prop context:nil hints:@{ NSImageHintCTM: ctm }] : NULL;
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CGContextRef ctx = (cg && cs) ? CGBitmapContextCreate(
             dst, pw, ph, 8, (size_t)pw * 4u, cs,
@@ -4435,10 +4439,11 @@ static void enqueue_async_file_icon(UiMetal *m, uint64_t key, uint64_t khash, NS
     pthread_mutex_unlock(&m->icon_mu);
     if (seq == 0) return;
     NSString *spec_copy = [spec copy];
+    CGFloat scale = m->scale;
     dispatch_async(q, ^{
         if (atomic_load(&m->icon_shutdown)) return;
         uint8_t *rgba = calloc((size_t)ph, (size_t)pw * 4u);
-        if (rgba && !raster_file_icon_bgra(spec_copy, pw, ph, rgba)) { free(rgba); rgba = NULL; }
+        if (rgba && !raster_file_icon_bgra(spec_copy, scale, pw, ph, rgba)) { free(rgba); rgba = NULL; }
         void (*cb)(void *) = NULL;
         void *ctx = NULL;
         pthread_mutex_lock(&m->icon_mu);
@@ -4686,7 +4691,10 @@ static const AtlasEntry *lookup_or_raster_icon(
         uint16_t side = (pw > 80u || ph > 80u) ? 128u : 80u;
         pw = side; ph = side; key_w = 0u; key_sm = 0u;
     } else if (kind == UI_ICON_FILE) {
-        uint16_t side = (pw > 64u || ph > 64u) ? 128u : 64u;
+        // The icons of kinds of files have pictures of their own for a small size and for a large one. Those of paths
+        // are made ahead at 64 (prewarm_icon_entry), and stay at that.
+        uint16_t most = pw > ph ? pw : ph;
+        uint16_t side = most > 128u ? 256u : most > 64u ? 128u : most > 32u || memchr(bytes, '/', len) ? 64u : 32u;
         pw = side; ph = side; key_w = 0u; key_sm = 0u;
     } else {
         if (pw < 8u) pw = 8u;
@@ -4865,7 +4873,7 @@ static const AtlasEntry *lookup_or_raster_icon(
             }
         }
     } else if (kind == UI_ICON_FILE) {
-        if (!raster_file_icon_bgra(str, pw, ph, m->icon_raster_buf)) return NULL;
+        if (!raster_file_icon_bgra(str, m->scale, pw, ph, m->icon_raster_buf)) return NULL;
     } else {
         return NULL;
     }
