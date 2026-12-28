@@ -75,7 +75,7 @@ pub fn page_id<Msg>(v: ui.View<Msg>, name: str) -> ui.Id {
 
 /// Draws a window. Each closure gets the width it has. `list_bar` also gets where its title begins: further in when
 /// there is no sidebar, because the window's buttons and the sidebar's are there then.
-pub fn columns<Msg>(
+pub fn columns<Msg: std.Clone>(
     mut v: ui.View<Msg>, c: Columns, f: ColumnsFrame, send: fn(ColumnsMsg) -> Msg
     side: |mut ui.View<Msg>, f32| -> (), list: |mut ui.View<Msg>, f32| -> (), page: |mut ui.View<Msg>, f32| -> ()
     list_bar: |mut ui.View<Msg>, f32, f32| -> (), page_bar: |mut ui.View<Msg>, f32| -> ()

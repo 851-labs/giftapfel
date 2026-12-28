@@ -26,22 +26,24 @@ pub fn glass_ink(look: ui.Look, enabled: bool = true) -> ui.Color {
 /// A symbol in a piece of glass, and what a click on it sends. `label` is what VoiceOver and the tip say.
 pub struct GlassItem<Msg> {
     pub symbol: str, pub label: str, pub enabled: bool = true, pub on: bool = false
-    /// It opens a menu: a small arrow is behind the symbol, or alone if `symbol` is empty.
+    /// It opens a menu, under itself and on the press. A small arrow says so behind the symbol, or alone if `symbol` is
+    /// empty.
     pub menu: bool = false
+    pub arrow: bool = true
     /// Its own width in a group, if it isn't that of the others.
     pub w: f32 = 0.0
     pub msg: Msg
 }
 
 /// A round glass button with one SF Symbol.
-pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, move msg: Msg) {
+pub fn glass_button<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, move msg: Msg) {
     let items: Vec<GlassItem<Msg>> = [GlassItem { symbol: symbol.clone(), label: label.clone(), msg: move msg }]
     glass_group(mut v, key, move items)
 }
 
 /// Buttons that share one capsule of glass, as related ones in a toolbar do. `lines` puts a line between two of them,
 /// as between the segments of a toolbar's group in AppKit.
-pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem<Msg>>, each: f32 = 36.0, lines: bool = false) {
+pub fn glass_group<Msg: std.Clone>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem<Msg>>, each: f32 = 36.0, lines: bool = false) {
     let look = v.look()
     let n = items.len()
     let widths = [if one.w > 0.0 { one.w } else if n == 1 { GLASS } else { each } for one in items]
@@ -64,7 +66,7 @@ pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem
     let on = v.open_row("on", ui.Box { h: .Fill, pad: ui.Insets { left: if n == 1 { 0.0 } else { 2.0 } }, style: v.style(over) })
     let i: u64 = 0
     for item in move items {
-        let GlassItem { symbol, label, enabled, on: lit, menu, msg, .. } = item
+        let GlassItem { symbol, label, enabled, on: lit, menu, arrow, msg, .. } = item
         let id = ids[i]
         let side = widths[i]
         let b = v.open_stack("${i}", ui.Box { w: .Fixed(side), h: .Fill, style: v.style(ui.Style { corners: .Capsule, focus_for: id }) })
@@ -75,15 +77,16 @@ pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem
         let c = v.open_row("middle", ui.Box { h: .Fill, align: .Center, justify: .Center })
         let ink = v.style(ui.Style { color: .Some(if lit { look.colors.accent } else { glass_ink(look, enabled) }) })
         if !symbol.is_empty() {
-            v.system_symbol_styled("symbol", symbol, if menu { 24.0 } else { 28.0 }, 17.0, ui.SYMBOL_REGULAR, .StyleInk, ink)
+            v.system_symbol_styled("symbol", symbol, if menu && arrow { 24.0 } else { 28.0 }, 17.0, ui.SYMBOL_REGULAR, .StyleInk, ink)
             v.decorative()
         }
-        if menu {
+        if menu && arrow {
             v.system_symbol_styled("arrow", "chevron.down", 14.0, 11.0, ui.SYMBOL_MEDIUM, .StyleInk, ink)
             v.decorative()
         }
         v.end(move c)
         v.end(move b)
+        if enabled && menu { v.opens_menu(.PullDown, msg.clone()) }
         if enabled { v.on_click(move msg) }
         v.describe_role(.Button)
         v.describe_name(label)

@@ -88,7 +88,7 @@ priv fn place_row(s: State, p: Place, within: bool, w: f32, mut v: ui.View<Msg>)
         kit.place_styled(mut v, "fill", ui.Rect.new(10.0, 0.0, w - 20.0, ROW), ui.Style { bg: .Some(bg), radius: 8.0 }) { mut _v => }
     }
     let (sx, tx, size): (f32, f32, f32) = if within { (51.0, 69.0, 13.0) } else { (38.0, 56.0, 17.0) }
-    mark(mut v, "symbol", p.symbol(), sx, 14.5, size, ui.SYMBOL_REGULAR, c.symbol)
+    mark(mut v, "symbol", p.symbol(), sx, 16.0, size, ui.SYMBOL_REGULAR, c.symbol)
     let n = p.count(s.all, NOW)
     let count = if n > 0 { "$n" } else { "" }
     let end = w - 20.0
@@ -98,7 +98,7 @@ priv fn place_row(s: State, p: Place, within: bool, w: f32, mut v: ui.View<Msg>)
     if p is .All(_) {
         let open = s.unfolded.contains(p.name())
         kit.place(mut v, "fold", ui.Rect.new(10.0, 0.0, 17.0, ROW)) { mut v =>
-            mark(mut v, "arrow", if open { "chevron.down" } else { "chevron.right" }, 8.0, 15.0, 10.0, ui.SYMBOL_SEMIBOLD, c.fold)
+            mark(mut v, "arrow", if open { "chevron.down" } else { "chevron.right" }, 9.0, 15.5, 10.0, ui.SYMBOL_SEMIBOLD, c.fold)
         }
         v.on_click(.Unfold(p.name()))
         v.describe_role(.Disclosure)

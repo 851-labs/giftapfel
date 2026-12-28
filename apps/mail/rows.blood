@@ -30,7 +30,7 @@ fn list_bar(s: State, lead: f32, w: f32, mut v: ui.View<Msg>) {
         }
         giftapfel.glass_group(mut v, "filter", [
             giftapfel.GlassItem { symbol: "line.3.horizontal.decrease", label: "Filter", on: s.filter.unread, msg: Msg.Unread }
-            giftapfel.GlassItem { symbol: "ellipsis", label: "View Options", msg: Msg.ViewMenu }
+            giftapfel.GlassItem { symbol: "ellipsis", label: "View Options", menu: true, arrow: false, msg: Msg.ViewMenu }
         ], 35.0)
     }
 }
@@ -198,7 +198,7 @@ priv fn pills(s: State, w: f32, mut v: ui.View<Msg>) {
                 let on = s.filter.kind == kind
                 let lit = on && look.active
                 let bg = if !lit { gray } else if kind is .None && look.dark { ui.Color.from_rgb(0x8E8E93, 1.0) } else { ui.Color.from_rgb(rgb, 1.0) }
-                let ink = if lit { white } else { look.colors.label.with_alpha(0.66) }
+                let ink = if lit { white } else { ui.Color.from_rgb(if look.dark { 0xB6B7B8 } else { 0x5C5C5E }, 1.0) }
                 let style = v.style(ui.Style { bg: .Some(bg), corners: .Capsule })
                 let g = v.open_row(name, ui.Box { w: .Fixed(if on { wide } else { 51.0 }), h: .Fixed(30.0), gap: 2.5, align: .Center, justify: .Center, style })
                 v.stack("sign", ui.Box { w: .Fixed(20.0), h: .Fixed(30.0) }) { mut v =>

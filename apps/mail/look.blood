@@ -16,7 +16,8 @@ fn put_short(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, size: f32, fa
 }
 /// A symbol with its middle at `x` and `y`.
 fn mark(mut v: ui.View<Msg>, key: str, symbol: str, x: f32, y: f32, size: f32, weight: u8, ink: ui.Color) {
-    let side = (size * 2.0).round()
+    // `kit.place` has no room left of or over its stack.
+    let side = std.num.min((size * 2.0).round(), std.num.min(x, y) * 2.0)
     kit.place(mut v, key, ui.Rect.new(x - side / 2.0, y - side / 2.0, side, side)) { mut v =>
         v.system_symbol_styled("symbol", symbol, side, size, weight, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
         v.decorative()
