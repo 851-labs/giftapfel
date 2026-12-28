@@ -12,6 +12,9 @@ fn flag_color(c: ui.SystemColors, flag: u8) -> ui.Color {
 
 priv fn State.has_unread(s: State) -> bool { for i in s.touched() { if s.all[i].unread { break true } } else { false } }
 
+/// Whether any of what is chosen has a flag.
+fn State.flagged(s: State) -> bool { for i in s.touched() { if s.all[i].flag > 0 { break true } } else { false } }
+
 fn State.flag_menu(s: State) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     s.flags(mut m)

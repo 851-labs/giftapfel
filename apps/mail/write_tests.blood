@@ -50,10 +50,9 @@ test "a row stays open, springs back or acts by how far it was pushed" {
     assert(s.x == 250.0 && s.on(8, 0.0, .Ended, 340.0) is .Some(.Read))
 }
 
-test "the toolbar gives up the search field before the folder and the flag" {
-    assert(bar_plan(520.0) == (true, true, 132.0))
-    let (flag, folder, search) = bar_plan(430.0)
-    assert(flag && folder && search == 0.0)
-    assert(!bar_plan(420.0).1)
-    assert(bar_plan(900.0).2 == 220.0)
+test "the toolbar makes the search a button before it gives up the flag and the folder" {
+    assert(bar_plan(900.0) == (4, 325.0))
+    assert(bar_plan(BAR_LEAST) == (4, 0.0) && bar_plan(BAR_LEAST + 143.0) == (4, 0.0) && bar_plan(BAR_LEAST + 144.0) == (4, 180.0))
+    assert(bar_plan(BAR_LEAST - 1.0) == (3, 0.0))
+    assert(bar_plan(300.0) == (1, 0.0))
 }

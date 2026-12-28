@@ -1,6 +1,10 @@
 /// The text and the marks that all panes share.
 namespace mail
 
+/// The faces that letters without a look of their own are read in.
+const PLAIN: u8 = ui.FACE_USER
+const PLAIN_BOLD: u8 = 17u8
+
 fn put(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, size: f32, face: u8, ink: ui.Color) {
     kit.place_text(mut v, key, text, r, ui.Font.sized(size, face), ink)
 }

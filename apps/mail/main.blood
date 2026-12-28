@@ -6,6 +6,12 @@ struct State {
     people: Vec<Person>
     all: Vec<Letter>
     place: Place = .All(.Inbox)
+    /// It was chosen under the mailbox of all accounts.
+    within: bool = false
+    /// The mailboxes of all accounts that show those of each.
+    unfolded: Vec<str> = []
+    /// The kinds show over an inbox.
+    kinds: bool = true
     /// Which sections of the sidebar are closed.
     folded: [bool; 4] = [false, false, false, false]
     filter: Filter = Filter { kind: .Some(.Primary) }
@@ -14,6 +20,11 @@ struct State {
     /// Letters of the shown thread that are open, by their id, and those whose quote is.
     open: Vec<u64> = []
     quotes: Vec<u64> = []
+    /// Letters that show addresses, not only names.
+    details: Vec<u64> = []
+    summary: bool = false
+    /// The thread that the page has scrolled to its newest letter for.
+    landed: u64 = 0
     /// The search has the toolbar, where there is little room.
     searching: bool = false
     draft: Option<Draft> = .None
@@ -34,7 +45,7 @@ fn State.first() -> State {
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let root = v.open_stack("mail", ui.Box { h: .Fill })
-    let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters") }
+    let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters"), alike: true, least: 400.0, page_bar_least: BAR_LEAST }
     if !s.began { v.tell(.Began(rows_id(v))) }
     giftapfel.columns(mut v, s.columns, frame, Msg.Columns
         { mut v, w => sidebar(s, w, mut v) }, { mut v, w => rows(s, w, mut v) }, { mut v, w => page(s, w, mut v) }
@@ -55,5 +66,5 @@ priv fn shortcuts(mut v: ui.View<Msg>) {
 
 pub fn main() -> u8 {
     let size = giftapfel.WindowSize { w: 1180.0, h: 760.0, least_w: 760.0, least_h: 420.0 }
-    provide { ui.WindowHost } { giftapfel.run("Mail", size, State.first(), draw, on) }
+    provide { ui.WindowHost } { giftapfel.run("Mail", size, State.first(), draw, on, [ui.WindowFace { face: PLAIN, spec: "Helvetica", weight: 0 }, ui.WindowFace { face: PLAIN_BOLD, spec: "Helvetica-Bold", weight: 0 }]) }
 }

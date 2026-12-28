@@ -1,4 +1,4 @@
-/// The mailboxes: sections that fold, with the numbers of what wasn't read. Measured on AppKit's source list.
+/// The mailboxes: sections that fold, with the numbers of what wasn't read. A mailbox of all accounts opens into theirs.
 namespace mail
 
 priv const ROW: f32 = 32.0
@@ -16,13 +16,19 @@ priv fn places(section: u64) -> Vec<Place> {
 
 /// The inks over a sidebar's blur. AppKit mixes them with the blur: words come out black or white, and the Mac's own
 /// blue stronger than elsewhere.
-@derive(Copy) priv struct Inks { words: ui.Color, quiet: ui.Color, symbol: ui.Color }
+/// Behind other windows all of them are faint, and the symbols have no color.
+@derive(Copy) priv struct Inks { words: ui.Color, quiet: ui.Color, fold: ui.Color, symbol: ui.Color }
 priv fn inks(look: ui.Look) -> Inks {
+    if !look.active {
+        let ink = if look.dark { 0xFFFFFFu32 } else { 0x000000 }
+        let words = ui.Color.from_rgb(ink, 0.5)
+        return Inks { words, quiet: ui.Color.from_rgb(ink, 0.235), fold: ui.Color.from_rgb(ink, 0.32), symbol: words }
+    }
     let a = look.colors.accent
     let blue = a.b > 0.9 && a.r < 0.1
     let symbol = if !blue { a } else if look.dark { ui.Color.from_rgb(0x009AFF, 1.0) } else { ui.Color.from_rgb(0x006DF8, 1.0) }
-    if look.dark { return Inks { words: ui.Color.from_rgb(0xFFFFFF, 1.0), quiet: ui.Color.from_rgb(0xFFFFFF, 0.4), symbol } }
-    Inks { words: ui.Color.from_rgb(0x000000, 1.0), quiet: ui.Color.from_rgb(0x000000, 0.46), symbol }
+    if look.dark { return Inks { words: ui.Color.from_rgb(0xFFFFFF, 1.0), quiet: ui.Color.from_rgb(0xFFFFFF, 0.4), fold: ui.Color.from_rgb(0xFFFFFF, 0.55), symbol } }
+    Inks { words: ui.Color.from_rgb(0x000000, 1.0), quiet: ui.Color.from_rgb(0x000000, 0.46), fold: ui.Color.from_rgb(0x000000, 0.55), symbol }
 }
 
 fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
@@ -44,10 +50,15 @@ priv fn section(s: State, i: u64, w: f32, mut v: ui.View<Msg>) {
     let key = "section $i"
     let id = v.scope_id().child(key)
     let g = v.open_stack(key, ui.Box { h: .Fixed(HEADER) })
-    put(mut v, "name", SECTIONS[i], ui.Rect.new(14.0, 2.5, w - 50.0, 14.0), 11.0, ui.FACE_SEMIBOLD, c.quiet)
-    // As in AppKit, only a header under the pointer or a closed one shows what folds it.
-    if v.hover_within(id) || s.folded[i] {
+    put(mut v, "name", SECTIONS[i], ui.Rect.new(18.0, 2.0, w - 60.0, 14.0), 11.0, ui.FACE_SEMIBOLD, c.quiet)
+    // A closed account says how much is new in it. Only a header under the pointer shows what folds it.
+    let n: u64 = if s.folded[i] && i > 1 { Place.One { account: i - 2, folder: .Inbox }.count(s.all, NOW) } else { 0 }
+    if v.hover_within(id) {
         mark(mut v, "fold", if s.folded[i] { "chevron.right" } else { "chevron.down" }, w - 17.5, 9.5, 11.0, ui.SYMBOL_SEMIBOLD, c.quiet)
+    }
+    else if n > 0 {
+        let cw = width(mut v, "$n", 11.0, ui.FACE_SEMIBOLD)
+        put(mut v, "count", "$n", ui.Rect.new(w - 20.0 - cw, 2.0, cw + 1.0, 14.0), 11.0, ui.FACE_SEMIBOLD, c.quiet)
     }
     v.end(move g)
     v.on_click(.Fold(i))
@@ -56,29 +67,48 @@ priv fn section(s: State, i: u64, w: f32, mut v: ui.View<Msg>) {
     v.describe(if s.folded[i] { ui.COLLAPSED } else { ui.EXPANDED }, "")
     v.keep_focus()
     if s.folded[i] { return }
-    for p in places(i) { place_row(s, p, w, mut v) }
+    for p in places(i) {
+        place_row(s, p, false, w, mut v)
+        if p is .All(folder) && s.unfolded.contains(p.name()) {
+            for account in 0..ACCOUNTS.len { place_row(s, .One { account, folder }, true, w, mut v) }
+        }
+    }
 }
 
-priv fn place_row(s: State, p: Place, w: f32, mut v: ui.View<Msg>) {
+/// `within` is for the part of an account under the mailbox of all of them.
+priv fn place_row(s: State, p: Place, within: bool, w: f32, mut v: ui.View<Msg>) {
     let look = v.look()
     let c = inks(look)
-    let on = s.place == p
-    let key = if p is .One { account, .. } { "${p.name()} $account" } else { p.name() }
+    let on = s.place == p && within == s.within
+    let name = if p is .One { account, .. } && within { ACCOUNTS[account].clone() } else { p.name() }
+    let key = if p is .One { account, .. } { "${p.name()} $account $within" } else { p.name() }
     let g = v.open_stack(key, ui.Box { h: .Fixed(ROW), style: v.style(ui.Style { fold: true, animate: true }) })
     if on {
-        let bg = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if look.dark { 0.14 } else { 0.10 })
+        let bg = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if !look.active { 0.06 } else if look.dark { 0.14 } else { 0.10 })
         kit.place_styled(mut v, "fill", ui.Rect.new(10.0, 0.0, w - 20.0, ROW), ui.Style { bg: .Some(bg), radius: 8.0 }) { mut _v => }
     }
-    mark(mut v, "symbol", p.symbol(), 26.0, 15.0, 17.0, ui.SYMBOL_REGULAR, c.symbol)
+    let (sx, tx, size): (f32, f32, f32) = if within { (51.0, 69.0, 13.0) } else { (38.0, 56.0, 17.0) }
+    mark(mut v, "symbol", p.symbol(), sx, 14.5, size, ui.SYMBOL_REGULAR, c.symbol)
     let n = p.count(s.all, NOW)
     let count = if n > 0 { "$n" } else { "" }
     let end = w - 20.0
     let cw = if n > 0 { width(mut v, count, 13.0, ui.FACE_REGULAR) } else { 0.0 }
-    put_short(mut v, "name", p.name(), ui.Rect.new(42.0, 8.0, end - cw - 50.0, 16.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, c.words)
+    put_short(mut v, "name", name, ui.Rect.new(tx, 8.0, end - cw - tx - 8.0, 16.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, c.words)
     if n > 0 { put(mut v, "count", count, ui.Rect.new(end - cw, 8.0, cw + 1.0, 16.0), 13.0, ui.FACE_REGULAR, c.quiet) }
+    if p is .All(_) {
+        let open = s.unfolded.contains(p.name())
+        kit.place(mut v, "fold", ui.Rect.new(10.0, 0.0, 17.0, ROW)) { mut v =>
+            mark(mut v, "arrow", if open { "chevron.down" } else { "chevron.right" }, 8.0, 15.0, 10.0, ui.SYMBOL_SEMIBOLD, c.fold)
+        }
+        v.on_click(.Unfold(p.name()))
+        v.describe_role(.Disclosure)
+        v.describe_name("Accounts in ${p.name()}")
+        v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, "")
+        v.keep_focus()
+    }
     v.end(move g)
-    v.on_click(.Go(p))
-    v.describe_name(if n > 0 { "${p.name()}, $n" } else { p.name() })
+    v.on_click(.Go { place: p, within })
+    v.describe_name(if n > 0 { "$name, $n" } else { name })
     if on { v.describe(ui.SELECTED, "") }
     v.keep_focus()
 }

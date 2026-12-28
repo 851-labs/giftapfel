@@ -6,13 +6,15 @@ namespace mail
 
 enum Msg {
     Columns(giftapfel.ColumnsMsg), Began(ui.Id)
-    Go(Place), Fold(u64)
+    Go { place: Place, within: bool }, Fold(u64), Unfold(str)
     /// A press on a row, with the list that gets the keyboard.
     Press { row: u64, mods: ui.Mods, list: ui.Id }, Step { to: Step, more: bool, list: ui.Id }, All
     Unread, Only(Option<Kind>), Search(str)
     MoveTo(Folder), Mark { unread: bool }, Flag(u8)
-    RowMenu(u64), FlagMenu, MoveMenu
-    Open(u64), Quote(u64), Find(ui.Id)
+    RowMenu(u64), FlagMenu, MoveMenu, ViewMenu, Kinds
+    Open(u64), Quote(u64), Details(u64), Summarize, Find(ui.Id)
+    /// A thread was drawn for the first time: its scroll view, and its newest letter if it has more than one.
+    Landed { thread: u64, view: ui.Id, newest: ui.Id }
     Write(Start), SheetShown(ui.Id), Typed(Field, str), Text(ui.AreaMsg), FormatRow, FontMenu, SizeMenu, Mono(bool), Size(u64), Style(u64)
     Send, Close, Keep, Drop
     Wheel { row: u64, dx: f32, phase: ui.ScrollPhase, w: f32 }, Swiped { row: u64, act: Act }
@@ -22,7 +24,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move m {
         .Columns(m) => s.columns.on(m, c.now())
         .Began(list) => { s.began = true; c.focus(list) }
-        .Go(place) => if s.place != place { s.place = place; s.filter = Filter { kind: if place.sorts() { .Some(.Primary) } else { .None } }; s.picks.clear(); s.fill(false); s.show_newest() }
+        .Go { place, within } => if s.place != place || s.within != within { s.place = place; s.within = within; s.filter = Filter { kind: if s.kinds && place.sorts() { .Some(.Primary) } else { .None } }; s.picks.clear(); s.fill(false); s.show_newest() }
         .Fold(i) => s.folded[i] = !s.folded[i]
         .Press { row, mods, list } => { s.swipe.shut(); s.picks.press(row, mods); s.read(); c.focus(list) }
         .Step { to, more, list } => {
@@ -48,6 +50,26 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .RowMenu(row) => { if !s.picks.has(row) { s.picks.only(row); s.read() }; c.context_menu(s.row_menu()) }
         .FlagMenu => c.pull_down(s.flag_menu())
         .MoveMenu => c.pull_down(s.move_menu())
+        .Unfold(name) => if s.unfolded.contains(name) { s.unfolded.retain { x => x != name } } else { s.unfolded.push(move name) }
+        .ViewMenu => {
+            let m = ui.Menu.new<Msg>()
+            m.item("Show Mail Categories", .Kinds)
+            m.checked(s.kinds)
+            c.pull_down(move m)
+        }
+        .Kinds => {
+            s.kinds = !s.kinds
+            s.filter.kind = if s.pilled() { .Some(.Primary) } else { .None }
+            s.fill(false)
+            s.show_newest()
+        }
+        .Details(id) => turn(mut s.details, id)
+        .Summarize => s.summary = !s.summary
+        .Landed { thread, view, newest } => {
+            s.landed = thread
+            c.scroll(view, .Start, false)
+            if !newest.is_none() { c.scroll(newest, .Reveal, false) }
+        }
         .Open(id) => turn(mut s.open, id)
         .Quote(id) => turn(mut s.quotes, id)
         .Find(id) => { s.searching = true; c.focus(id) }
@@ -91,6 +113,8 @@ fn State.shown(s: State) -> Option<u64> { if s.picks.count() == 1 { s.picks.firs
 fn State.show_newest(mut s: State) {
     s.quotes = []
     s.open = []
+    s.details = []
+    s.summary = false
     let .Some(row) = s.shown() else { return }
     let n: u64 = 0
     let ids: Vec<u64> = []

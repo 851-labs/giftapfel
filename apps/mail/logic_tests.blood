@@ -11,13 +11,13 @@ test "dates come out as the calendar has them" {
 }
 
 test "the list says less the closer a letter is" {
-    assert(at_day(DAY, 9, 5).short(NOW) == "9:05 AM")
-    assert(at_day(DAY, 0, 0).short(NOW) == "12:00 AM" && at_day(DAY, 12, 30).short(NOW) == "12:30 PM")
+    assert(at_day(DAY, 9, 5).short(NOW) == "9:05\u{202F}AM")
+    assert(at_day(DAY, 0, 0).short(NOW) == "12:00\u{202F}AM" && at_day(DAY, 12, 30).short(NOW) == "12:30\u{202F}PM")
     assert(at_day(DAY - 1, 23, 59).short(NOW) == "Yesterday")
-    assert(at_day(DAY - 2, 8, 0).short(NOW) == "Sunday" && at_day(DAY - 6, 8, 0).short(NOW) == "Wednesday")
+    assert(at_day(DAY - 2, 8, 0).short(NOW) == "6/7/26")
     assert(at_day(DAY - 7, 8, 0).short(NOW) == "6/2/26")
-    assert(at_day(DAY - 7, 13, 4).long(NOW) == "June 2, 2026 at 1:04 PM")
-    assert(at_day(DAY, 9, 5).long(NOW) == "Today at 9:05 AM")
+    assert(at_day(DAY - 7, 13, 4).long() == "June 2, 2026 at 1:04\u{202F}PM")
+    assert(at_day(DAY, 9, 5).long() == "June 9, 2026 at 9:05\u{202F}AM")
 }
 
 test "letters that answer one another are one row with the answers that were sent" {

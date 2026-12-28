@@ -42,7 +42,7 @@ fn draft(start: Start, m: Letter, people: Vec<Person>) -> Draft {
         }
         .Forward => {
             let who = people[m.from]
-            let head = "\n\nBegin forwarded message:\n\nFrom: ${who.name} <${who.address}>\nSubject: ${m.subject}\nDate: ${m.at.long(NOW)}\n\n${m.body}"
+            let head = "\n\nBegin forwarded message:\n\nFrom: ${who.name} <${who.address}>\nSubject: ${m.subject}\nDate: ${m.at.long()}\n\n${m.body}"
             let text = ui.TextArea.of(head)
             text.anchor = 0
             text.head = 0
