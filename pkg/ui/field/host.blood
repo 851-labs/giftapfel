@@ -1,0 +1,55 @@
+/// Optional WindowHost adapter. Hosts with asynchronous selection ownership
+/// can use key(), selected(), cut() and paste() directly instead.
+namespace ui
+
+fn field_decode(bytes: [u8], n: u64) -> str {
+    if n == 0 || n > bytes.len { return "" }
+    std.text.from_utf8_lossy(bytes[0..n])
+}
+
+fn field_clipboard(mut f: TextField, host: u64, action: FieldAction) -> FieldAction needs { ui.WindowHost } {
+    if host == 0 { return action }
+    if action is .Paste {
+        match ui.engine.host_clipboard_read(host) {
+            .Some(text) => f.paste(text)
+            .None => .Handled
+        }
+    } else {
+        let ok = ui.engine.host_clipboard_write(host, f.selected())
+        if ok && action is .Cut { f.cut() } else { .Handled }
+    }
+}
+
+/// Drain every EV_COMMIT, even if focus moved during this poll batch.
+/// EV_PREEDIT is a snapshot; EV_COMMIT payloads are a FIFO.
+pub fn field_ime_text(host: u64, ev: ui.engine.HostEvent) -> str needs { ui.WindowHost } {
+    if host == 0 { return "" }
+    provide { Arena } {
+        let need: u64 = if ev.kind == ui.engine.EV_COMMIT && ev.a > 0 { ev.a.to_u64() } else { ev.mods.to_u64() }
+        let out: [u8] = std.slice.new<u8>(std.num.max<u64>(need, 1024), 0)
+        let n = if ev.kind == ui.engine.EV_COMMIT { ui.WindowHost.ime_commit(host, mut out) }
+            else if ev.kind == ui.engine.EV_PREEDIT && ev.mods > 0 { ui.WindowHost.ime_preedit(host, mut out) }
+            else { 0u64 }
+        field_decode(out, n)
+    }
+}
+
+/// Call for the focused field before form shortcuts. Changed means the
+/// committed value changed; Handled includes selection-only and preedit edits.
+pub fn TextField.handle(mut f: TextField, host: u64, ev: ui.engine.HostEvent) -> FieldAction needs { ui.WindowHost } {
+    if ev.kind == ui.engine.EV_BLUR { f.blur(); return .Handled }
+    if ev.kind == ui.engine.EV_PREEDIT {
+        f.preedit(ui.field_ime_text(host, ev))
+        f.ended_preedit = false
+        return .Handled
+    }
+    if ev.kind == ui.engine.EV_COMMIT {
+        let text = ui.field_ime_text(host, ev)
+        return if (ev.mods & ui.engine.COMMIT_COMPOSED) != 0u32 { f.commit_ime(text, ev.t_ns) } else { f.commit(text, ev.t_ns) }
+    }
+    let action = f.key(ev)
+    if action is .Copy || action is .Cut || action is .Paste {
+        return field_clipboard(mut f, host, action)
+    }
+    action
+}
