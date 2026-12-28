@@ -34,6 +34,9 @@ struct Note {
     born: u64 = 0
 }
 
+/// Who writes now, since when, and the id that the answer will have.
+@derive(Copy) struct Dots { who: u64, since: u64, id: u64 }
+
 struct Chat {
     name: str
     people: Vec<u64>
@@ -50,10 +53,9 @@ struct Chat {
     focus: bool = true
     translated: bool = false
     draft: ui.TextArea
-    /// How far the end of the chat is below the window.
-    kept: f32 = 0.0
-    /// Who writes now, and since when.
-    dots: Option<(u64, u64)> = .None
+    /// Where it is scrolled to. A chat that is opened again is where it was left.
+    scroll: kit.transcript.State
+    dots: Option<Dots> = .None
     answers: u64 = 0
 }
 fn Chat.is_group(c: Chat) -> bool { c.people.len() > 1 }

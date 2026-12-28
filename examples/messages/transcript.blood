@@ -1,9 +1,5 @@
-/// The bubbles of the open chat. The app scrolls them itself: the color of a blue bubble depends on where it is in the
-/// window, and only those that show are drawn.
+/// The bubbles of the open chat. The kit's transcript scrolls them and draws those that show.
 namespace messages
-
-/// Things this far outside of the window are drawn too.
-priv const BEYOND: f32 = 60.0
 
 fn small(face: u8) -> ui.Font { ui.Font.sized(10.0, face) }
 
@@ -17,9 +13,8 @@ priv fn small_words<M>(mut v: ui.View<M>, key: str, text: str, r: ui.Rect, face:
     }
 }
 
-priv fn draw_stamp<M>(mut v: ui.View<M>, p: Placed, c: Chat, at: i64, w: f32, ink: ui.Color) {
+priv fn draw_stamp<M>(mut v: ui.View<M>, p: Placed, c: Chat, first: bool, at: i64, w: f32, ink: ui.Color) {
     let y = p.stamp ?? return
-    let first = p.i == 0
     if first { small_words(mut v, "service", c.service(), ui.Rect.new(0.0, y, w, SMALL_LINE), ui.FACE_SEMIBOLD, .Center, ink) }
     let y = if first { y + SMALL_LINE } else { y }
     let (day, hour) = stamp_words(at)
@@ -29,73 +24,49 @@ priv fn draw_stamp<M>(mut v: ui.View<M>, p: Placed, c: Chat, at: i64, w: f32, in
     small_words(mut v, "hour", hour, ui.Rect.new(x + a, y, b.ceil() + 1.0, SMALL_LINE), ui.FACE_REGULAR, .Left, ink)
 }
 
-/// How far the content is scrolled. The state learns the size of what a draw lays out after it, so what grew since then
-/// counts here: the end stays in sight, unless somebody has scrolled away from it.
-fn State.offset(s: State, now: u64, all: f32, view: f32) -> f32 {
-    let most = std.num.max(0.0, all - view)
-    if s.roll.all == 0.0 { return ui.engine.on_pixels(std.num.max(0.0, most - s.chats[s.open].kept)) }
-    let at = s.roll.at(now)
-    if s.away { return ui.engine.on_pixels(at) }
-    // What comes in at the end pushes the rest up as it comes.
-    let late = if most > 0.0 { std.num.min(most, all - s.grown_from) * (1.0 - along(s.grew, now)) } else { 0.0 }
-    ui.engine.on_pixels(at + most - s.roll.most() - late)
-}
-
 fn draw_transcript(s: State, mut v: ui.View<Msg>, w: f32) {
     let c = s.chats[s.open]
     let look = v.look()
-    let p = kit.palette_of(look)
     let now = v.now_ns
     let view = v.height()
-    let under = s.field_h(mut v, w) + EDGE * 2.0 + 3.0
-    let laid = lay(mut v, c, w, under)
-    if s.roll.view != view || s.roll.all != laid.h { v.tell(.Fit { view, all: laid.h }) }
-    let at = s.offset(now, laid.h, view)
-    let moving = s.roll.busy(now) || c.dots is .Some(_) || is_coming(s.grew, now)
+    let moving = c.dots is .Some(_)
     for n in c.notes { if is_coming(n.born, now) { moving = true } }
     if moving { v.keep_moving() }
 
-    let box = v.open_stack("transcript", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) })
-    let list = v.open_list("notes", ui.Box { h: .Fill }, ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - at, sticky: .None, count: 1 })
-    let page = v.open_stack("page", ui.Box { w: .Fixed(w), h: .Fixed(laid.h) })
-    for i in 0..laid.all.len() {
-        let one = laid.all[i]
-        if one.bottom < at - BEYOND || one.top > at + view + BEYOND { continue }
-        let note = c.notes[one.i]
-        let g = v.open_stack_ix(note.id, ui.Box { h: .Fill })
-        s.draw_note(mut v, c, one, at, view, w)
-        v.end(move g)
-    }
-    if laid.dots is .Some(r) && c.dots is .Some((who, since)) { draw_dots(mut v, c, r, who, since, at, view, look) }
-    v.end(move page)
-    v.end(move list)
-    v.describe_name("Messages with ${c.name}")
-    v.on_input { move e =>
-        match s.roll.input(e) {
-            .Some(.Send(m)) => .Send(.Roll(m))
-            .Some(.Take) => .Take
-            _ => .Pass
-        }
-    }
-    if s.roll.knob(ui.Rect.new(0.0, giftapfel.BAR, w, view - giftapfel.BAR - under + EDGE), laid.h, at, now, v.scrollers_take_room) is .Some(k) {
-        s.roll.draw_knob(mut v, k, p, { (m: kit.scroll.HeldMsg) -> Msg => .Roll(m) })
-    }
-    v.end(move box)
+    let all = around(c)
+    let rows = rows_of(c, all)
+    // The scroller ends at the edge of the field, and the last row has the room from there to its bubble.
+    let page = kit.transcript.Page { name: "Messages with ${c.name}", w, h: view, top: giftapfel.BAR, bottom: s.field_h(mut v, w) + EDGE + 3.0 }
+    c.scroll.draw(mut v, kit.palette_of(look), page, rows.view_of(), Msg.Scroll
+        { mut v, i => if i < all.len() { lay(mut v, c, all, i, w).h } else { dots_h(c, all) } }
+        { mut v, i, top =>
+            if i < all.len() {
+                let one = lay(mut v, c, all, i, w)
+                let (r, tall) = (one.r, one.h)
+                s.draw_note(mut v, c, i, one, top, view, w)
+                if is_joined(c, all, i + 1) {
+                    let next = lay(mut v, c, all, i + 1, w)
+                    let to = ui.Rect.new(next.r.x, tall + next.r.y, next.r.w, next.r.h)
+                    draw_thread(mut v, r.y + r.h / 2.0 + 1.0, to, next.name is .Some(_), c.notes[i + 1].from == ME, w, look.dark)
+                }
+            } else if c.dots is .Some(d) { draw_dots(mut v, c, dots_box(c, all), d, top, view, look) }
+        })
 }
 
-priv fn State.draw_note(s: State, mut v: ui.View<Msg>, c: Chat, one: Placed, at: f32, view: f32, w: f32) {
+/// `top` is where the row begins in the window, which is `view` tall.
+priv fn State.draw_note(s: State, mut v: ui.View<Msg>, c: Chat, i: u64, one: Placed, top: f32, view: f32, w: f32) {
     let look = v.look()
     let now = v.now_ns
-    let note = c.notes[one.i]
+    let note = c.notes[i]
     let mine = note.from == ME
     let gray = look.colors.secondary_label
-    draw_stamp(mut v, one, c, note.at, w, gray)
+    draw_stamp(mut v, one, c, i == 0, note.at, w, gray)
     if one.name is .Some(y) {
         let r = ui.Rect.new(one.r.x + PAD_X, y, w - one.r.x - PAD_X * 2.0, SMALL_LINE)
         small_words(mut v, "name", full_name(note.from), r, ui.FACE_REGULAR, .Left, gray)
     }
     if c.is_group() && !mine && one.line.last { face(mut v, "face", note.from, MARGIN, one.r.bottom() + 5.0 - SMALL_FACE, SMALL_FACE) }
-    if one.quote is .Some(q) { draw_quote(mut v, c.notes[q.i], q, c.sms, 0.0 - at, view, w, look) }
+    if one.quote is .Some(q) { draw_quote(mut v, c.notes[q.i], q, c.sms, top, view, w, look) }
     if one.thread is .Some(y) { draw_thread(mut v, y, one.r, one.name is .Some(_), mine, w, look.dark) }
 
     let r = one.r
@@ -104,13 +75,12 @@ priv fn State.draw_note(s: State, mut v: ui.View<Msg>, c: Chat, one: Placed, at:
     if mine && coming != 1.0 { r.x = r.x + (FIELD_X - r.x) * (1.0 - coming) }
     let gray_body = !mine || note.body is .Link { .. }
     let fill: Fill = if gray_body { .Gray } else if c.sms { .Green } else { .Blue }
-    let shape = Shape { r, mine, tail: one.line.tail, above: 0.0 - at, tall: view, dark: look.dark, fill }
     let fresh = ui.Style {
         opacity: if mine || note.born == 0 { 1.0 } else { ui.clamp01(coming * 1.6) }, blocks_input: false
     }
     let own = v.open_stack("own", ui.Box { h: .Fill, style: v.style(fresh) })
     let bubble = match note.body { .Text(_) => !one.large, .Photo { .. } => false, .Link { .. } => true }
-    if bubble { shape.draw(mut v, "bubble") }
+    if bubble { fill.bubble(r, mine, one.line.tail, top, view, look.dark).draw(mut v, "bubble") }
     // The menu belongs to the bubble alone: what is around it is the transcript's.
     let hold = kit.open_at(mut v, "place", r.x, r.y)
     let place = v.open_stack("on", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) })
@@ -232,11 +202,12 @@ priv fn draw_link<M>(mut v: ui.View<M>, r: ui.Rect, title: str, host: str, photo
 }
 
 /// Three dots in a thought, while somebody writes.
-priv fn draw_dots<M>(mut v: ui.View<M>, c: Chat, r: ui.Rect, who: u64, since: u64, at: f32, view: f32, look: ui.Look) {
+priv fn draw_dots<M>(mut v: ui.View<M>, c: Chat, r: ui.Rect, d: Dots, top: f32, view: f32, look: ui.Look) {
+    let Dots { who, since, .. } = d
     let come = ui.clamp01(along(since, v.now_ns))
     let g = v.open_stack("dots", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: ui.clamp01(come * 1.5), blocks_input: false }) })
     if c.is_group() { face(mut v, "face", who, MARGIN, r.bottom() + 5.0 - SMALL_FACE, SMALL_FACE) }
-    Shape { r, mine: false, tail: false, above: 0.0 - at, tall: view, dark: look.dark, fill: .Gray }.draw(mut v, "bubble")
+    Fill.Gray.bubble(r, false, false, top, view, look.dark).draw(mut v, "bubble")
     let fill = Fill.Gray.at(0.0, 1.0, look.dark)
     kit.place(mut v, "on", ui.Rect.new(r.x - 6.0, r.y, r.w + 6.0, r.h + 8.0)) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(5.0, r.h - 9.0, 10.0, 10.0), fill, radius: 5.0 })

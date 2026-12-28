@@ -16,10 +16,10 @@ priv fn Pen.sent(mut p: Pen, sent: Sent) { p.notes[p.notes.len() - 1].sent = sen
 
 priv fn pen(chat: u64) -> Pen { Pen { next: chat * 1000 + 1 } }
 priv fn chat(who: u64, move p: Pen) -> Chat {
-    Chat { name: full_name(who), people: [who], notes: move p.notes, draft: ui.TextArea.of("") }
+    Chat { name: full_name(who), people: [who], notes: move p.notes, draft: ui.TextArea.of(""), scroll: kit.transcript.State.new() }
 }
 priv fn group(who: u64, move people: Vec<u64>, move p: Pen) -> Chat {
-    Chat { name: full_name(who), people: move people, group: who, notes: move p.notes, draft: ui.TextArea.of("") }
+    Chat { name: full_name(who), people: move people, group: who, notes: move p.notes, draft: ui.TextArea.of(""), scroll: kit.transcript.State.new() }
 }
 
 fn opening_chats() -> Vec<Chat> {

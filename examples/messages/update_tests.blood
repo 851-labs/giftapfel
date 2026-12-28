@@ -33,21 +33,44 @@ test "an answer in another chat makes it unread, and opening it makes it read" {
     assert !s.chats[0].unread
 }
 
+/// The app in a window of a test.
+struct Window { s: State }
+impl ui.App<Msg> for Window {
+    fn draw(b: Window, mut v: ui.View<Msg>) { draw(b.s, mut v) }
+    fn on(mut b: Window, m: Msg, mut c: ui.Cmds<Msg>) { let _ = on(mut b.s, m.clone(), ui.Cmds.new<Msg>()) }
+}
+priv fn top_of(d: kit.testing.Desk<Window, Msg>, note: u64) -> f32 {
+    let content = ui.key("chrome").child("window").child("middle").child("content")
+    (d.scene.rect_of(content.child("transcript").child("rows").index(note)) ?? ui.Rect.zero()).y
+}
+
 test "a chat keeps to its end, and one that was scrolled away from it is where it was" {
+    let d = kit.testing.Desk.open(1024.0, 500.0, Window { s: State.new() })
+    let last = d.page.s.tail_of(0).id
+    let low = top_of(d, last)
+    assert low > 300.0
+    d.send(.Wheel { x: 660.0, y: 250.0, dx: 0.0, dy: -200.0, precise: true })
+    d.frames(2)
+    assert !d.page.s.chats[0].scroll.at_end()
+    let (near, there) = (last - 3, top_of(d, last - 3))
+    assert there > 0.0
+    d.page.s.show(1)
+    d.redraw()
+    assert d.page.s.chats[1].scroll.at_end()
+    d.page.s.show(0)
+    d.redraw()
+    assert (top_of(d, near) - there).abs() < 0.6
+}
+
+test "the dots and the answer that takes their place are one row" {
     let s = State.new()
-    s.does(.Fit { view: 500.0, all: 1500.0 })
-    assert s.roll.at(NOW) == 1000.0
-    s.does(.Fit { view: 500.0, all: 1540.0 })
-    assert s.roll.at(NOW) == 1040.0
-    s.does(.Roll(.Put(300.0)))
-    assert s.away
-    s.does(.Fit { view: 500.0, all: 1600.0 })
-    assert s.roll.at(NOW) == 300.0
-    s.does(.Pick(1))
-    assert !s.away
-    s.does(.Pick(0))
-    s.does(.Fit { view: 500.0, all: 1600.0 })
-    assert s.away && s.roll.at(NOW) == 300.0
+    s.does(.Attach("peaks"))
+    s.does(.Types(0))
+    let rows = rows_of(s.chats[0], around(s.chats[0]))
+    s.does(.Answers(0))
+    let then = rows_of(s.chats[0], around(s.chats[0]))
+    assert rows.len() == then.len() && rows[rows.len() - 1].id == then[then.len() - 1].id
+    assert rows[rows.len() - 1].stamp != then[then.len() - 1].stamp
 }
 
 test "the sidebar has the pinned chats in their places and the others from the newest" {
