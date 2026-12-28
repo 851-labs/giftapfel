@@ -128,8 +128,8 @@ pub fn window<Msg>(
     if left > 0.0 {
         let s = v.open_stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip })
         v.pane("material", .Sidebar, .Fill, .Fill)
-        // A closing pane slides out whole.
-        let whole = std.num.max(left, c.side.w)
+        // A closing pane slides out whole. One in a narrow window is only as wide as fits.
+        let whole = std.num.max(left, one_pane(c.side.w, vw - f.least, c.side_size.min))
         let r = v.open_row("slide", ui.Box { h: .Fill, justify: .End })
         let b = v.open_stack("content", ui.Box { w: .Fixed(whole), h: .Fill })
         side(mut v, whole)
@@ -150,8 +150,9 @@ pub fn window<Msg>(
     if right > 0.0 {
         let s = v.open_stack("inspector", ui.Box { w: .Fixed(right), h: .Fill, style: clip })
         v.pane("material", .Inspector, .Fill, .Fill)
-        let b = v.open_stack("content", ui.Box { w: .Fixed(std.num.max(right, c.inspector.w)), h: .Fill })
-        inspector(mut v, std.num.max(right, c.inspector.w))
+        let whole = std.num.max(right, one_pane(c.inspector.w, vw - left - f.least, c.inspector_size.min))
+        let b = v.open_stack("content", ui.Box { w: .Fixed(whole), h: .Fill })
+        inspector(mut v, whole)
         v.end(move b)
         v.end(move s)
         v.describe_name("Inspector")
