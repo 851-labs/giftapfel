@@ -3,7 +3,8 @@
 // Blood says what a control shows and where it is, in each frame. AppKit draws it, takes the pointer over it and
 // tells VoiceOver about it. What a person does comes back as UI_EV_CONTROL.
 enum { UI_CONTROL_SEGMENTS, UI_CONTROL_SWITCH, UI_CONTROL_CHECKBOX, UI_CONTROL_RADIO, UI_CONTROL_SLIDER, UI_CONTROL_POPUP,
-    UI_CONTROL_PULLDOWN, UI_CONTROL_PUSH, UI_CONTROL_STEPPER, UI_CONTROL_BAR, UI_CONTROL_SPINNER, UI_CONTROL_SEARCH };
+    UI_CONTROL_PULLDOWN, UI_CONTROL_PUSH, UI_CONTROL_STEPPER, UI_CONTROL_BAR, UI_CONTROL_SPINNER, UI_CONTROL_SEARCH, UI_CONTROL_DATE,
+    UI_CONTROL_CALENDAR, UI_CONTROL_COLOR };
 // A slider's and a bar's ends in the wire (`STEPS` in native.blood).
 static const double UI_CONTROL_STEPS = 1000000.0;
 // Bits of `NativePane.tint` for a control (`PaneInst.of`).
@@ -104,8 +105,18 @@ static bool editor_takes_key(NSTextView *editor, NSEvent *e) {
         || e.keyCode == kVK_LeftArrow || e.keyCode == kVK_RightArrow;
 }
 
+// A date has the arrows, and what a person can type in its field.
+static bool date_takes_key(NSEvent *e) {
+    if (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl)) return false;
+    if (e.keyCode == kVK_Delete) return true;
+    if (e.keyCode >= kVK_LeftArrow && e.keyCode <= kVK_UpArrow) return true;
+    uint32_t c = first_scalar(e.characters);
+    return c > 32u && c != 127u && c < 0xF700u;
+}
+
 static bool control_takes_key(NSView *v, NSEvent *e) {
     NSTextView *editor = control_editor(v);
+    if (!editor && [v isKindOfClass:NSDatePicker.class]) return date_takes_key(e);
     return editor ? editor_takes_key(editor, e) : control_command(v, e) != nil;
 }
 
@@ -138,6 +149,34 @@ UI_TRACKING_CONTROL(UiPush, NSButton)
 UI_TRACKING_CONTROL(UiSlider, NSSlider)
 UI_TRACKING_CONTROL(UiPopup, NSPopUpButton)
 UI_TRACKING_CONTROL(UiStepper, NSStepper)
+UI_TRACKING_CONTROL(UiWell, NSColorWell)
+
+// Like a text field, it takes the keyboard on a click: a person types in it.
+@interface UiDate : NSDatePicker @end
+
+// A date goes to Blood as minutes since 2001 by the clock on the wall, so no time zone changes what a person chose.
+static NSCalendar *wall_calendar(bool utc) {
+    NSCalendar *c = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    c.timeZone = utc ? [NSTimeZone timeZoneForSecondsFromGMT:0] : NSTimeZone.localTimeZone;
+    return c;
+}
+static NSDate *same_on_wall(NSDate *d, bool from_utc) {
+    NSCalendarUnit all = NSCalendarUnitEra | NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute;
+    NSDateComponents *parts = [wall_calendar(from_utc) components:all fromDate:d];
+    return [wall_calendar(!from_utc) dateFromComponents:parts] ?: d;
+}
+static int64_t minutes_of(NSDate *d) { return (int64_t)floor(same_on_wall(d, false).timeIntervalSinceReferenceDate / 60.0); }
+static NSDate *date_of(int64_t minutes) { return same_on_wall([NSDate dateWithTimeIntervalSinceReferenceDate:(double)minutes * 60.0], true); }
+
+// 0xRRGGBBAA in sRGB.
+static uint32_t bits_of(NSColor *color) {
+    NSColor *c = [color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    if (!c) return 0xFFu;
+    CGFloat all[4] = { c.redComponent, c.greenComponent, c.blueComponent, c.alphaComponent };
+    uint32_t bits = 0u;
+    for (int i = 0; i < 4; i++) bits = bits << 8 | (uint32_t)lround(MIN(MAX(all[i], 0.0), 1.0) * 255.0);
+    return bits;
+}
 
 // Its editor is AppKit's, so input methods, accents, dictation and the menu of a click on the right work in it.
 @interface UiSearch : NSSearchField <NSSearchFieldDelegate>
@@ -151,6 +190,13 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
     event.t_ns = shell_now_ns(s);
     (void)inbox_push(s, event);
     pane_repaint(s);
+}
+// A click brought the caret, and the app's focus follows it.
+- (BOOL)took_keys {
+    if (self.focused || self.claims) return YES;
+    self.claims = true;
+    [self tell:(HostEvent){ .kind = UI_EV_CONTROL, .mods = UI_CONTROL_TOOK_KEYS }];
+    return YES;
 }
 // Sends the text of a search field, if the app doesn't have it yet. Nothing is sent while an input method composes.
 - (void)typed:(NSSearchField *)field {
@@ -195,7 +241,9 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
         NSStepper *s = sender;
         value = s.doubleValue > 0.0 ? 1 : -1;
         s.doubleValue = 0.0;
-    } else if ([sender isKindOfClass:NSSlider.class]) value = llround(((NSSlider *)sender).doubleValue * UI_CONTROL_STEPS);
+    } else if ([sender isKindOfClass:NSDatePicker.class]) value = minutes_of(((NSDatePicker *)sender).dateValue);
+    else if ([sender isKindOfClass:NSColorWell.class]) value = (int32_t)bits_of(((NSColorWell *)sender).color);
+    else if ([sender isKindOfClass:NSSlider.class]) value = llround(((NSSlider *)sender).doubleValue * UI_CONTROL_STEPS);
     // It may show something else now than the app says, so the next frame sets it, also when the app said no.
     self.shown = nil;
     self.asked = true;
@@ -203,19 +251,22 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
 }
 @end
 
-@implementation UiSearch
+@implementation UiDate
 - (BOOL)mouseDownCanMoveWindow { return NO; }
+// AppKit gives it no click that only brings its window to the front. A window of a script or a test is never in front.
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return getenv("GIFTAPFEL_BACKGROUND") != NULL || [super acceptsFirstMouse:e]; }
 - (void)mouseDown:(NSEvent *)e { hold_control(self, true, ^{ [super mouseDown:e]; }); }
-// A click brings the caret, and the app's focus follows it.
 - (BOOL)becomeFirstResponder {
     if (![super becomeFirstResponder]) return NO;
     UiControlBox *box = control_box(self);
-    if (box && !box.focused && !box.claims) {
-        box.claims = true;
-        [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = UI_CONTROL_TOOK_KEYS }];
-    }
-    return YES;
+    return box ? [box took_keys] : YES;
 }
+@end
+
+@implementation UiSearch
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (void)mouseDown:(NSEvent *)e { hold_control(self, true, ^{ [super mouseDown:e]; }); }
+- (BOOL)becomeFirstResponder { return [super becomeFirstResponder] && [control_box(self) took_keys]; }
 - (void)controlTextDidChange:(NSNotification *)n { (void)n; [control_box(self) typed:self]; }
 - (void)changed:(id)sender { (void)sender; [control_box(self) typed:self]; }
 - (BOOL)control:(NSControl *)c textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
@@ -228,7 +279,7 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
     [box typed:self];
     box.focused = false;
     box.claims = false;
-    [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = UI_CONTROL_LEFT_KEYS }];
+    [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .mods = UI_CONTROL_LEFT_KEYS }];
     focus_content(self.window);
     return YES;
 }
@@ -270,6 +321,7 @@ static UiControlHost *control_host(MacShell *s, uint64_t host, bool on_glass, bo
     return h;
 }
 
+static NSColor *pane_tint(uint32_t c);
 static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     NSControl *c = nil;
     SEL act = @selector(used:);
@@ -317,6 +369,22 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
         s.maxValue = 1.0;
         s.valueWraps = NO;
         c = s;
+        break;
+    }
+    case UI_CONTROL_DATE: case UI_CONTROL_CALENDAR: {
+        UiDate *d = [[UiDate alloc] init];
+        bool month = kind == UI_CONTROL_CALENDAR;
+        d.datePickerStyle = month ? NSDatePickerStyleClockAndCalendar : NSDatePickerStyleTextFieldAndStepper;
+        d.datePickerElements = (month || how != 1 ? NSDatePickerElementFlagYearMonthDay : 0) | (!month && how >= 1 ? NSDatePickerElementFlagHourMinute : 0);
+        if (month) { d.bordered = NO; d.drawsBackground = NO; }
+        c = d;
+        break;
+    }
+    case UI_CONTROL_COLOR: {
+        UiWell *w = [[UiWell alloc] init];
+        w.colorWellStyle = (how & 3) == 1 ? NSColorWellStyleMinimal : (how & 3) == 2 ? NSColorWellStyleExpanded : NSColorWellStyleDefault;
+        if (@available(macOS 14.0, *)) w.supportsAlpha = (how & 4) != 0;
+        c = w;
         break;
     }
     case UI_CONTROL_SEARCH: {
@@ -438,7 +506,7 @@ static void show_words(UiControlBox *box) {
     bool resized = fresh || c.controlSize != size;
     bool retitled = !waits && (resized || ![box.texts isEqualToArray:texts]);
     if (c.controlSize != size) c.controlSize = size;
-    if (resized && kind != UI_CONTROL_SWITCH && kind != UI_CONTROL_SLIDER && kind != UI_CONTROL_STEPPER) c.font = [NSFont systemFontOfSize:points];
+    if (resized && kind != UI_CONTROL_SWITCH && kind != UI_CONTROL_SLIDER && kind != UI_CONTROL_STEPPER && kind != UI_CONTROL_COLOR && kind != UI_CONTROL_CALENDAR) c.font = [NSFont systemFontOfSize:points];
     if (retitled) box.texts = texts;
     bool enabled = (flags & 1) && !box.barred;
     if (c.enabled != enabled) c.enabled = enabled;
@@ -494,6 +562,18 @@ static void show_words(UiControlBox *box) {
             for (NSString *t in titles) [b.menu addItemWithTitle:t action:NULL keyEquivalent:@""];
         }
         if (kind == UI_CONTROL_POPUP && !waits && value < b.numberOfItems) [b selectItemAtIndex:(NSInteger)value];
+        break;
+    }
+    case UI_CONTROL_DATE: case UI_CONTROL_CALENDAR: {
+        NSDatePicker *d = (NSDatePicker *)c;
+        if (box.holds == 0 && minutes_of(d.dateValue) != (int64_t)value) d.dateValue = date_of((int64_t)value);
+        break;
+    }
+    case UI_CONTROL_COLOR: {
+        NSColorWell *w = (NSColorWell *)c;
+        uint32_t bits = (uint32_t)value;
+        // The Colors window has finer colors than these, which stay as long as they are the same here.
+        if (bits_of(w.color) != bits) w.color = pane_tint(bits) ?: [pane_tint(bits | 0xFFu) colorWithAlphaComponent:0];
         break;
     }
     case UI_CONTROL_SEARCH: {
@@ -564,6 +644,8 @@ static UiControlBox *spare_control(UiControlHost *h, uint32_t slot, const uint8_
 
 // Hides a control that left, and lets go of the one that nobody wanted for longest if there are too many.
 static void spare(UiControlHost *h, UiControlBox *box) {
+    // The Colors window no longer has anything to do with it.
+    if ([box.control isKindOfClass:NSColorWell.class]) [(NSColorWell *)box.control deactivate];
     turn_spinner(box, false);
     box.hidden = YES;
     h.spares[@(box.slot)] = box;

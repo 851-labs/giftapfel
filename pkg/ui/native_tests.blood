@@ -203,3 +203,41 @@ test "a search field sends its text, and the app's focus goes where its caret is
     w.input_with(mut app, .Control { slot, value: ui.engine.CONTROL_LEFT_KEYS }, find_draw, find_on)
     assert w.eph.focus.is_none()
 }
+
+priv enum Pick { At(std.time.DateTime), Day(std.time.Date), Paint(ui.Color) }
+priv struct Picker { at: std.time.DateTime, color: ui.Color }
+priv fn pick_draw(s: Picker, mut v: ui.View<Pick>) {
+    let k = ui.ControlLook {}
+    v.col("form", ui.Box {}) { mut v =>
+        v.native_date("at", "Starts", s.at, .DateTime, k) { x => .At(x) }
+        v.native_calendar("day", "Day", s.at.date, k) { x => .Day(x) }
+        v.native_color("color", "Accent", s.color, .Minimal, k) { x => .Paint(x) }
+    }
+}
+priv fn pick_on(mut s: Picker, move msg: Pick, move cmds: ui.Cmds<Pick>) -> ui.Cmds<Pick> {
+    match move msg { .At(t) => { s.at = t }, .Day(d) => { s.at.date = d }, .Paint(c) => { s.color = c } }
+    cmds
+}
+
+test "dates before and after 2001 and colors come back as they were sent" {
+    let w = ui.Scene.open<Pick>(64, 400.0, 400.0)
+    let start = std.time.DateTime { date: std.time.civil_from_days(11323), time: std.time.TimeOfDay {
+        hour: std.time.Hour(0), minute: std.time.Minute(0), second: std.time.Second(0), nano: std.time.Nano(0) } }
+    let app = Picker { at: start, color: ui.Color.from_rgb(0x336699, 1.0) }
+    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, pick_draw)
+    let slots = [0u32, 0u32, 0u32]
+    let n = 0u64
+    for s in w.slab.v.decl.surfaces { if n < 3 { slots[n] = s.slot_id }; n += 1 }
+    assert n == 3
+    // A minute before 2001.
+    w.input_with(mut app, .Control { slot: slots[0], value: -1 }, pick_draw, pick_on)
+    assert "${app.at.date}" == "2000-12-31"
+    assert app.at.time.hour.to_u32() == 23 && app.at.time.minute.to_u32() == 59
+    w.input_with(mut app, .Control { slot: slots[1], value: 8459 * 1440 }, pick_draw, pick_on)
+    assert "${app.at.date}" == "2024-02-29"
+    // Red has the highest of 32 bits.
+    w.input_with(mut app, .Control { slot: slots[2], value: -16776961 }, pick_draw, pick_on)
+    assert ui.linear_to_srgb_u8(app.color.r).to_u32() == 255 && ui.linear_to_srgb_u8(app.color.g).to_u32() == 0
+    assert app.color.alpha() == 1.0
+}

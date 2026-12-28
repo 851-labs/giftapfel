@@ -79,9 +79,9 @@
 #define UI_EV_GLASS       24u
 // A person used the native control in slot a: b is what it shows now. Matches ui.engine.EV_CONTROL.
 #define UI_EV_CONTROL     25u
-// What b is when a control took the keyboard by itself, and when it gave it back.
-#define UI_CONTROL_TOOK_KEYS INT32_MIN
-#define UI_CONTROL_LEFT_KEYS (INT32_MIN + 1)
+// mods is one of these when it took the keyboard by itself or gave it back, and then b says nothing.
+#define UI_CONTROL_TOOK_KEYS 1u
+#define UI_CONTROL_LEFT_KEYS 2u
 // The text in the native control in slot a changed. It has mods bytes, which wait like those of a UI_EV_COMMIT; 0 when
 // there are none. Matches ui.engine.EV_CONTROL_TEXT.
 #define UI_EV_CONTROL_TEXT 26u

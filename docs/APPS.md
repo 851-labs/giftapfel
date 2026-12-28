@@ -17,7 +17,7 @@
 | A row on a toolbar, its title | `giftapfel.bar_row`, `giftapfel.bar_title` |
 | A sidebar’s content that fades out under a search field | `giftapfel.content_edge` |
 | Glass buttons, groups and boxes | `giftapfel.glass_button`, `glass_group`, `glass_box` |
-| AppKit’s controls | `v.native_segments`, `native_switch`, `native_checkbox`, `native_radio`, `native_slider`, `native_popup`, `native_pulldown`, `native_button`, `native_stepper`, `native_progress`, `native_spinner`, `native_search` |
+| AppKit’s controls | `v.native_segments`, `native_switch`, `native_checkbox`, `native_radio`, `native_slider`, `native_popup`, `native_pulldown`, `native_button`, `native_stepper`, `native_progress`, `native_spinner`, `native_search`, `native_date`, `native_calendar`, `native_color` |
 | Glass and materials anywhere | `v.native_glass_box`, `v.native_material` |
 | The Mac’s colors and settings | `v.look()`, `v.look().colors` |
 | SF Symbols | `v.system_symbol_styled` |

@@ -297,7 +297,7 @@ static void search(const char *text, bool focused) {
 // Lets the shell handle what was posted, and gives the last text that a field sent, or nil.
 static NSString *g_text;
 static int g_keys, g_texts;
-static int32_t g_said;
+static uint32_t g_said;
 static void hear(void) {
     HostEvent some[64];
     g_text = nil;
@@ -307,7 +307,7 @@ static void hear(void) {
         uint64_t n = blood_ui_poll(g_host, 5u, some, 64u);
         for (uint64_t k = 0u; k < n; k++) {
             if (some[k].kind == GOT_KEY || some[k].kind == GOT_TEXT) g_keys++;
-            if (some[k].kind == UI_EV_CONTROL) g_said = some[k].b;
+            if (some[k].kind == UI_EV_CONTROL) g_said = some[k].mods;
             if (some[k].kind != UI_EV_CONTROL_TEXT) continue;
             CHECK((uint32_t)some[k].a == (CONTROL | 1u));
             uint8_t bytes[256];
@@ -331,7 +331,7 @@ static void test_search(void) {
     mouse(NSEventTypeLeftMouseDown, 120, 112);
     mouse(NSEventTypeLeftMouseUp, 120, 112);
     hear();
-    CHECK(g_said == UI_CONTROL_TOOK_KEYS && f.currentEditor != nil, "%d", g_said);
+    CHECK(g_said == UI_CONTROL_TOOK_KEYS && f.currentEditor != nil, "%u", g_said);
     search("", false);
     CHECK(f.currentEditor != nil);
     search("", true);
@@ -377,6 +377,64 @@ static void test_search(void) {
     CHECK(f.currentEditor != nil && g_said == 0);
     show();
     CHECK(in_content(), "the keyboard went with the field");
+}
+
+// ---- Dates and colors
+
+// The last value a control sent, after the shell handled what was posted.
+static bool heard(int32_t *value) {
+    HostEvent some[64];
+    bool any = false;
+    uint64_t n = blood_ui_poll(g_host, 5u, some, 64u);
+    for (uint64_t k = 0u; k < n; k++) if (some[k].kind == UI_EV_CONTROL && some[k].mods == 0u) { *value = some[k].b; any = true; }
+    return any;
+}
+static void test_dates(void) {
+    // The 28th of February 2024, 13:45, in minutes since 2001.
+    int32_t at = (8458 * 24 + 13) * 60 + 45, got = 0;
+    char words[96];
+    snprintf(words, sizeof words, "12|2|%d|2|1|Starts", at);
+    control(CONTROL | 1u, 20, 100, 200, 24, words);
+    snprintf(words, sizeof words, "13|0|%d|2|1|Day", at);
+    control(CONTROL | 2u, 20, 140, 139, 148, words);
+    show();
+    NSDatePicker *field = (NSDatePicker *)what(1), *month = (NSDatePicker *)what(2);
+    CHECK([field isKindOfClass:NSDatePicker.class] && [month isKindOfClass:NSDatePicker.class]);
+    CHECK(month.datePickerStyle == NSDatePickerStyleClockAndCalendar && [field.accessibilityLabel isEqualToString:@"Starts"]);
+    NSCalendar *here = [NSCalendar calendarWithIdentifier:NSCalendarIdentifierGregorian];
+    NSCalendarUnit all = NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay | NSCalendarUnitHour | NSCalendarUnitMinute;
+    NSDateComponents *c = [here components:all fromDate:field.dateValue];
+    CHECK(c.year == 2024 && c.month == 2 && c.day == 28 && c.hour == 13 && c.minute == 45, "%ld-%ld-%ld", (long)c.year, (long)c.month, (long)c.day);
+    // One day more is the 29th by the clock on the wall.
+    field.dateValue = [here dateByAddingUnit:NSCalendarUnitDay value:1 toDate:field.dateValue options:0];
+    [field sendAction:field.action to:field.target];
+    CHECK(heard(&got) && got == at + 1440, "%d", got - at);
+    show();
+    // A click on the 14th, two rows above the 28th.
+    snprintf(words, sizeof words, "13|0|%d|2|1|Day", at);
+    control(CONTROL | 2u, 20, 140, 139, 148, words);
+    show();
+    setenv("GIFTAPFEL_BACKGROUND", "1", 1);
+    mouse(NSEventTypeLeftMouseDown, 66, 223);
+    mouse(NSEventTypeLeftMouseUp, 66, 223);
+    CHECK(heard(&got) && got == at - 14 * 1440, "%d", (got - at) / 1440);
+    unsetenv("GIFTAPFEL_BACKGROUND");
+    show();
+}
+static void test_colors(void) {
+    int32_t got = 0;
+    control(CONTROL | 1u, 20, 100, 48, 24, "14|0|862362111|2|1|Accent");  // 0x336699FF
+    control(CONTROL | 2u, 90, 100, 48, 24, "14|1|862362111|2|1|Small");
+    control(CONTROL | 3u, 160, 100, 72, 24, "14|2|862362111|2|1|Wide");
+    show();
+    NSColorWell *w = (NSColorWell *)what(1);
+    CHECK([w isKindOfClass:NSColorWell.class] && bits_of(w.color) == 0x336699FFu, "%x", bits_of(w.color));
+    CHECK(((NSColorWell *)what(2)).colorWellStyle == NSColorWellStyleMinimal && ((NSColorWell *)what(3)).colorWellStyle == NSColorWellStyleExpanded);
+    // Red has the highest bit, so it is a negative number on its way.
+    w.color = [NSColor colorWithSRGBRed:1 green:0 blue:0 alpha:1];
+    [w sendAction:w.action to:w.target];
+    CHECK(heard(&got) && (uint32_t)got == 0xFF0000FFu, "%x", (uint32_t)got);
+    show();
 }
 
 // What the views around `v` say about the place it is in. 0 means that the next one knows.
@@ -440,6 +498,8 @@ int main(void) {
         test_held();
         test_focus();
         test_search();
+        test_dates();
+        test_colors();
         test_toolbar();
         blood_ui_close(g_host);
         puts("ok");

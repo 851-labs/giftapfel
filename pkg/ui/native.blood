@@ -27,9 +27,10 @@ const AHEAD: u32 = 4
 
 /// A person used the native control in slot `a`: `b` is what it shows now (`ui.Input.Control`). `UI_EV_CONTROL` in C.
 pub const EV_CONTROL: u32 = 25u32
-/// `b` when a control took the keyboard by itself, which a click into a search field does, and when it gave it back.
-pub const CONTROL_TOOK_KEYS: i64 = -2147483648
-pub const CONTROL_LEFT_KEYS: i64 = -2147483647
+/// `ui.Input.Control.value` when a control took the keyboard by itself, which a click into a search field does, and when it
+/// gave it back. `mods` of the event says so. No control has such a value.
+pub const CONTROL_TOOK_KEYS: i64 = 1099511627776
+pub const CONTROL_LEFT_KEYS: i64 = 1099511627777
 /// The text in the native control in slot `a` changed. It has `mods` bytes, which wait like those of an `EV_COMMIT`.
 /// `UI_EV_CONTROL_TEXT` in C.
 pub const EV_CONTROL_TEXT: u32 = 26u32
@@ -223,11 +224,12 @@ pub struct ControlLook {
 
 /// The kinds as the host counts them (`UI_CONTROL_*`).
 @derive(Copy, Eq)
-priv enum ControlKind { Segments, Switch, Checkbox, Radio, Slider, Popup, Pulldown, Push, Stepper, Bar, Spinner, Search }
+priv enum ControlKind { Segments, Switch, Checkbox, Radio, Slider, Popup, Pulldown, Push, Stepper, Bar, Spinner, Search, Date, Calendar, Color }
 priv fn ControlKind.code(k: ControlKind) -> u32 {
     match k {
         .Segments => 0, .Switch => 1, .Checkbox => 2, .Radio => 3, .Slider => 4, .Popup => 5, .Pulldown => 6, .Push => 7
         .Stepper => 8, .Bar => 9, .Spinner => 10, .Search => 11
+        .Date => 12, .Calendar => 13, .Color => 14
     }
 }
 
@@ -400,6 +402,67 @@ pub fn View.native_search<Msg>(mut v: ui.View<Msg>, key: str, label: str, text: 
     let w: ui.Sizing = match look.w { .Some(w) => .Fixed(w), .None => .Fill }
     v.native(key, label, .Search, 0, 0, look, w, look.size.height(), "${SEP}${text.replace(SEP, "")}${SEP}${hint}")
     v.on_input { move e => if e.kind is .ControlText { text } { .Send(send(text.clone())) } else { .Pass } }
+}
+
+/// What a date field shows.
+@derive(Copy, Eq) pub enum DateParts { Date, Time, DateTime }
+
+/// Dates travel as minutes since the first of January 2001, by the clock on the wall.
+priv const DAYS_TO_2001: i64 = 11323
+priv fn minutes(at: std.time.DateTime) -> i64 {
+    (std.time.days_from_civil(at.date) - DAYS_TO_2001) * 1440 + at.time.hour.to_i64() * 60 + at.time.minute.to_i64()
+}
+/// The other way. `n` has 32 bits, which is four thousand years.
+priv fn from_minutes(n: i64) -> std.time.DateTime {
+    let day = n.div_floor(1440)
+    let rest = n - day * 1440
+    let days = std.num.clamp(day + DAYS_TO_2001, std.time.CIVIL_MIN_DAY, std.time.CIVIL_MAX_DAY)
+    let time = std.time.TimeOfDay {
+        hour: std.time.Hour((rest / 60).to_u8()), minute: std.time.Minute((rest % 60).to_u8()), second: std.time.Second(0), nano: std.time.Nano(0)
+    }
+    std.time.DateTime { date: std.time.civil_from_days(days), time }
+}
+
+/// AppKit's date field with its stepper, in the format of the person's region. It has whole minutes, and no time zone: `at`
+/// is what it shows. A click brings the keyboard to it. Give it a width if the region's format may be long.
+pub fn View.native_date<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, at: std.time.DateTime, parts: ui.DateParts, look: ui.ControlLook
+    send: |std.time.DateTime| -> Msg
+) {
+    let (date, both): (f32, f32) = match look.size {
+        .Mini => (70.0, 116.0), .Small => (84.0, 139.0), .Regular => (97.0, 160.0), .Large => (100.0, 163.0), .ExtraLarge => (107.0, 170.0)
+    }
+    let (how, own): (u32, f32) = match parts { .Date => (0, date), .Time => (1, date), .DateTime => (2, both) }
+    v.native(key, label, .Date, how, minutes(at), look, look.width(own), look.size.height(), "")
+    v.on_input { move e => if used(e) is .Some(x) { .Send(send(from_minutes(x))) } else { .Pass } }
+}
+
+/// AppKit's calendar, a month with a day to choose. It has one size.
+pub fn View.native_calendar<Msg>(mut v: ui.View<Msg>, key: str, label: str, day: std.time.Date, look: ui.ControlLook, send: |std.time.Date| -> Msg) {
+    let at = from_minutes((std.time.days_from_civil(day) - DAYS_TO_2001) * 1440)
+    v.native(key, label, .Calendar, 0, minutes(at), look, .Fixed(139.0), 148.0, "")
+    v.on_input { move e => if used(e) is .Some(x) { .Send(send(from_minutes(x).date)) } else { .Pass } }
+}
+
+/// How a color well shows its color and lets a person choose another: `Plain` opens the Colors window, `Minimal` a small
+/// palette, and `Expanded` has a button for each.
+@derive(Copy, Eq) pub enum ColorWell { Plain, Minimal, Expanded }
+
+/// AppKit's color well. Its colors are sRGB with 8 bits. With `see_through` a person can choose how opaque it is.
+pub fn View.native_color<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, color: ui.Color, well: ui.ColorWell, look: ui.ControlLook, see_through: bool = false
+    send: |ui.Color| -> Msg
+) {
+    let h = look.size.height()
+    let how: u32 = match well { .Plain => 0, .Minimal => 1, .Expanded => 2 }
+    let a = if see_through { (ui.clamp01(color.alpha()) * 255.0 + 0.5).to_i64() } else { 255 }
+    let bits = (ui.linear_to_srgb_u8(color.r).to_i64() << 24) | (ui.linear_to_srgb_u8(color.g).to_i64() << 16)
+        | (ui.linear_to_srgb_u8(color.b).to_i64() << 8) | a
+    v.native(key, label, .Color, how | (if see_through { 4 } else { 0 }), bits, look, look.width(if well is .Expanded { h * 3.0 } else { h * 2.0 }), h, "")
+    v.on_input { move e => if used(e) is .Some(x) {
+        let c = (x & 0xFFFFFFFF).to_u32()
+        .Send(send(ui.Color.from_rgb(c >> 8, (c & 0xFF).to_f32() / 255.0)))
+    } else { .Pass } }
 }
 
 /// AppKit's stepper. It sends 1 for up and -1 for down.
