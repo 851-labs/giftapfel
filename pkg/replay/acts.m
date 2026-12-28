@@ -2,7 +2,9 @@
 // screen. Only with GIFTAPFEL_BACKGROUND=1 and GIFTAPFEL_ACTS="…". shell_mac.m begins it when it is linked in.
 //
 // Steps are separated by spaces. Places are points from the window's top left.
-//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  wait:MS  shot:FILE  where  light  dark  size:W,H  quit
+//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  type:WORDS  key:NAME  wait:MS  shot:FILE  where  light
+//   dark  size:W,H  quit
+// `type` writes with _ for a space, and `key` presses return, delete, escape or tab. Only this window gets them.
 // `swipe` is one of two fingers on a trackpad, in eight steps with a beginning and an end.
 // The events go through the app's own queue, so AppKit's controls get them as they get real ones. `shot` has everything
 // that macOS draws in the window, and `where` prints the window's frame.
@@ -42,6 +44,13 @@
     [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
     CFRelease(cg);
 }
+- (void)press:(NSString *)text code:(unsigned short)code in:(NSWindow *)w {
+    for (int up = 0; up < 2; up++) {
+        [NSApp postEvent:[NSEvent keyEventWithType:up ? NSEventTypeKeyUp : NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil characters:text
+            charactersIgnoringModifiers:text isARepeat:NO keyCode:code] atStart:NO];
+    }
+}
 - (void)next {
     if (self.at >= self.acts.count) return;
     NSArray<NSString *> *act = [self.acts[self.at++] componentsSeparatedByString:@":"];
@@ -77,6 +86,15 @@
         self.step = (self.step + 1) % 10;
         if (self.step) self.at--;
         pause = 0.012;
+    } else if ([does isEqualToString:@"type"]) {
+        // What a keyboard and its input method have at the end.
+        if ([w.firstResponder conformsToProtocol:@protocol(NSTextInputClient)]) {
+            [(id<NSTextInputClient>)w.firstResponder insertText:[with stringByReplacingOccurrencesOfString:@"_" withString:@" "]
+                                              replacementRange:NSMakeRange(NSNotFound, 0)];
+        }
+    } else if ([does isEqualToString:@"key"]) {
+        NSDictionary<NSString *, NSArray *> *keys = @{ @"return": @[@"\r", @36], @"delete": @[@"\x7f", @51], @"escape": @[@"\x1b", @53], @"tab": @[@"\t", @48] };
+        if (keys[with]) [self press:keys[with][0] code:[keys[with][1] unsignedShortValue] in:w];
     } else if (xy.count == 2) {
         self.spot = NSMakePoint(xy[0].doubleValue, xy[1].doubleValue);
         if ([does isEqualToString:@"move"]) [self send:NSEventTypeMouseMoved in:w];
