@@ -6,7 +6,7 @@
 #include "harness.h"
 #include <objc/message.h>
 
-enum { CONTROL = 7u << 24, ON_GLASS = 8u << 24, BAR = 6u << 24 | 1u, GLASS = 3u << 24 | 1u };
+enum { CONTROL = 7u << 24, ON_GLASS = 8u << 24, BAR = 6u << 24 | 1u, GLASS = 3u << 24 | 1u, SIDEBAR = 1u << 24 | 1u };
 
 // ---- A frame of the app
 
@@ -438,6 +438,34 @@ static void test_colors(void) {
     show();
 }
 
+// ---- Over a sidebar
+
+static void test_sidebar(void) {
+    search("", false);
+    UiControlBox *b = control_box(what(1));
+    CHECK(!b.quiet && what(1).superview == b);
+    // The sidebar comes under it: the field is in glass that nobody sees, and works as before.
+    pane(SIDEBAR, 0, 0, 240, 200);
+    search("", false);
+    if (@available(macOS 26.0, *)) {
+        CHECK([b.quiet isKindOfClass:NSGlassEffectView.class] && NSIsEmptyRect(b.quiet.frame));
+        CHECK(NSEqualRects([b.control convertRect:b.control.bounds toView:b], b.bounds));
+    }
+    CHECK(control_box(under(120, 112)) == b, "%s", object_getClassName(under(120, 112)));
+    mouse(NSEventTypeLeftMouseDown, 120, 112);
+    mouse(NSEventTypeLeftMouseUp, 120, 112);
+    hear();
+    CHECK(g_said == UI_CONTROL_TOOK_KEYS && ((NSSearchField *)b.control).currentEditor != nil);
+    // It stays where it is while a person types in it.
+    pane(SIDEBAR, 0, 0, 240, 200);
+    search("", true);
+    CHECK(((NSSearchField *)b.control).currentEditor != nil);
+    show();
+    search("", false);
+    CHECK(!control_box(what(1)).quiet);
+    show();
+}
+
 // ---- Buttons without a bezel, and colors
 
 static void looks(int on) {
@@ -606,6 +634,7 @@ int main(void) {
         test_search();
         test_dates();
         test_colors();
+        test_sidebar();
         test_looks();
         test_app_menus();
         test_toolbar();

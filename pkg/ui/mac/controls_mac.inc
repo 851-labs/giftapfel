@@ -39,6 +39,7 @@ static void focus_content(NSWindow *win);
 @property NSString *said;               // The text of a search field that the app knows.
 @property bool claims;                  // It took the keyboard, and the app hasn't heard of it yet.
 @property NSInteger lit;                // The parts whose symbol has the accent color.
+@property NSView *quiet;                // The glass of no size that it is in, over a sidebar.
 @property NSString *size;               // Its size and look, as the words have them.
 @property CGFloat fitted;               // The width that its segments share, or 0.
 @property uint64_t wantedAt;            // The last frame that had it, in sight or near.
@@ -259,6 +260,8 @@ static void asked_menu_lights(NSMenu *menu, NSMenuItem *item);
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 - (NSView *)hitTest:(NSPoint)p {
     NSView *v = [super hitTest:p];
+    // What is in glass of no size is outside of it.
+    if (self.quiet && !self.hidden && NSPointInRect(p, self.frame)) v = [self.control hitTest:[self.control.superview convertPoint:p fromView:self.superview]];
     // Progress takes no clicks, so they are for what it lies on.
     return v == self || [self.control isKindOfClass:NSProgressIndicator.class] ? nil : v;
 }
@@ -584,6 +587,8 @@ static void show_words(UiControlBox *box) {
         if (box.holds > 0) return;
         [box.glass ?: box.control removeFromSuperview];
         box.glass = nil;
+        [box.quiet removeFromSuperview];
+        box.quiet = nil;
         box.control = make_control(kind, how, box);
         box.kind = kind;
         box.how = all;
@@ -898,13 +903,50 @@ static void prepare_control(MacShell *s, uint64_t host, const NativePane *panes,
     drop_control(box);
 }
 
+// AppKit's controls have fills in a clear gray instead of white or black when they are in glass, as in a sidebar. Ours
+// lie over the sidebar's glass and not in it, so they come into glass of their own that has no size and isn't seen.
+@interface UiPlain : NSView @end
+@implementation UiPlain
+- (BOOL)isFlipped { return YES; }
+@end
+static bool over_glass(MacShell *s, UiControlBox *box) {
+    NSPoint at = [box.superview convertPoint:NSMakePoint(NSMidX(box.frame), NSMidY(box.frame)) toView:nil];
+    for (int over = 0; over < 2; over++) {
+        UiPaneHost *h = pane_host(s, over == 1, false);
+        for (UiNativePane *pane in h.panes.allValues) {
+            uint32_t kind = pane.slot >> 24;
+            bool glass = kind == UI_PANE_SIDEBAR || kind == UI_PANE_GLASS || kind == UI_PANE_GLASS_CLEAR || (kind == UI_PANE_MATERIAL && pane_group_of(pane.slot) == 0u);
+            if (glass && !pane.hidden && NSPointInRect([pane.superview convertPoint:at fromView:nil], pane.frame)) return true;
+        }
+    }
+    return false;
+}
+static void settle_in_glass(MacShell *s, UiControlBox *box) {
+    if (@available(macOS 26.0, *)) {
+        if (!box.control || box.glass || box.holds > 0 || glass_fallback_forced()) return;
+        bool wants = over_glass(s, box);
+        // One that a person types in would lose the keyboard on its way.
+        if (wants == (box.quiet != nil) || box_with_keys(s->window) == box) return;
+        NSView *to = box;
+        if (wants) {
+            NSGlassEffectView *g = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
+            g.cornerRadius = 0;
+            g.contentView = to = [[UiPlain alloc] initWithFrame:NSZeroRect];
+            [box addSubview:g];
+            box.quiet = g;
+        }
+        [to addSubview:box.control];
+        if (!wants) { [box.quiet removeFromSuperview]; box.quiet = nil; }
+    }
+}
+
 static void end_controls(MacShell *s, uint64_t host) {
     UiControlBox *focus = nil;
     for (int glass = 0; glass < 2; glass++) {
         UiControlHost *h = control_host(s, host, glass == 1, false);
         for (UiControlBox *b in h.controls.allValues) {
             if (b.seen && b.focused) focus = b;
-            if (b.seen) continue;
+            if (b.seen) { settle_in_glass(s, b); continue; }
             // One that a person holds goes when its loop is over, or AppKit would send to what is gone.
             if (b.holds > 0) b.alphaValue = 0;
             else drop_control(b);
