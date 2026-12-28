@@ -150,7 +150,7 @@ priv fn last_of(mut all: Vec<Route>) -> Option<Route> {
 
 /// Runs the clock while something plays.
 priv fn State.wind(s: State, mut c: ui.Cmds<Msg>) {
-    if s.player.playing { c.after(std.time.millis(250), .Tick(s.player.run)) }
+    if s.player.playing { c.after(std.time.millis(if s.full { 33 } else { 250 }), .Tick(s.player.run)) }
 }
 priv fn State.start(mut s: State, from: Source, songs: [u64], at: u64, mut c: ui.Cmds<Msg>) {
     let now = c.now()

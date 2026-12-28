@@ -35,9 +35,9 @@ fn full(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn backdrop(s: State, a: Album, w: f32, h: f32, mut v: ui.View<Msg>) {
-    if s.player.playing && !v.look().reduce_motion { v.keep_moving() }
-    // The colors stand still while the song does.
-    let t = s.player.at(v.now_ns) * 0.9
+    // The colors stand still while the song does. Its clock draws them 30 times a second, which is enough for
+    // something so slow and costs far less than every frame of the display.
+    let t = if v.look().reduce_motion { 0.0 } else { s.player.at(v.now_ns) * 0.9 }
     let c = a.colors
     v.picture("ground", ui.Size { w, h }, ui.Picture {
         name: "backdrop", detail: .Some(ui.Size { w: 240.0, h: 150.0 }), own: true, numbers: [c[0].to_f32(), c[1].to_f32(), c[2].to_f32(), t]
