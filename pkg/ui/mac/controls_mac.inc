@@ -501,7 +501,10 @@ static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane 
     if ([box.control isKindOfClass:UiSegments.class]) {
         // Parts with symbols alone don't grow with the control, so they are told to share its width.
         NSSegmentedControl *c = (NSSegmentedControl *)box.control;
-        CGFloat each = floor(f.size.width / MAX(c.segmentCount, 1));
+        CGFloat each = f.size.width / MAX(c.segmentCount, 1);
+        // Tabs have room of their own between them and at both ends.
+        if (box.glass && box.how == 0) { if (@available(macOS 27.0, *)) each = (f.size.width - 3) / MAX(c.segmentCount, 1) - 5; }
+        each = floor(each);
         bool symbols = c.segmentCount > 0;
         for (NSInteger i = 0; i < c.segmentCount; i++) symbols = symbols && [c imageForSegment:i];
         for (NSInteger i = 0; symbols && i < c.segmentCount; i++) if ([c widthForSegment:i] != each) [c setWidth:each forSegment:i];
