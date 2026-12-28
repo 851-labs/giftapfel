@@ -30,6 +30,10 @@ pub fn is_pane(slot: u32) -> bool {
     kind >= 1 && kind <= CONTROL_ON_GLASS
 }
 
+/// Whether macOS draws a control of its own there, and takes the pointer over it.
+@budget(max_heap_allocs: 0)
+pub fn is_control(slot: u32) -> bool { let kind = slot >> 24; kind == CONTROL || kind == CONTROL_ON_GLASS }
+
 @budget(max_heap_allocs: 0)
 fn only_panes(all: [SurfaceAt]) -> bool {
     for s in all { if !is_pane(s.slot_id) { return false } }

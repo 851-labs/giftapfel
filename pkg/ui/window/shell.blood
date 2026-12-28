@@ -1279,6 +1279,8 @@ priv fn stage_overlay_hits(mut sh: ui.Window, has_overlay: bool, hits: [ui.engin
         // Pass 2: record interactive overlay hits (`blocks_input: false`) not already covered by a backdrop.
         for h in hits {
             if !h.overlay || h.blocks || !overlay_rect_valid(h.at) { continue }
+            // macOS takes the pointer over its own controls, also on glass.
+            if h.kind is .Surface { slot } && ui.engine.is_control(slot) { continue }
             if next_len >= ui.OVERLAY_HIT_CAP { break }
             if block_end > 0u64 && block_end <= 64u64 && overlay_rect_covered(sh.overlay_hits, block_end, h.at) {
                 continue

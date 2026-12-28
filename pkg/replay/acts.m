@@ -1,11 +1,13 @@
 // Plays a script of what a person would do, for checking a real window without a person, a mouse or the front of the
-// screen. Only with GIFTAPFEL_BACKGROUND=1 and GIFTAPFEL_ACTS="…". Included at the end of shell_mac.m.
+// screen. Only with GIFTAPFEL_BACKGROUND=1 and GIFTAPFEL_ACTS="…". shell_mac.m begins it when it is linked in.
 //
 // Steps are separated by spaces. Places are points from the window's top left.
 //   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  wait:MS  shot:FILE  where  quit
 // The events go through the app's own queue, so AppKit's controls get them as they get real ones. `shot` has everything
 // that macOS draws in the window, and `where` prints the window's frame.
+#import <AppKit/AppKit.h>
 #include <dlfcn.h>
+#include <stdbool.h>
 
 @interface UiActor : NSObject
 @property NSArray<NSString *> *acts;
@@ -62,9 +64,7 @@
     NSTimer *t = [NSTimer timerWithTimeInterval:pause target:self selector:@selector(next) userInfo:nil repeats:NO];
     [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
 }
-@end
-
-static void begin_acts(void) {
++ (void)begin {
     static UiActor *actor;
     const char *acts = getenv("GIFTAPFEL_ACTS");
     if (actor || !acts || !getenv("GIFTAPFEL_BACKGROUND")) return;
@@ -73,3 +73,4 @@ static void begin_acts(void) {
     NSTimer *t = [NSTimer timerWithTimeInterval:0.5 target:actor selector:@selector(next) userInfo:nil repeats:NO];
     [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
 }
+@end

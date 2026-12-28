@@ -273,7 +273,6 @@ static bool is_silent_key_text(NSString *text);
 static void push_command(struct MacShell *s, SEL selector);
 static bool is_pane_host(NSView *v);
 static bool is_control_host(NSView *v);
-static void begin_acts(void);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
 static NSMenuItem     *g_close_menu_item = nil;
@@ -2791,6 +2790,10 @@ static void sync_close_menu_for_key_window(NSWindow *ignoring) {
 }
 @end
 
+@interface NSObject (UiActor)
++ (void)begin;
+@end
+
 // A window opened for captures never is the active one, but has to look like it. The class that does so asks for
 // private methods, so it comes with the capture tools (replay/capture.m) and not with an app that people install.
 static Class window_class(void) {
@@ -3021,7 +3024,8 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         win.acceptsMouseMovedEvents = YES;
         // ARC owns the window through s->window; a close that also released it would free it twice.
         win.releasedWhenClosed = NO;
-        begin_acts();
+        // A script that uses the window, of the capture tools (replay/acts.m).
+        if (getenv("GIFTAPFEL_ACTS")) [(id)NSClassFromString(@"UiActor") begin];
         win.title = tstr;
         if (s->is_panel) {
             // Borderless floating panels and overlay HUDs stay clear so rounded pills clip cleanly.
@@ -7298,4 +7302,3 @@ uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_n
 #include "drag_mac.inc"
 #include "pane_access_mac.inc"
 #include "panels_mac.inc"
-#include "acts_mac.inc"
