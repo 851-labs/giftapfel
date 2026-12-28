@@ -36,7 +36,7 @@ fn rows(query: str) -> Vec<kit.list.Item> {
             package = c.package.clone()
             out.push(kit.list.Item.header(package, package))
         }
-        out.push(kit.list.Item.new(c.id, c.title, c.symbol.clone()))
+        out.push(kit.list.Item.new(c.id, c.title, c.symbol))
     }
     out
 }

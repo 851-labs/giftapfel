@@ -38,9 +38,10 @@ priv fn draw_panel_bar(mut v: ui.View<Msg>, a: Art, panel: Panel) {
         let words = kit.or_whole(short, title)
         kit.put_text(mut v, words, at.x + 2.0, top + 23.0, at.w - 4.0, font, Ink.Label.color(a.p))
     }
-    // In a box of 28 points, so that it isn’t scaled down to fit.
-    let code = kit.Symbol.ChevronLeftForwardslashChevronRight
-    kit.Glyph { symbol: code, side: 25.76, size: 10.75, ink }.draw(mut v, "icon", a.x + 16.12, top + 6.12)
+    let icon = kit.open_at(mut v, "icon", a.x + 15.0, top + 5.0)
+    v.system_symbol("image", "chevron.left.forwardslash.chevron.right", 28.0, 10.75, ui.SYMBOL_REGULAR, .Color { color: ink })
+    v.decorative()
+    v.end(move icon)
     let at = kit.open_at(mut v, "tools", a.x, top)
     let pad = ui.Insets { right: 11.0 }
     let tools = v.open_row(

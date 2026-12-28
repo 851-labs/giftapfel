@@ -2,7 +2,9 @@
 namespace pixelbook
 
 /// Where a section draws: how wide its card is, the name of its file in `Codes`, and the code that is open.
-struct Room { w: f32, id: str, codes: view Codes }
+///
+/// `clear` is for a section with materials of macOS, which has nothing behind it.
+struct Room { w: f32, id: str, codes: view Codes, clear: bool = false }
 
 priv const PAD: f32 = 24.0
 /// The column of the names, and the room for the code button at the end of a group.
@@ -48,7 +50,7 @@ fn large<Msg>(
 priv struct Around { group: ui.Group, row: ui.Group, shelf: ui.Group }
 
 priv fn enter<Msg>(mut v: ui.View<Part<Msg>>, o: Shown, r: Room, p: kit.Palette) -> Around {
-    let ground = v.style(ui.Style { bg: .Some(p.ground ?? p.content) })
+    let ground = v.style(ui.Style { bg: if r.clear { .None } else { .Some(p.content) } })
     let group = v.open_col(o.name, ui.Box { w: .Fixed(r.w), style: ground })
     let inside = ui.Insets { left: PAD, right: if o.under { PAD } else { 12.0 }, top: 20.0, bottom: 22.0 }
     // An example that is lower than the button stands in the middle of it.

@@ -64,7 +64,6 @@ fn draw_page(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
                     v.col("section $i", ui.Box { w: .Fixed(column), min_h: least }) { mut v =>
                         heading(all[i], p, mut v)
                         let around = card(mut v, column, all[i].clear, p)
-                        let p = if all[i].clear { kit.Palette { ground: .Some(ui.Color.clear()), ..p } } else { p }
                         v.scope("own", { (move m: LiveMsg) -> Msg => .Live(move m) }) { mut v =>
                             draw(s.live, all[i].room(column, s.live), p, mut v)
                         }

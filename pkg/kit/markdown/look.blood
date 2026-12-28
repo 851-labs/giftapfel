@@ -8,7 +8,6 @@ const CAP: f32 = 0.704_589_84
 const X_HEIGHT: f32 = 0.526_367_2
 pub const SEPARATOR: f32 = 0.1
 pub const FILL: f32 = 0.05
-/// The Mac's, for guesses before anything is laid out.
 pub const CODE_LINE: f32 = 20.0
 /// A line of code in an alert: 11 points without extra space.
 const SMALL_LINE: f32 = 13.0
@@ -47,45 +46,17 @@ fn heading_size(level: u64) -> f32 {
     kit.BODY + (match level { 1 => 6.0, 2 => 3.0, 3 => 2.0, 4 => 1.0, _ => 0.0 })
 }
 
-/// The theme's type for a text. A document is made before anything draws it, so its spans have the Mac's fonts, and
-/// the layout puts the theme's in their place.
-@derive(Copy) pub struct Print {
-    pub m: kit.Metrics
-    /// The theme has fonts of its own.
-    pub own: bool
+/// The space between the lines of a text: what is added under each of prose, and how tall one of code is.
+@derive(Copy) pub struct Print { pub leading: f32 = 7.0, pub code_line: f32 = CODE_LINE }
+/// The lines of an answer are close together.
+pub fn Print.of(style: Style) -> Print {
+    if style is .Page { Print {} } else { Print { leading: 0.33, code_line: 18.0 } }
 }
-pub fn Print.of(m: kit.Metrics) -> Print {
-    let mac = kit.Type {}
-    Print { m, own: kit.Type { leading: mac.leading, code_line: mac.code_line, ..m.type } != mac }
-}
-/// The same for one text: the lines of an answer are close together.
-pub fn Print.for_style(t: Print, style: Style) -> Print {
-    if style is .Page { return t }
-    Print { m: kit.Metrics { type: kit.Type { leading: 0.33, code_line: 18.0, ..t.m.type }, ..t.m }, ..t }
-}
-/// How much larger than the Mac's the text is.
-pub fn Print.more(t: Print) -> f32 { t.m.type.body - kit.BODY }
-/// What is `mac` points large on the Mac.
-pub fn Print.size(t: Print, mac: f32) -> f32 { mac + t.more() }
-/// The theme's spans, or none where the document's own will do.
-pub fn Print.spans(t: Print, spans: [ui.RichSpan]) -> Vec<ui.RichSpan> {
-    if !t.own { return [] }
-    [ui.RichSpan {
-        font: ui.Font.aligned(t.size(s.font.size_pt), t.m.type.face(s.font.face), s.font.align), ..s
-    } for s in spans]
-}
-/// Tells its layouts from those of another theme.
-fn Print.key(t: Print, key: u64) -> u64 {
-    let mac = kit.Type {}
-    if t.m.type == mac { return key }
-    let y = t.m.type
-    let faces = y.regular.to_u64() | y.semibold.to_u64() << 8 | y.bold.to_u64() << 16 | y.mono.to_u64() << 24
-    let sizes = y.body.to_bits().to_u64() | y.leading.to_bits().to_u64() << 32
-    mix(mix(key, faces | y.medium.to_u64() << 32), sizes)
-}
+/// Tells its layouts from those with other lines.
+fn Print.key(t: Print, key: u64) -> u64 { mix(key, t.leading.to_bits().to_u64()) }
 
 /// How tall a line of prose is, and where its baseline sits from the top.
-pub fn Print.line(t: Print, size: f32) -> f32 { size * (kit.ASCENT + kit.DESCENT) + t.m.type.leading }
+pub fn Print.line(t: Print, size: f32) -> f32 { size * (kit.ASCENT + kit.DESCENT) + t.leading }
 pub fn Print.baseline(t: Print, size: f32) -> f32 { t.line(size) / 2.0 + size * (CAP + X_HEIGHT) / 4.0 }
 /// How much taller TextKit makes a line with the code font or a heading's font in it: those come without
 /// a leading of their own, and it rounds their height to whole points.
@@ -94,4 +65,4 @@ fn rounded_more(size: f32) -> f32 {
     std.num.max(0.0, std.f32.round(up) + std.f32.round(down) - (up + down))
 }
 /// Code lines keep their extra space above the glyphs.
-fn Print.code_baseline(t: Print) -> f32 { t.m.type.code_line - 3.0 }
+fn Print.code_baseline(t: Print) -> f32 { t.code_line - 3.0 }

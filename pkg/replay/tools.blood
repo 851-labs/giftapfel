@@ -589,7 +589,6 @@ pub fn turn<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Tu
 priv fn steer<Msg>(mut k: Tools, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs { ui.WindowHost, ui.ProbeHost, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     let sleep = SLEEP_MS
-    w.set_dress(kit.MAC.dress())
     k.pace(mut w)
     if !k.hot.is_empty() {
         sleep = 50

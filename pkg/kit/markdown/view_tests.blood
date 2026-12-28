@@ -54,11 +54,11 @@ test "code in a text copies from its button, and its long lines move sideways or
     let d = desk_of(State.new("Before\n\n```\n$long\n```"))
     d.use("Copy")
     assert d.scene.clipboard == long
-    let one = d.page.view.height(mut d.scene.slab.v, 600.0, kit.Metrics {})
+    let one = d.page.view.height(mut d.scene.slab.v, 600.0)
     d.send(.Wheel { x: 100.0, y: 110.0, dx: 90.0, dy: 0.0, precise: true })
     assert d.page.view.slid.values().any({ x => x == 90.0 })
     d.use("Wrap")
-    assert d.page.view.slid.is_empty() && d.page.view.height(mut d.scene.slab.v, 600.0, kit.Metrics {}) > one
+    assert d.page.view.slid.is_empty() && d.page.view.height(mut d.scene.slab.v, 600.0) > one
 }
 
 test "a table that is too wide moves sideways under the wheel, and one that fits does not" {

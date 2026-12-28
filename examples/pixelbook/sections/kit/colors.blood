@@ -20,7 +20,7 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
     swatches(
         mut v, "Fills",
         [
-            ("Strong", p.fill_strong), ("Fill", p.fill), ("Weak", p.fill_weak), ("Hover", p.hover), ("Press", p.press)
+            ("Strong", p.fill_strong), ("Fill", p.fill), ("Weak", p.fill_weak)
             ("Separator", p.separator)
         ],
         r, p

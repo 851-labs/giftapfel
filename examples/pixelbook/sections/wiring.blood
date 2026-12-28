@@ -9,7 +9,7 @@ const KIT: str = "pkg/kit"
 struct Section {
     /// The folder of the package that the section is about. The sidebar and the toolbar show it.
     package: str = KIT
-    id: str, title: str, symbol: kit.Symbol, words: str = ""
+    id: str, title: str, symbol: str, words: str = ""
     /// Draws the groups of the section.
     draw: fn(Live, Room, kit.Palette, mut ui.View<LiveMsg>) -> ()
     /// Has materials of macOS, which lie under all that Metal draws. So nothing opaque lies under its groups.
@@ -21,105 +21,105 @@ struct Section {
 fn catalog() -> Vec<Section> {
     [
         Section {
-            package: "pkg/giftapfel", id: "frames", clear: true, title: "Window with Panes", symbol: .Macwindow
+            package: "pkg/giftapfel", id: "frames", clear: true, title: "Window with Panes", symbol: "macwindow"
             words: "sidebar inspector divider resize toolbar frame"
             draw: { l, r, p, mut v =>
                 part(mut v, "frames", LiveMsg.Frames) { mut v => frames.draw(l.frames, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/giftapfel", id: "headers", title: "Toolbars", symbol: .RectangleSplit2x1
+            package: "pkg/giftapfel", id: "headers", title: "Toolbars", symbol: "rectangle.split.2x1"
             words: "title subtitle hover blur scroll edge glass"
             draw: { l, r, p, mut v =>
                 part(mut v, "headers", LiveMsg.Headers) { mut v => headers.draw(l.headers, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "pushes", title: "Push Buttons", symbol: .ButtonHorizontal
+            package: "pkg/ui", id: "pushes", title: "Push Buttons", symbol: "button.horizontal"
             words: "native appkit default danger glass"
             draw: { l, r, p, mut v =>
                 part(mut v, "pushes", LiveMsg.Pushes) { mut v => pushes.draw(l.pushes, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "segments", title: "Segments", symbol: .RectangleSplit3x1
+            package: "pkg/ui", id: "segments", title: "Segments", symbol: "rectangle.split.3x1"
             words: "native appkit tabs any momentary"
             draw: { l, r, p, mut v =>
                 part(mut v, "segments", LiveMsg.Segments) { mut v => segments.draw(l.segments, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "switches", title: "Switches, Checkboxes and Radios", symbol: .Switch2
+            package: "pkg/ui", id: "switches", title: "Switches, Checkboxes and Radios", symbol: "switch.2"
             words: "native appkit toggle"
             draw: { l, r, p, mut v =>
                 part(mut v, "switches", LiveMsg.Switches) { mut v => switches.draw(l.switches, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "levels", title: "Sliders, Steppers and Progress", symbol: .SliderHorizontal3
+            package: "pkg/ui", id: "levels", title: "Sliders, Steppers and Progress", symbol: "slider.horizontal.3"
             words: "native appkit spinner bar"
             draw: { l, r, p, mut v =>
                 part(mut v, "levels", LiveMsg.Levels) { mut v => levels.draw(l.levels, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "popups", title: "Pop-ups and Pull-downs", symbol: .ChevronUpChevronDown
+            package: "pkg/ui", id: "popups", title: "Pop-ups and Pull-downs", symbol: "chevron.up.chevron.down"
             words: "native appkit menu choice"
             draw: { l, r, p, mut v =>
                 part(mut v, "popups", LiveMsg.Popups) { mut v => popups.draw(l.popups, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "asks", title: "Menus, Alerts and Dialogs", symbol: .ExclamationmarkBubble
+            package: "pkg/ui", id: "asks", title: "Menus, Alerts and Dialogs", symbol: "exclamationmark.bubble"
             words: "native appkit context open save question"
             draw: { l, r, p, mut v =>
                 part(mut v, "asks", LiveMsg.Asks) { mut v => asks.draw(l.asks, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "liquid", title: "Liquid Glass", symbol: .Sparkles
+            package: "pkg/ui", id: "liquid", title: "Liquid Glass", symbol: "sparkles"
             words: "native clear tint group flow"
             draw: { l, r, p, mut v =>
                 part(mut v, "liquid", LiveMsg.Liquid) { mut v => liquid.draw(l.liquid, r, p, mut v) }
             }
         }
         Section {
-            package: "pkg/ui", id: "matter", clear: true, title: "Materials", symbol: .SquareStack3dUp
+            package: "pkg/ui", id: "matter", clear: true, title: "Materials", symbol: "square.stack.3d.up"
             words: "native blur sidebar popover"
             draw: { l, r, p, mut v =>
                 part(mut v, "matter", LiveMsg.Matter) { mut v => matter.draw(l.matter, r, p, mut v) }
             }
         }
         Section {
-            id: "typography", title: "Typography", symbol: .Textformat
+            id: "typography", title: "Typography", symbol: "textformat"
             words: "font type text"
             draw: { l, r, p, mut v =>
                 part(mut v, "typography", LiveMsg.Typography) { mut v => typography.draw(l.typography, r, p, mut v) }
             }
         }
         Section {
-            id: "fields", title: "Text Fields", symbol: .CharacterCursorIbeam
+            id: "fields", title: "Text Fields", symbol: "character.cursor.ibeam"
             words: "input area multiline problem"
             draw: { l, r, p, mut v =>
                 part(mut v, "fields", LiveMsg.Fields) { mut v => fields.draw(l.fields, r, p, mut v) }
             }
         }
         Section {
-            id: "lists", title: "Lists", symbol: .ListBullet
+            id: "lists", title: "Lists", symbol: "list.bullet"
             words: "virtual rows selection multiple headers"
             draw: { l, r, p, mut v =>
                 part(mut v, "lists", LiveMsg.Lists) { mut v => lists.draw(l.lists, r, p, mut v) }
             }
         }
         Section {
-            id: "scrolling", title: "Scroll Views", symbol: .Scroll
+            id: "scrolling", title: "Scroll Views", symbol: "scroll"
             words: "scrollbar overflow"
             draw: { l, r, p, mut v =>
                 part(mut v, "scrolling", LiveMsg.Scrolling) { mut v => scrolling.draw(l.scrolling, r, p, mut v) }
             }
         }
         Section {
-            id: "markdown", title: "Markdown", symbol: .TextAlignleft
+            id: "markdown", title: "Markdown", symbol: "text.alignleft"
             words: "document text headings lists tables links"
             draw: { l, r, p, mut v =>
                 part(mut v, "markdown", LiveMsg.Markdown) { mut v => markdown.draw(l.markdown, r, p, mut v) }
@@ -127,21 +127,21 @@ fn catalog() -> Vec<Section> {
         }
         Section {
             id: "code", title: "Code",
-            symbol: .ChevronLeftForwardslashChevronRight
+            symbol: "chevron.left.forwardslash.chevron.right"
             words: "source syntax"
             draw: { l, r, p, mut v =>
                 part(mut v, "code", LiveMsg.Code) { mut v => code.draw(l.code, r, p, mut v) }
             }
         }
         Section {
-            id: "colors", title: "Colors", symbol: .Paintpalette
+            id: "colors", title: "Colors", symbol: "paintpalette"
             words: "palette ink accent"
             draw: { l, r, p, mut v =>
                 part(mut v, "colors", LiveMsg.Colors) { mut v => colors.draw(l.colors, r, p, mut v) }
             }
         }
         Section {
-            id: "symbols", title: "Symbols", symbol: .StarSquareOnSquare
+            id: "symbols", title: "Symbols", symbol: "star.square.on.square"
             words: "icons sf symbols"
             draw: { l, r, p, mut v =>
                 part(mut v, "symbols", LiveMsg.Symbols) { mut v => symbols.draw(l.symbols, r, p, mut v) }
@@ -149,7 +149,7 @@ fn catalog() -> Vec<Section> {
         }
         Section {
             id: "motion", title: "Motion",
-            symbol: .PointTopleftDownToPointBottomrightCurvepath
+            symbol: "point.topleft.down.to.point.bottomright.curvepath"
             words: "spring animation"
             draw: { l, r, p, mut v =>
                 part(mut v, "motion", LiveMsg.Motion) { mut v => motion.draw(l.motion, r, p, mut v) }
@@ -173,7 +173,7 @@ priv fn part<M>(
     }) { mut v => body(mut v) }
 }
 fn Section.room(c: Section, w: f32, l: Live) -> Room {
-    Room { w, id: c.id.clone(), codes: l.codes }
+    Room { w, id: c.id.clone(), codes: l.codes, clear: c.clear }
 }
 struct Live {
     codes: Codes = Codes {}

@@ -187,21 +187,21 @@ priv fn State.menu(s: State, link: Option<u32>) -> ui.Menu<Msg> {
     if link is .Some(i) && i.to_u64() < s.doc.links.len() && s.doc.note_at(s.doc.links[i.to_u64()]) == 0 {
         let to = s.doc.links[i.to_u64()].clone()
         m.item("Open Link", .Act(.Follow { to: to.clone(), me: ui.Id.none() }))
-        kit.menu_symbol(mut m, .Safari)
+        m.symbol("safari")
         m.item("Copy Link", .CopyLink(to))
-        kit.menu_symbol(mut m, .Link)
+        m.symbol("link")
         m.line()
     }
     m.item("Copy", .Copy(.Words))
-    kit.menu_symbol(mut m, .DocOnDoc)
+    m.symbol("doc.on.doc")
     m.enabled(!s.selected().is_empty())
     if s.reads is .Markdown {
         m.item("Copy as Markdown", .Copy(.Markdown))
-        kit.menu_symbol(mut m, .DocOnDoc)
+        m.symbol("doc.on.doc")
         m.enabled(!s.selected().is_empty())
     }
     m.item("Select All", .SelectAll)
-    kit.menu_symbol(mut m, .SelectionPinInOut)
+    m.symbol("selection.pin.in.out")
     m
 }
 /// The code in block `block`.
@@ -211,11 +211,11 @@ pub fn Doc.code_in(d: Doc, block: u64) -> Option<str> {
 }
 
 /// Lays it out `w` wide, and answers how tall it is.
-priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> (Laid, f32) {
+priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32) -> (Laid, f32) {
     let laid = Laid {}
     // Wrapped text goes by its words and width, so texts that say the same may share it.
     let set = Setting { id: 0, wrapped: s.wrapped, slid: s.slid }
-    let end = lay_blocks(mut v, set, mut laid, Column { doc: s.doc, w, print: Print.of(m).for_style(s.doc.style) }, 0, s.doc.blocks.len(), 0.0)
+    let end = lay_blocks(mut v, set, mut laid, Column { doc: s.doc, w, print: Print.of(s.doc.style) }, 0, s.doc.blocks.len(), 0.0)
     if s.doc.blocks.len() == 1 && s.doc.blocks[0].kind is .Detail {
         // Code alone has no space around it.
         laid.bodies[0].y = 0.0
@@ -223,9 +223,9 @@ priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) ->
     }
     (move laid, std.f32.ceil(end))
 }
-/// How tall `draw` comes out with the theme's type, `p.m`.
-pub fn State.height(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> f32 {
-    let (laid, h) = s.lay(mut v, w, m)
+/// How tall `draw` comes out.
+pub fn State.height<M>(s: State, mut v: ui.View<M>, w: f32) -> f32 {
+    let (laid, h) = s.lay(mut v, w)
     laid.give_back(mut v)
     h
 }
@@ -237,7 +237,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f
 }
 /// The same where only what is between `low` and `high`, from its top, can be seen. The rest isn't drawn.
 pub fn State.draw_seen(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f32, low: f32, high: f32) -> f32 {
-    let (laid, h) = s.lay(mut v, w, p.m)
+    let (laid, h) = s.lay(mut v, w)
     // Words fade in, but not with Reduce Motion.
     let n = s.births.len()
     let comes = n > 0 && s.births[n - 1].at + FADE > v.now_ns && !v.look().reduce_motion

@@ -65,7 +65,7 @@ priv fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim
             }
             .Missing => v.col("middle", middle) { mut v =>
                 let ink = ui.IconTint.Color { color: p.secondary }
-                v.system_symbol("photo", kit.Symbol.Photo.name(), 26.0, 14.5, ui.SYMBOL_REGULAR, ink)
+                v.system_symbol("photo", "photo", 26.0, 14.5, ui.SYMBOL_REGULAR, ink)
             }
         }
         // The image starts half a point in, and the edge lies half on the page.

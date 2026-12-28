@@ -3,24 +3,15 @@ namespace kit.motion_tests
 
 const MS: u64 = 1_000_000u64
 
-test "the slowest spring still rests in time across a whole window" {
-    for m in [kit.Motion {}, kit.Motion { slow: true }] {
-        for s in [kit.LAYOUT, kit.MORPH, kit.FADE] {
-            assert motion.settle_after(motion.segment(m.spring(s), 0.0, 0.0, 1400.0), 0.01) < motion.MAX_SETTLE
-        }
-    }
-}
-
 test "layout moves in and out on one spring" {
     let t = kit.Motion {}.token()
     assert t.enter == t.exit
 }
 
-test "with less motion rows only fade" {
-    let s = kit.Motion { calm: true }.row(ui.Style {})
-    assert s.fade_enter && s.fade_exit && !s.fold && !s.animate && s.resize is .None && s.lift == 0.0
-    let box = kit.Motion { calm: true }.shared(ui.Style {})
-    assert box.fade_enter && box.fade_exit && box.enter_after > 0.0 && !box.animate && box.resize is .None
+test "with less motion nothing travels" {
+    let calm = kit.palette_of(ui.Look { reduce_motion: true, ..ui.Look.standard(false) })
+    assert calm.moves(kit.GROW).enter == kit.STILL && kit.Motion { calm: true }.token().exit == kit.STILL
+    assert kit.palette(false).moves(kit.GROW) == kit.GROW
 }
 
 @derive(Copy) enum Msg { Open(bool), Hold(Option<f32>), Size(f32) }

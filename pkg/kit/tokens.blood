@@ -1,5 +1,4 @@
 /// Colors, type, spacing and motion. Views take these and never write a number of their own.
-/// The constants are the Mac's values. A control takes what its theme says from the palette instead: see theme.blood.
 namespace kit
 
 /// The colors of one frame. `kit.palette_of(v.look())` follows the Mac: its appearance, accent and
@@ -23,26 +22,16 @@ pub struct Palette {
     pub window: ui.Color
     /// Behind a page or an image that doesn't fill its space (underPageBackgroundColor).
     pub under_page: ui.Color
-    /// The sidebar and the inspector.
-    pub pane: ui.Color
-    /// The opaque color that the view lies on: `content`, or `pane` after `on_pane`. For what covers a part of it.
-    pub lies_on: ui.Color
-    pub separator: ui.Color
+        pub separator: ui.Color
     /// A quiet fill: a control at rest, a hovered row (tertiarySystemFill).
     pub fill: ui.Color
     /// systemFill.
     pub fill_strong: ui.Color
     /// quaternarySystemFill, for large areas.
     pub fill_weak: ui.Color
-    /// The toolbar's highlight under the pointer, and under a press.
-    pub hover: ui.Color
-    pub press: ui.Color
     /// The face of a standard control (controlColor).
     pub control: ui.Color
     pub accent: ui.Color
-    /// The symbols of the places in a side bar. AppKit draws them in the accent, but in dark the Mac's own blue is the
-    /// brighter `systemBlue` there.
-    pub place: ui.Color
     pub on_accent: ui.Color
     /// A selected row in the list that has the keyboard, and in one that doesn't. See `Palette.selection`.
     pub selected: ui.Color
@@ -55,8 +44,6 @@ pub struct Palette {
     pub focus: ui.Color
     pub find: ui.Color
     pub red: ui.Color
-    /// Words on red.
-    pub on_red: ui.Color
     pub orange: ui.Color
     pub yellow: ui.Color
     pub green: ui.Color
@@ -65,51 +52,66 @@ pub struct Palette {
     pub pink: ui.Color
     pub cyan: ui.Color
     pub purple: ui.Color
-    /// The ground of a text field, and of a tip.
+    /// The ground of a text field.
     pub field: ui.Color
-    pub tip: ui.Color
-    /// The thumb of `tabs` in light mode.
-    pub thumb: ui.Color
-    /// What a page draws behind itself in a theme with its own `content`: the window has the Mac's.
-    pub ground: Option<ui.Color>
-    /// What content fades into where it scrolls under a bar.
-    pub edge: ui.Color
-    /// Over the window behind a dialog.
-    pub scrim: ui.Color
-    /// What fills a bar or a ring in a window behind others.
-    pub idle: ui.Color
-    /// See `Hue`.
-    pub hues: [u32; 8]
     pub code: CodeInks
-    /// The terminal's colors as 0xRRGGBB. See `Palette.ansi_color`.
-    pub ansi: [u32; 16]
-    /// Radii, type, sizes and motion.
-    pub m: Metrics
     /// The window has the keyboard.
     pub key: bool = true
-    /// The window looks active, as its title bar does.
-    pub active: bool = true
     pub contrast: bool = false
     pub reduce_motion: bool = false
     pub reduce_transparency: bool = false
-    /// Say with a shape too what a color says.
-    pub differentiate: bool = false
-    pub overlay_scrollers: bool = true
 }
 
-/// The colors for how the Mac looks now, in the Mac's own theme: `kit.palette_of(v.look())`.
-pub fn palette_of(look: ui.Look) -> Palette { MAC.palette(look) }
+/// The colors of source code: `p.code`.
+@derive(Copy)
+pub struct CodeInks {
+    pub keyword: ui.Color
+    pub string: ui.Color
+    pub number: ui.Color
+    /// The name of a type.
+    pub kind: ui.Color
+    pub call: ui.Color
+    pub comment: ui.Color
+}
+
+/// The colors for how the Mac looks now: `kit.palette_of(v.look())`. Make them once in each draw, since the look can
+/// change.
+pub fn palette_of(look: ui.Look) -> Palette {
+    let dark = look.dark
+    let c = look.colors
+    let full = ui.Color.from_rgb(if dark { 0xFFFFFF } else { 0x000000 }, 1.0)
+    let content = c.text_background
+    let pink = ui.Color.from_rgb(if dark { 0xFF375F } else { 0xFF2D55 }, 1.0)
+    let cyan = ui.Color.from_rgb(if dark { 0x00D2E0 } else { 0x00C3D0 }, 1.0)
+    let purple = ui.Color.from_rgb(if dark { 0xDB34F2 } else { 0xCB30E0 }, 1.0)
+    Palette {
+        dark, full, label: c.label, secondary: c.secondary_label, tertiary: c.tertiary_label
+        quaternary: c.quaternary_label, placeholder: c.placeholder_text, disabled: c.disabled_control_text
+        link: c.link, content, window: c.window_background, under_page: c.under_page_background
+        separator: c.separator, fill: c.tertiary_system_fill
+        fill_strong: c.system_fill, fill_weak: c.quaternary_system_fill, control: c.control, accent: c.accent
+        on_accent: c.alternate_selected_control_text, selected: c.selected_content_background
+        on_selected: c.alternate_selected_control_text, selected_quiet: c.unemphasized_selected_content_background
+        text_selection: c.selected_text_background, text_selection_quiet: c.unemphasized_selected_text_background
+        focus: c.keyboard_focus_indicator, find: c.find_highlight, red: c.red, orange: c.orange, yellow: c.yellow
+        green: c.green, blue: c.blue, pink, cyan, purple
+        field: ui.Color.from_rgb(if !dark { 0xFFFFFF } else if look.contrast { 0x0D0D0D } else { 0x171717 }, 1.0)
+        code: CodeInks {
+            keyword: pink, string: c.red, number: c.blue, kind: cyan, call: purple
+            comment: ui.Color.over_srgb(content, full, if dark { 0.55 } else { 0.5 })
+        }
+        key: look.key, contrast: look.contrast, reduce_motion: look.reduce_motion
+        reduce_transparency: look.reduce_transparency
+    }
+}
 
 /// The colors of a plain Mac with the blue accent, for tests. An app uses `palette_of`.
 pub fn palette(dark: bool) -> Palette { palette_of(ui.Look.standard(dark)) }
 
-/// The theme's ink at `a`: how macOS mixes every quiet fill. The Mac's is black on light and white on dark.
+/// Black on light and white on dark, at `a`: how macOS mixes every quiet fill.
 pub fn Palette.ink(p: Palette, a: f32) -> ui.Color { p.full.with_alpha(a) }
 /// `ink` already mixed into the content, for shapes that overlap.
 pub fn Palette.tone(p: Palette, a: f32) -> ui.Color { ui.Color.over_srgb(p.content, p.ink(1.0), a) }
-pub fn white(a: f32) -> ui.Color { ui.Color.from_rgb(0xFFFFFF, a) }
-pub fn black(a: f32) -> ui.Color { ui.Color.from_rgb(0x000000, a) }
-
 /// The labels for text that sits on a system material instead of the content. There AppKit adds
 /// light to the material, or takes it away in light mode, so the quieter labels keep their distance
 /// from whatever shows through. A flat color can do that for one brightness, so these are exact
@@ -125,29 +127,7 @@ priv fn Palette.over(p: Palette, first: f32, second: f32, third: f32, fourth: f3
 }
 /// For the sidebar and the inspector: `let p = p.on_pane()`.
 pub fn Palette.on_pane(p: Palette) -> Palette {
-    let p = Palette { lies_on: p.pane, ..p }
     if p.dark { p.over(0.9, 0.36, 0.235, 0.175) } else { p.over(0.75, 0.43, 0.325, 0.27) }
-}
-/// For glass, where the quieter labels light up what is under them, or darken it in light mode. They do so as
-/// much as AppKit's, but secondary text goes further: it has a contrast of 4.5 over the pages of the theme.
-pub fn Palette.on_glass(p: Palette) -> Palette {
-    let full = p.label.vibrant()
-    // How bright the ink is, from 0 to 1 as sRGB has it. Less than white or black needs more of itself.
-    let ink = std.f32.sqrt(luminance(full))
-    let secondary = full.with_alpha(if p.dark { 0.5 / ink } else { 0.56 / (1.0 - ink) })
-    if p.contrast || p.reduce_transparency { return Palette { secondary, ..p } }
-    if p.dark {
-        // Added to light glass, a full label would lose its color. AppKit lays it over the glass, and so does this.
-        Palette {
-            label: p.label.with_alpha(0.9), secondary, tertiary: full.with_alpha(0.21)
-            quaternary: full.with_alpha(0.15), ..p
-        }
-    } else {
-        Palette {
-            label: full.with_alpha(0.7 / (1.0 - ink)), secondary, tertiary: full.with_alpha(0.29)
-            quaternary: full.with_alpha(0.22), ..p
-        }
-    }
 }
 /// For visual effect materials.
 pub fn Palette.on_material(p: Palette) -> Palette {
@@ -196,10 +176,15 @@ pub enum Text {
     MonoSmall
 }
 
-/// The Mac's size. A control that has a palette takes `p.size(t)`, and `p.font(t)` for the font.
-pub fn Text.size(t: Text) -> f32 { (Type {}).size(t) }
+pub fn Text.size(t: Text) -> f32 {
+    match t {
+        .LargeTitle => 26.0, .Title => 22.0, .Title2 => 17.0, .Title3 => 15.0, .Large => 14.0
+        .Headline | .Body | .Mono => BODY
+        .Callout | .MonoSmall => 12.0, .Subheadline => 11.0, .Caption | .CaptionStrong => 10.0
+    }
+}
 /// The height of one line, which is what the engine lays it out with.
-pub fn Text.line(t: Text) -> f32 { line_of(t.size()) }
+pub fn Text.line(t: Text) -> f32 { std.f32.round(t.size() * ASCENT) + std.f32.round(t.size() * DESCENT) }
 /// The weight that belongs to the style, for `Text.weight` and its kind.
 pub fn Text.face(t: Text) -> u8 {
     match t {
@@ -208,47 +193,21 @@ pub fn Text.face(t: Text) -> u8 {
         | .Caption => ui.FACE_REGULAR
     }
 }
-/// For what is drawn without a palette. Otherwise use `p.font(t)`, which follows the theme.
 pub fn Text.font(t: Text) -> ui.Font { ui.Font.sized(t.size(), t.face()) }
 /// The same size in another weight: `kit.Text.Body.weight(ui.FACE_MEDIUM)`.
 pub fn Text.weight(t: Text, face: u8) -> ui.Font { ui.Font.sized(t.size(), face) }
-/// The style on the middle of its box, in the regular weight or another.
-pub fn Text.centered(t: Text, face: u8 = ui.FACE_REGULAR) -> ui.Font { ui.Font.aligned(t.size(), face, .Center) }
 
-/// What controls write in, for sizes of symbols and widths. Text itself takes `Text.Body.font()`.
+// The same, where there is a palette: `p.font(.Body)`.
+
+pub fn Palette.line(p: Palette, t: Text) -> f32 { t.line() }
+pub fn Palette.font(p: Palette, t: Text) -> ui.Font { t.font() }
+pub fn Palette.weight(p: Palette, t: Text, face: u8) -> ui.Font { t.weight(face) }
+/// The style on the middle of its box.
+pub fn Palette.centered(p: Palette, t: Text) -> ui.Font { ui.Font.aligned(t.size(), t.face(), .Center) }
+
+/// The size of most text.
 pub const BODY: f32 = 13.0
-/// For a button that covers something drawn by hand: its words are read aloud and not seen.
-const HIDDEN: ui.Font = ui.Font { size_pt: 0.0, scale: 0.0, explicit_face: true }
-
-// Space
-
-/// Between things and around them: steps of 4, with 2 for what belongs together.
-/// A length copied from an AppKit control that is off these steps gets a constant of its own.
-pub const SPACE_XXS: f32 = 2.0
-pub const SPACE_XS: f32 = 4.0
-pub const SPACE_S: f32 = 8.0
-pub const SPACE_M: f32 = 12.0
-pub const SPACE_L: f32 = 16.0
-pub const SPACE_XL: f32 = 24.0
 
 pub const TOOLBAR_HEIGHT: f32 = 52.0
-const SIDEBAR_ROW: f32 = 27.0
-pub const LIST_ROW: f32 = 24.0
-/// The height of what is in a toolbar on the Mac. In a theme it is `p.m.toolbar_control`.
-pub const TOOLBAR_CONTROL: f32 = 36.0
-const CHECK_BOX: f32 = 16.0
-const MENU_ROW: f32 = 28.0
-pub const COLUMN_WIDTH: f32 = 736.0
-
-// Corners. All of them bend like those of macOS, as every round corner does.
-
-/// Small controls and marks inside a row.
-const RADIUS_SMALL: f32 = 4.0
-/// Text fields and tips.
+/// The corners of a text field.
 const RADIUS_FIELD: f32 = 5.0
-/// Segments and pop-up buttons.
-const RADIUS_CONTROL: f32 = 6.0
-pub const RADIUS_ROW: f32 = 8.0
-/// The panel around a group of rows.
-pub const RADIUS_GROUP: f32 = 12.0
-pub const RADIUS_PANEL: f32 = 14.0

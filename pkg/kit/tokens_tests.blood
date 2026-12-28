@@ -112,14 +112,6 @@ test "A selection is gray unless its list and window have the keyboard" {
     let behind = kit.palette_of(ui.Look { key: false, ..ui.Look.standard(true) })
     assert behind.selection(true).fill == p.selected_quiet && behind.selected_text(true) == p.text_selection_quiet
 }
-test "Increase Contrast makes the fill of every control stronger" {
-    let fills = [kit.CONTROL, kit.CONTROL_PRESSED, kit.CONTROL_OFF, kit.WELL, kit.WELL_PRESSED, kit.WELL_OFF, kit.DIM]
-    for dark in [false, true] {
-        let usual = kit.palette(dark)
-        let strong = kit.palette_of(ui.Look { contrast: true, ..ui.Look.standard(dark) })
-        for f in fills { assert strong.shade(f).a > usual.shade(f).a * 1.8 }
-    }
-}
 /// Pixels of AppKit's own labels, read from captures on macOS 27: the material, then label to quaternary.
 test "Labels on materials land on AppKit's pixels" {
     let pane: [(bool, [f64; 5]); 2] = [

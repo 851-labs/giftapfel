@@ -23,17 +23,17 @@ pub fn start() -> State {
         plants: kit.list.State.new("Garden", many: true, empty: "Nothing Grows Here")
         items: [
             kit.list.Item.header("beds", "Raised Beds")
-            kit.list.Item { detail: "6 plants", ..kit.list.Item.new("tomato", "Tomatoes", .Tag) }
-            kit.list.Item { detail: "12 plants", ..kit.list.Item.new("lettuce", "Lettuce", .Tag) }
-            kit.list.Item.new("carrot", "Carrots", .Tag)
-            kit.list.Item { note: "Not before the last frost", ..kit.list.Item.new("basil", "Basil", .Clock) }
+            kit.list.Item { detail: "6 plants", ..kit.list.Item.new("tomato", "Tomatoes", "tag") }
+            kit.list.Item { detail: "12 plants", ..kit.list.Item.new("lettuce", "Lettuce", "tag") }
+            kit.list.Item.new("carrot", "Carrots", "tag")
+            kit.list.Item { note: "Not before the last frost", ..kit.list.Item.new("basil", "Basil", "clock") }
             kit.list.Item.header("trees", "Trees")
-            kit.list.Item.new("apple", "Apple", .Tag)
-            kit.list.Item.new("pear", "Pear", .Tag)
-            kit.list.Item { kind: .Off, detail: "Next year", ..kit.list.Item.new("plum", "Plum", .Tag) }
+            kit.list.Item.new("apple", "Apple", "tag")
+            kit.list.Item.new("pear", "Pear", "tag")
+            kit.list.Item { kind: .Off, detail: "Next year", ..kit.list.Item.new("plum", "Plum", "tag") }
             kit.list.Item.header("pots", "Pots")
-            kit.list.Item.new("mint", "Mint", .Tag)
-            kit.list.Item.new("lemon", "Lemon", .Tag)
+            kit.list.Item.new("mint", "Mint", "tag")
+            kit.list.Item.new("lemon", "Lemon", "tag")
         ]
         long: kit.list.State.new("Entries"), none: kit.list.State.new("Results", empty: "No Results")
     }
@@ -83,7 +83,7 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
 @inline
 priv fn well(mut v: ui.View<Msg>, p: kit.Palette, h: f32, body: (mut ui.View<Msg>) -> ()) {
     let look = v.style(ui.Style {
-        bg: .Some(p.content), radius: p.m.radii.row, clip_children: true, border_w: 1.0, border: .Some(p.separator)
+        bg: .Some(p.content), radius: 8.0, clip_children: true, border_w: 1.0, border: .Some(p.separator)
     })
     let g = v.open_stack("well", ui.Box { w: .Fixed(W), h: .Fixed(h), style: look })
     body(mut v)

@@ -47,3 +47,11 @@ pub fn ornament<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, bo
     close_place(mut v, move g)
     v.decorative()
 }
+/// An SF Symbol with its middle at `x` across the open group and halfway down it. VoiceOver doesn't hear of it.
+pub fn symbol_at<Msg>(mut v: ui.View<Msg>, key: str, name: str, x: f32, size: f32, ink: ui.Color) {
+    let side = std.num.min(28.0, x * 2.0)
+    v.col(key, ui.Box { h: .Fill, justify: .Center, style: v.style(ui.Style { pad: ui.Insets { left: x - side / 2.0 } }) }) { mut v =>
+        v.decorative()
+        v.system_symbol("image", name, side, size, ui.SYMBOL_REGULAR, .Color { color: ink })
+    }
+}

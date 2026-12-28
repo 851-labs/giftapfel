@@ -71,7 +71,7 @@ fn code_text(mut v: ui.View<CodeMsg>, r: Room, name: str, p: kit.Palette) {
     let wide = r.wide() - 28.0
     let full: f32 = 0.0
     v.scope("text", { (move m: kit.markdown.Msg) -> CodeMsg => .Text { of: of.clone(), does: move m } }) { mut v =>
-        full = o.text.height(mut v, wide, p.m)
+        full = o.text.height(mut v, wide)
     }
     let look = v.style(ui.Style { bg: .Some(p.ink(if p.dark { 0.05 } else { 0.03 })), clip_children: true })
     v.stack("well", ui.Box { h: .Fixed(((full + 28.0) * shown).round()), style: look }) { mut v =>
