@@ -5,6 +5,7 @@
 //   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  wait:MS  shot:FILE  where  light  dark  size:W,H  desk  quit
 //   click:X,Y  click:X,Y,2  click:X,Y,cmd  key:down  key:cmd+shift+n  type:WORDS
 //   window:N
+// While an alert or another sheet is open, keys and the pointer go to it, and places are from its top left.
 // `window:2` is for the second oldest window of the app from then on. `where` says how large it is.
 // A `click` can be a double one, or have keys held. In `type`, `_` is a space.
 // `swipe` is one of two fingers on a trackpad, in eight steps with a beginning and an end.
@@ -39,7 +40,9 @@ static bool shoot_both(NSWindow *front, NSWindow *back, NSString *file) {
     NSMutableArray<NSWindow *> *all = [NSMutableArray arrayWithObjects:front, back, nil];
     for (NSNumber *n in [NSWindow windowNumbersWithOptions:0].reverseObjectEnumerator) {
         NSWindow *w = [NSApp windowWithWindowNumber:n.integerValue];
-        if (w && front.attachedSheet && w != front && w != back) [all insertObject:w atIndex:0];
+        // Another window of the app would stand in front of it.
+        bool other = w.sheetParent != front && (w.styleMask & NSWindowStyleMaskTitled);
+        if (w && front.attachedSheet && !other && w != front && w != back) [all insertObject:w atIndex:0];
     }
     const void *ids[16];
     CFIndex n = 0;
@@ -63,6 +66,7 @@ static bool shoot_both(NSWindow *front, NSWindow *back, NSString *file) {
 }
 - (void)send:(NSEventType)type in:(NSWindow *)w { [self send:type in:w flags:0 clicks:1]; }
 - (void)send:(NSEventType)type in:(NSWindow *)w flags:(NSEventModifierFlags)flags clicks:(NSInteger)clicks {
+    w = w.attachedSheet ?: w;
     NSPoint p = NSMakePoint(self.spot.x, w.frame.size.height - self.spot.y);
     NSEvent *e = [NSEvent mouseEventWithType:type location:p modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
         windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:type == NSEventTypeMouseMoved ? 0 : clicks
@@ -75,6 +79,7 @@ static NSEventModifierFlags flags_of(NSString *names) {
 }
 /// Presses a key by its name, or one letter.
 - (void)key:(NSString *)name flags:(NSEventModifierFlags)flags in:(NSWindow *)w {
+    w = w.attachedSheet ?: w;
     static NSDictionary<NSString *, NSArray *> *named;
     if (!named) named = @{ @"up": @[@126, @"\uF700"], @"down": @[@125, @"\uF701"], @"left": @[@123, @"\uF702"], @"right": @[@124, @"\uF703"],
         @"home": @[@115, @"\uF729"], @"end": @[@119, @"\uF72B"], @"return": @[@36, @"\r"], @"escape": @[@53, @"\x1b"],
