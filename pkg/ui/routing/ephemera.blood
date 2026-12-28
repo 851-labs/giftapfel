@@ -25,9 +25,6 @@ pub struct Preedit {
     len: u32
     cursor_start: u32
     cursor_end: u32
-    doc_rev: u64 = 0
-    start: u64 = 0
-    end: u64 = 0
 }
 
 /// How far the scroll view `id` has moved its content up (`y`) and left (`x`).
@@ -175,7 +172,6 @@ pub struct Ephemera {
     preedit: Option<ui.engine.Preedit>
     preedit_bytes: Vec<u8>
     /// Bound at composition start; later frames can clip the pane out.
-    preedit_document: Option<ui.authority.Owner> = .None
     cancel_ime: bool = false
     /// The selections of the last fields that lost the keyboard, the newest first.
     left: [Option<Selection>; 4] = [.None, .None, .None, .None]
@@ -383,7 +379,6 @@ pub fn Ephemera.select(mut e: ui.engine.Ephemera, field: ui.Id, anchor: u32, hea
 pub fn Ephemera.clear_preedit(mut e: ui.engine.Ephemera) -> bool {
     let had = e.preedit is .Some(_)
     e.preedit = Option<ui.engine.Preedit>.None
-    e.preedit_document = .None
     e.preedit_bytes.clear()
     had
 }
@@ -400,18 +395,13 @@ pub fn Ephemera.take_commit_preedit(mut e: ui.engine.Ephemera, field: ui.Id) -> 
 /// `cursor_start..cursor_end` (UTF-8 byte offsets, normalized and clamped to `utf8.len`).
 /// An empty slice clears the preedit. Returns true when anything changed.
 pub fn Ephemera.set_preedit(mut e: ui.engine.Ephemera, field: ui.Id, utf8: [u8], cursor_start: u32, cursor_end: u32) -> bool {
-    set_marked(mut e, field, utf8, cursor_start, cursor_end, 0, 0, 0)
-}
-
-fn set_marked(mut e: Ephemera, field: ui.Id, utf8: [u8], cursor_start: u32, cursor_end: u32,
-    doc_rev: u64, start: u64, end: u64) -> bool {
     if utf8.len == 0u64 { return e.clear_preedit() }
     let len: u32 = if utf8.len > 4294967295u64 { 4294967295u32 } else { utf8.len.to_u32() }
     let s0 = if cursor_start > len { len } else { cursor_start }
     let e0 = if cursor_end > len { len } else { cursor_end }
     let cs = if s0 <= e0 { s0 } else { e0 }
     let ce = if s0 <= e0 { e0 } else { s0 }
-    let next = ui.engine.Preedit { field, len, cursor_start: cs, cursor_end: ce, doc_rev, start, end }
+    let next = ui.engine.Preedit { field, len, cursor_start: cs, cursor_end: ce }
     if e.preedit is .Some(value) && value == next && std.bytes.eq(e.preedit_bytes.view_of(), utf8) {
         return false
     }
@@ -421,22 +411,8 @@ fn set_marked(mut e: Ephemera, field: ui.Id, utf8: [u8], cursor_start: u32, curs
     } else {
         for i in 0..len.to_u64() { e.preedit_bytes.push(utf8[i]) }
     }
-    e.preedit_document = .None
     e.preedit = Option<ui.engine.Preedit>.Some { value: next }
     true
-}
-
-/// Update composition only against the same committed revision and grapheme
-/// boundaries as the owning pane. Ranges here are bytes, not IME cursor offsets.
-pub fn Ephemera.begin_preedit(mut e: Ephemera, field: ui.Id, doc: ui.doc.Document,
-    selection: ui.doc.Selection, utf8: [u8], cursor_start: u32, cursor_end: u32) -> bool {
-    if field.is_none() || e.focus != field { return false }
-    let start = std.num.min<u64>(selection.anchor, selection.caret)
-    let end = std.num.max<u64>(selection.anchor, selection.caret)
-    if start != ui.doc.boundary(doc.text(), start, .Before) || end != ui.doc.boundary(doc.text(), end, .After) {
-        return false
-    }
-    set_marked(mut e, field, utf8, cursor_start, cursor_end, doc.rev(), start, end)
 }
 
 /// Clear both the marked bytes and their range before a host sees the next
@@ -446,35 +422,6 @@ pub fn Ephemera.cancel_preedit(mut e: Ephemera) -> bool {
     if !e.clear_preedit() { return false }
     e.cancel_ime = true
     true
-}
-
-/// An edit through another pane is in the old coordinates. A deletion through
-/// an insertion point, or an insertion inside the marked span, conflicts too.
-/// A missed revision or a splice that merges a boundary is unsafe to index.
-@budget(max_heap_allocs: 0)
-pub fn Ephemera.reconcile_preedit(mut e: Ephemera, field: ui.Id, doc: ui.doc.Document,
-    delta: ui.doc.EditDelta) -> bool {
-    let .Some(mark) = e.preedit else { return false }
-    if mark.field != field || delta.rev <= mark.doc_rev { return false }
-    if mark.doc_rev != delta.rev - 1 || delta.rev != doc.rev() || mark.start > mark.end {
-        return e.cancel_preedit()
-    }
-    if delta.at > doc.len() || delta.inserted_len > doc.len() - delta.at
-        || delta.deleted_len > std.u64.MAX - delta.at { return e.cancel_preedit() }
-    let extent = delta.at + delta.deleted_len
-    let point = mark.start == mark.end
-    let deletes = delta.at < mark.end && extent > mark.start
-    let crosses = point && delta.at <= mark.start && (extent > mark.start || delta.at == mark.start)
-    if deletes || crosses { return e.cancel_preedit() }
-    let before = delta.at < mark.start || delta.at == mark.start && delta.deleted_len == 0
-    let old = ui.doc.Selection { anchor: mark.start, caret: mark.end }
-    let shifted = if before { ui.doc.remap_selection(old, delta) } else { old }
-    if ui.doc.boundary(doc.text(), shifted.anchor, .Before) != shifted.anchor
-        || ui.doc.boundary(doc.text(), shifted.caret, .After) != shifted.caret {
-        return e.cancel_preedit()
-    }
-    e.preedit = .Some(Preedit { doc_rev: delta.rev, start: shifted.anchor, end: shifted.caret, ..mark })
-    false
 }
 
 /// UTF-8 view of the active IME preedit text (empty when none is active).

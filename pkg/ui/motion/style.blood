@@ -188,10 +188,19 @@ priv fn Tracks.toward_fill(mut t: Tracks, id: ui.Id, p: ui.Prop, x: f32, v: f32,
     t.put_track(id, p, from, to, now, transition, pin)
 }
 
+/// What a surface looks like, or how fast that changes: straight linear RGBA, opacity apart.
+@derive(Copy)
+pub struct StyleTarget {
+    radius: f32 = 0.0
+    border_w: f32 = 0.0
+    fill_rgba: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    alpha: f32
+}
+
 @budget(max_heap_allocs: 0)
-fn style_target(s: ui.Style) -> ui.handoff.StyleTarget {
+fn style_target(s: ui.Style) -> ui.engine.StyleTarget {
     let color = s.bg ?? ui.Color.clear()
-    ui.handoff.StyleTarget {
+    ui.engine.StyleTarget {
         radius: ui.nonneg_f32(s.radius)
         border_w: ui.nonneg_f32(s.border_w)
         fill_rgba: [color.r, color.g, color.b, color.alpha()]
@@ -200,8 +209,8 @@ fn style_target(s: ui.Style) -> ui.handoff.StyleTarget {
 }
 
 @budget(max_heap_allocs: 0)
-fn Tracks.surface_to(mut t: Tracks, id: ui.Id, from: ui.handoff.StyleTarget,
-    velocity: ui.handoff.StyleTarget, style: ui.Style, now: u64) {
+fn Tracks.surface_to(mut t: Tracks, id: ui.Id, from: ui.engine.StyleTarget,
+    velocity: ui.engine.StyleTarget, style: ui.Style, now: u64) {
     let to = style_target(style)
     let custom = style.transition
     t.toward(id, .Radius, from.radius, velocity.radius, to.radius, now, custom)
@@ -315,7 +324,7 @@ fn Tracks.style_change(mut t: Tracks, id: ui.Id, old: ui.Style, next: ui.Style, 
         t.toward(id, .Alpha, ui.clamp01(old.opacity), 0.0, ui.clamp01(next.opacity), now, next.transition)
     }
     if t.styling || old.radius != next.radius || old.border_w != next.border_w || old.bg != next.bg {
-        let still = ui.handoff.StyleTarget { alpha: 0.0 }
+        let still = ui.engine.StyleTarget { alpha: 0.0 }
         t.surface_to(id, style_target(old), still, next, now)
     }
 }
@@ -347,7 +356,7 @@ fn Tracks.surface_at(t: Tracks, id: ui.Id, mut style: ui.Style, now: u64) {
     }
 }
 
-/// Straight linear RGBA velocity for `id` at `now`, matching `ui.handoff.StyleTarget`.
+/// Straight linear RGBA velocity for `id` at `now`, as in `StyleTarget`.
 @budget(max_heap_allocs: 0)
 fn Tracks.fill_velocity_at(t: Tracks, id: ui.Id, c: ui.Color, now: u64) -> [f32; 4] {
     let n = t.items.len()

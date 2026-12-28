@@ -1427,7 +1427,7 @@ pub enum DragKind {
     /// Pointer released while the drag was active.
     End
     /// Drag ended without a release (`Input.Cancel`, iOS blur/resize/scroll, or a new `Input.Down`).
-    /// Authority revocation, unmount, `Activate`, and `resume_morph` release the drag silently.
+    /// Authority revocation, unmount and `Activate` release the drag silently.
     Cancel
 }
 

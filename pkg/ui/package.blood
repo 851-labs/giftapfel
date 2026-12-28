@@ -1,5 +1,4 @@
-/// `ui`: the retained UI toolkit, over the pure routing, document, handoff and render kernels; `tests`
-/// holds its tests; runnable examples live in the nested `ui.examples` package under `examples/`.
+/// `ui`: the retained toolkit, over the routing and render kernels.
 /// `ffi` is the native host: `blood build` of any program in or depending on `ui` compiles `mac/*.m` (ARC only) on macOS,
 Package {
     name: "ui"
@@ -11,15 +10,12 @@ Package {
         Dep { name: "gpu", source: .Blood },
         Dep { name: "motion", source: .Blood },
         Dep { name: "ui.authority" },
-        Dep { name: "ui.doc" },
-        Dep { name: "ui.handoff" },
         Dep { name: "ui.render_plan" },
         Dep { name: "ui.tokens" },
     ]
     test_deps: [Dep { name: "verify", source: .Blood }]
     ffi: .Some { value: Ffi {
         symbols: ["blood_ui_*", "blood_mac_*"]
-        // Common C sources would root desktop callbacks even in a zero-import WebAssembly build.
         common: Link { include_dirs: ["."] }
         macos: Link {
             c_sources: ["mac/shell_mac.m", "mac/metal_mac.m", "mac/a11y_mac.m", "mac/probe_mac.m"]

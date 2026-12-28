@@ -218,7 +218,6 @@ pub struct Tracks {
     priv sizing_count: u64 = 0u64
     priv styling_count: u64 = 0u64
     priv stretching_count: u64 = 0u64
-    morph: Morph
 }
 
 /// Starts with `INITIAL_TRACK_CAP` track slots independent of `cap` (0 when `cap == 0`);
@@ -237,7 +236,6 @@ pub fn Tracks.new(cap: u64) -> ui.engine.Tracks {
         was: ui.engine.IdIndex.new(cap * 2u64)
         now: ui.engine.IdIndex.new(cap)
         dups: Vec.with_capacity<ui.Id>(cap)
-        morph: Morph.new(cap)
     }
 }
 
@@ -786,7 +784,6 @@ pub fn start_tracks(decl: ui.engine.Decl, laid: ui.engine.Laid, prev: ui.engine.
     t.was.fill(prev.id)
     refresh_dups(mut t, decl.id)
     t.seeds.clear()
-    if t.morph.pending { return }
     if decl.shares.len() > 0u64 { seed_shared(decl, prev, mut t, t_ns) }
     take_off(decl, prev, mut t)
     let ghosts = prev.exiting_from.to_u64()
@@ -1233,10 +1230,10 @@ pub fn keep_ghosts(decl: ui.engine.Decl, prev: ui.engine.Shown, mut t: ui.engine
     for j in prev_live..prev.id.len() {
         if in_groups(here, prev.style[j]) { continue }
         let back = t.now.find(decl.id, prev.id[j]) is .Some(_)
-        if !back && !t.morph.pending && fold_done(prev, t, prev.id[j], t_ns) {
+        if !back && fold_done(prev, t, prev.id[j], t_ns) {
             for p in FOLD_PROPS { t.drop(prev.id[j], p) }
             t.drop(prev.id[j], ui.Prop.Alpha)
-        } else if !back && !t.morph.pending {
+        } else if !back {
             let slot = j - prev_live
             let p = if slot < prev.ghost_payload.len() { prev.ghost_payload[slot] } else { ui.NO_NODE }
             let pk = prev.kind[j]
@@ -1383,4 +1380,17 @@ pub fn MotionTrace.late_frames(tr: ui.engine.MotionTrace, target: f32, eps: f32,
         }
     }
     late
+}
+
+/// Forget every moving value and handoff, keeping only the
+/// preference: the motion a freshly opened window starts with. The FLIP
+/// indexes are refilled from the declarations on every frame.
+@budget(max_heap_allocs: 0)
+pub fn Tracks.clear(mut t: Tracks) {
+    t.items.clear()
+    for slot in mut t.keyed.slots { slot = NO_SLOT }
+    t.handoffs.clear()
+    t.seeds.clear()
+    t.dups.clear()
+    clear_track_flags(mut t)
 }

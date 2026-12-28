@@ -1439,7 +1439,7 @@ test "on_input Pass on a key falls through to a window key binding" {
     assert app.keys == [7u8]
 }
 
-test "consumed commit and empty preedit clear preedit and preedit_document" {
+test "consumed commit and empty preedit clear the preedit" {
     let text = ui.OutlineText {}
     let sh = ui.Window.headless(.Dark)
     let app = App { layout: 4u8, mode: 8u8 }
@@ -1448,16 +1448,13 @@ test "consumed commit and empty preedit clear preedit and preedit_document" {
     let _ = w.step_with(app, mut sh, text, app_draw)
     let a_id = ui.key("root").child("A")
     w.input_with(mut app, .Focus { id: a_id }, app_draw, app_on)
-    let .Some(ra) = w.authority.right(a_id.bits) else { assert false; return }
     let bytes = std.bytes.of_str("ni")
     assert w.eph.set_preedit(a_id, bytes.view_of(), 0u32, 2u32)
-    w.eph.preedit_document = .Some(ra.target.owner)
     w.input_with(mut app, .Commit { text: "x", composed: true }, app_draw, app_on)
-    assert w.eph.preedit is .None && w.eph.preedit_document is .None
+    assert w.eph.preedit is .None
     assert w.eph.set_preedit(a_id, bytes.view_of(), 0u32, 2u32)
-    w.eph.preedit_document = .Some(ra.target.owner)
     w.input_with(mut app, .Preedit { text: "", cursor_start: 0u32, cursor_end: 0u32 }, app_draw, app_on)
-    assert w.eph.preedit is .None && w.eph.preedit_document is .None
+    assert w.eph.preedit is .None
 }
 
 test "a consumed Down interrupting a drag cancels at the prior pointer position" {

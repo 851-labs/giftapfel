@@ -307,49 +307,6 @@ test "tracks clear empties recorded duplicate ids alongside active tracks" {
     assert t.items.len() == 0u64 && t.dups.len() == 0u64
 }
 
-namespace ui.engine
-
-test "resume_row skips duplicate ids and still seeds unique rows" {
-    let v = ui.View.new<bool>(8, 200.0, 100.0)
-    v.col("root", ui.Box {}, |mut v| {
-        v.button_box("dup", "A", .Fixed(40.0), .Fixed(20.0), ui.StyleId.none(), false)
-        v.button_box("dup", "B", .Fixed(40.0), .Fixed(20.0), ui.StyleId.none(), false)
-        v.button_box("ok", "C", .Fixed(40.0), .Fixed(20.0), ui.StyleId.none(), false)
-    })
-    let dup = ui.key("root").child("dup")
-    let ok = ui.key("root").child("ok")
-    assert v.decl.len() == 4u64 && v.decl.id[1] == dup && v.decl.id[2] == dup && v.decl.id[3] == ok
-    let t = ui.engine.Tracks.new(8)
-    let eph = ui.engine.Ephemera.new()
-    t.morph.samples.push(ui.handoff.MorphSnapshot {
-        key: ui.handoff.StyleKey { window: 1u64, id: dup.bits, owner_gen: 1u64 }
-        sampled_ns: 0u64
-        bounds: [120.0, 40.0, 40.0, 20.0]
-        bounds_velocity: [0.0, 0.0, 0.0, 0.0]
-        style: ui.handoff.StyleTarget { alpha: 1.0 }
-        style_velocity: ui.handoff.StyleTarget { alpha: 0.0 }
-    })
-    t.morph.samples.push(ui.handoff.MorphSnapshot {
-        key: ui.handoff.StyleKey { window: 1u64, id: ok.bits, owner_gen: 2u64 }
-        sampled_ns: 0u64
-        bounds: [120.0, 40.0, 40.0, 20.0]
-        bounds_velocity: [0.0, 0.0, 0.0, 0.0]
-        style: ui.handoff.StyleTarget { alpha: 1.0 }
-        style_velocity: ui.handoff.StyleTarget { alpha: 0.0 }
-    })
-    t.morph.rows.push(ui.engine.NO_SLOT)
-    t.morph.rows.push(0u32)
-    t.morph.rows.push(0u32)
-    t.morph.rows.push(1u32)
-    t.dups.push(dup)
-    let r = ui.Rect { x: 0.0, y: 0.0, w: 40.0, h: 20.0 }
-    t.resume_row(v.decl, eph, 1u64, r, 0.0, 0.0, 0u64)
-    t.resume_row(v.decl, eph, 2u64, r, 0.0, 0.0, 0u64)
-    assert !t.has_track(dup, .X) && !t.has_track(dup, .Y) && !t.has_track(dup, .Alpha)
-    t.resume_row(v.decl, eph, 3u64, r, 0.0, 0.0, 0u64)
-    assert t.has_track(ok, .X) && t.has_track(ok, .Y)
-}
-
 namespace ui.engine_motion_tests
 
 @derive(Copy)

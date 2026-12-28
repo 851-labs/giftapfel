@@ -4,6 +4,34 @@
 /// up, so a row's bottom stays on the next row's top however often the motion is interrupted.
 namespace ui.engine
 
+/// Accumulated translation, including scroll. Child offsets and velocities
+/// are local, and a row that leaves or comes back is placed in the window.
+@budget(max_heap_allocs: 0)
+fn inherited(t: Tracks, e: Ephemera, d: Decl, row: u64, now: u64) -> [f32; 4] {
+    let offset: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let parent = d.parent[row]
+    while parent != ui.NO_NODE {
+        let i = parent.to_u64()
+        let x = t.at(d.id[i], .X, now)
+        let y = t.at(d.id[i], .Y, now)
+        let dir = d.style_of(i).direction
+        offset[0] += dir.horizontal(x.x)
+        offset[1] += y.x
+        offset[2] += dir.horizontal(x.v)
+        offset[3] += y.v
+        if d.kind[i] is .Scroll {
+            let scroll = e.scroll_at(d.id[i], now)
+            offset[1] -= scroll.x
+            offset[3] -= scroll.v
+            let across = e.scroll_x_at(d.id[i], now)
+            offset[0] -= across.x
+            offset[2] -= across.v
+        }
+        parent = d.parent[i]
+    }
+    offset
+}
+
 /// Siblings looked at to find where a new row opens. Past this a row opens in its own place.
 const FOLD_REACH: u64 = 512u64
 
@@ -209,7 +237,7 @@ fn grow_seed(decl: ui.engine.Decl, eph: ui.engine.Ephemera, prev: ui.engine.Show
         let was = prev.id[j]
         let old = prev.style[j]
         t.surface_at(was, mut old, t_ns)
-        let speed = ui.handoff.StyleTarget {
+        let speed = ui.engine.StyleTarget {
             radius: t.at(was, .Radius, t_ns).v
             border_w: t.at(was, .Border, t_ns).v
             fill_rgba: t.fill_velocity_at(was, old.bg ?? ui.Color.clear(), t_ns)

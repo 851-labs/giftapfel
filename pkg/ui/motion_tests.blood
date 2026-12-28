@@ -15,24 +15,6 @@ priv fn push_size_row(
     declaration.owner_gen.push(owner_gen)
 }
 
-priv fn make_size_morph_sample(
-    id: ui.Id,
-    owner_gen: u64,
-    width: f32,
-    height: f32,
-    width_velocity: f32,
-    height_velocity: f32,
-) -> ui.handoff.MorphSnapshot {
-    ui.handoff.MorphSnapshot {
-        key: ui.handoff.StyleKey { window: 1, id: id.bits, owner_gen }
-        sampled_ns: 0
-        bounds: [0.0, 0.0, width, height]
-        bounds_velocity: [0.0, 0.0, width_velocity, height_velocity]
-        style: ui.handoff.StyleTarget { alpha: 1.0 }
-        style_velocity: ui.handoff.StyleTarget { alpha: 0.0 }
-    }
-}
-
 @budget(max_heap_allocs: 0)
 priv fn exercise_tracks_size_zero_alloc(
     mut tracks: Tracks,
@@ -117,41 +99,8 @@ priv fn exercise_tracks_size_zero_alloc(
     assert inputs.active.len() == 1
     assert inputs.active[0].id == root_id
 
-    // With morph.pending, match_rows runs before the non-.Full early return.
-    tracks.morph.pending = true
-    tracks.morph.samples.push(make_size_morph_sample(both_id, 1, 40.0, 20.0, 15.0, -10.0))
-    tracks.morph.samples.push(make_size_morph_sample(width_id, 1, 90.0, 30.0, 0.0, 0.0))
-    tracks.morph.samples.push(make_size_morph_sample(height_id, 99, 10.0, 10.0, 0.0, 0.0))
-    tracks.pref = .Instant
-    tracks.start_sizes(declaration, previous, 0, .Rebuild(.Msg), mut inputs)
-    assert tracks.morph.at(1) is .Some
-    assert tracks.morph.at(3) is .None
-    assert inputs.active.len() == 1
-    assert inputs.active[0].id == root_id
-
-    // Morph-pending pass proceeds under .Full even when d.sprung is empty.
     declaration.sprung.clear()
     tracks.pref = .Full
-    tracks.start_sizes(declaration, previous, 100, .Rebuild(.Open), mut inputs)
-    assert inputs.active.len() == 1
-    assert inputs.active[0].id == both_id
-    assert inputs.active[0].row == 1
-    assert tracks.has_track(both_id, .Width)
-    assert tracks.has_track(both_id, .Height)
-    let morph_width = tracks.items[slot(tracks, both_id, .Width)].s.seg
-    assert morph_width.x0 == 40.0
-    assert morph_width.v0 == 15.0
-    assert morph_width.target == 100.0
-    let morph_height = tracks.items[slot(tracks, both_id, .Height)].s.seg
-    assert morph_height.x0 == 20.0
-    assert morph_height.v0 == -10.0
-    assert morph_height.target == 80.0
-    assert !tracks.has_track(width_id, .Width)
-    assert !tracks.has_track(height_id, .Height)
-    assert inputs.widths.len() == declaration.len()
-    assert inputs.heights.len() == declaration.len()
-    assert inputs.widths[0] == .Fixed(400.0)
-    assert inputs.heights[0] == .Fixed(300.0)
     tracks.clear()
 
     // Non-Msg rebuild with no existing tracks clears active and leaves widths/heights untouched.

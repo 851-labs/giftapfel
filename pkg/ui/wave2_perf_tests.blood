@@ -571,7 +571,7 @@ test "Tracks.sweep keeps exact linked-retention semantics and keyed index integr
     // Styling path: mix all 3 linked-retention rules and settled drops across 240 ids.
     let t = ui.engine.Tracks.new(64u64)
     ui.engine.reserve_track_slots(mut t, 1024u64)
-    let still = ui.handoff.StyleTarget { alpha: 0.0 }
+    let still = ui.engine.StyleTarget { alpha: 0.0 }
     let mid_ns: u64 = 150_000_000u64
     let end_ns: u64 = 5_000_000_000u64
     let tiny_a = ui.Style { bg: .Some(ui.Color { r: 0.0, g: 0.0, b: 1.0, a: 0.498 }), transition: .Curve(spring) }
@@ -591,20 +591,20 @@ test "Tracks.sweep keeps exact linked-retention semantics and keyed index integr
                 t.to(id, .FillAlpha, motion.Pose { x: 0.5, v: 0.0 }, 0.5, 0u64)
             }
             // Settled unpinned FillAlpha retained while busy .AutoPremul Red/Blue live.
-            t.surface_to(id, ui.handoff.StyleTarget { fill_rgba: [1.0, 0.0, 0.0, 0.5], alpha: 1.0 }, still, tiny_a, 0u64)
+            t.surface_to(id, ui.engine.StyleTarget { fill_rgba: [1.0, 0.0, 0.0, 0.5], alpha: 1.0 }, still, tiny_a, 0u64)
         } else if bucket == 2u64 {
             // Settled .AutoPremul Red retained while busy unpinned FillAlpha lives.
-            t.surface_to(id, ui.handoff.StyleTarget { fill_rgba: [0.55, 0.0, 0.0, 1.0], alpha: 1.0 }, still, slow_a, 0u64)
+            t.surface_to(id, ui.engine.StyleTarget { fill_rgba: [0.55, 0.0, 0.0, 1.0], alpha: 1.0 }, still, slow_a, 0u64)
         } else if bucket == 3u64 {
             // .AutoHold Red retained while .Pinned FillAlpha exists.
-            t.surface_to(id, ui.handoff.StyleTarget { fill_rgba: [1.0, 0.0, 0.0, 1.0], alpha: 1.0 }, still, red_clear, 0u64)
+            t.surface_to(id, ui.engine.StyleTarget { fill_rgba: [1.0, 0.0, 0.0, 1.0], alpha: 1.0 }, still, red_clear, 0u64)
             t.animate(id, .FillAlpha, motion.Pose { x: 0.5, v: 0.0 }, 0.5, 0u64, .Curve(spring))
         } else if bucket == 4u64 {
             // Busy .AutoPremul Green lane keeps FillAlpha alive too (covers Green lane probing).
-            t.surface_to(id, ui.handoff.StyleTarget { fill_rgba: [0.0, 0.0, 0.0, 0.5], alpha: 1.0 }, still, green_tiny_a, 0u64)
+            t.surface_to(id, ui.engine.StyleTarget { fill_rgba: [0.0, 0.0, 0.0, 0.5], alpha: 1.0 }, still, green_tiny_a, 0u64)
         } else {
             // .AutoHold whose pinned FillAlpha is later dropped; should retire once settled.
-            t.surface_to(id, ui.handoff.StyleTarget { fill_rgba: [1.0, 0.0, 0.0, 1.0], alpha: 1.0 }, still, red_clear, 0u64)
+            t.surface_to(id, ui.engine.StyleTarget { fill_rgba: [1.0, 0.0, 0.0, 1.0], alpha: 1.0 }, still, red_clear, 0u64)
             t.animate(id, .FillAlpha, motion.Pose { x: 0.5, v: 0.0 }, 0.5, 0u64, .Curve(spring))
             t.drop(id, .FillAlpha)
         }

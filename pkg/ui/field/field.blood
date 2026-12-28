@@ -120,9 +120,25 @@ pub fn TextField.selected(f: TextField) -> str {
     f.value[f.selection.start()..f.selection.end()].clone()
 }
 
+/// Clamp `at` to the text, then round it to an extended grapheme edge: the first one at or after it
+/// when going `forward`, else the last one at or before it.
 @budget(max_heap_allocs: 0)
-fn field_boundary(s: str, at: u64, forward: bool) -> u64 {
-    ui.doc.boundary(s, at, if forward { .After } else { .Before })
+fn field_boundary(text: str, at: u64, forward: bool) -> u64 {
+    let n: u64 = text.len
+    let p: u64 = if at > n { n } else { at }
+    if p == 0 || p == n { return p }
+    let prev_b: u8 = text.byte(p - 1)
+    let cur_b: u8 = text.byte(p)
+    if prev_b < 128 && cur_b < 128 && !(prev_b == 13 && cur_b == 10) { return p }
+    let cb: u64 = p
+    while cb > 0 && !text.is_char_boundary(cb) { cb -= 1 }
+    let i: u64 = if cb == 0 { 0 } else { std.text.prev_grapheme(text, cb) }
+    while i < p {
+        let next: u64 = std.text.next_grapheme(text, i)
+        if next > p { return if forward { next } else { i } }
+        i = next
+    }
+    i
 }
 
 pub fn TextField.unmark(mut f: TextField) {

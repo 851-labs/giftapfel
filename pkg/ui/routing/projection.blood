@@ -375,9 +375,8 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     let show_focus = focus_is_visible(decl, eph)
     shown.focus_visible = show_focus
     if n > 0u64 { shown.style.reserve(n) }
-    let restoring = motion.morph.pending && !(motion.pref is .Instant)
     let seeded = animate && motion.seeds.len() != 0u64
-    let tracked = motion.items.len() != 0 || restoring || seeded
+    let tracked = motion.items.len() != 0 || seeded
     let any_overlay = decl.has_overlay
     let p_stack: [ParentCache; 32] = [ParentCache {}; 32]
     let p_sp: u64 = 0u64
@@ -467,7 +466,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             p_dy = p_dy + sy
             p_ry = p_ry + sy
         }
-        if restoring { motion.resume_row(decl, eph, i, l, p_dx, p_dy, t_ns) }
         if seeded { grow_seed(decl, eph, prev, mut motion, i, l, p_dx, p_dy, p_alpha, t_ns) }
         let dx = if tracked { decl.style_of(i).direction.horizontal(motion.at(id, ui.Prop.X, t_ns).x) } else { 0.0 }
         let dy = if tracked { motion.at(id, ui.Prop.Y, t_ns).x } else { 0.0 }
@@ -605,7 +603,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     for s in decl.shares { shown.tags.push(s) }
     ui.engine.hand_off(decl, motion, t_ns, mut shown)
     ui.engine.keep_ghosts(decl, prev, mut motion, animate, t_ns, mut shown)
-    motion.morph.pending = false
     motion.seeds.clear()
     paint_live(decl, t_ns, mut shown)
     collect_surfaces(decl, mut shown)

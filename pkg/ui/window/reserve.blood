@@ -427,12 +427,10 @@ pub fn reserve_tracks(mut t: ui.engine.Tracks, cap: u64) {
     if next_pow2_from(16u64, std.u64.saturating_mul(was_cap, 2u64)) > t.was.slots.len() { t.was = ui.engine.IdIndex.new(was_cap) }
     if next_pow2_from(16u64, std.u64.saturating_mul(cap, 2u64)) > t.now.slots.len() { t.now = ui.engine.IdIndex.new(cap) }
     grow_vec(mut t.dups, cap)
-    grow_vec(mut t.morph.samples, cap)
-    grow_vec(mut t.morph.rows, cap)
 }
 
-/// Ensures `t.items` and `t.keyed` cover every track `start_sizes`, `start_tracks`, `resume_row`,
-/// and `keep_ghosts` can insert during `kind`, without multiplying un-animated live nodes.
+/// Ensures `t.items` and `t.keyed` cover every track `start_sizes`, `start_tracks` and
+/// `keep_ghosts` can insert during `kind`, without multiplying un-animated live nodes.
 /// `prev.exiting_from` is the count of live rows in `prev`; rows at `exiting_from..` are ghosts.
 /// Allocates nothing when the existing reservation already covers the bound.
 pub fn ensure_track_capacity(
@@ -443,10 +441,6 @@ pub fn ensure_track_capacity(
 ) {
     let cur = t.items.len()
     let add: u64 = 0u64
-    if t.morph.pending {
-        // `start_sizes` inserts up to 2 (Width/Height) and `resume_row` up to 11 (9 when fixed).
-        add = ui.sat_add_u64(add, t.morph.samples.len() * 13u64)
-    }
     let is_msg = kind == ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
     let prev_live = prev.exiting_from.to_u64()
     let prev_has_ghosts = prev.id.len() > prev_live
@@ -456,49 +450,47 @@ pub fn ensure_track_capacity(
         && !prev_has_ghosts
         && !t.sizing
     if is_msg && !instant {
-        if !t.morph.pending && (t.pref is ui.MotionPref.Full || t.sizing) {
+        if t.pref is ui.MotionPref.Full || t.sizing {
             add = ui.sat_add_u64(add, d.sprung.len() * 2u64)
         }
-        if !t.morph.pending {
-            if prev.tags.len() > 0u64 && d.shares.len() > 0u64 {
-                // Shared, or the box, alpha and surface of one that also moves its size.
-                add = ui.sat_add_u64(add, d.shares.len() * 11u64)
+        if prev.tags.len() > 0u64 && d.shares.len() > 0u64 {
+            // Shared, or the box, alpha and surface of one that also moves its size.
+            add = ui.sat_add_u64(add, d.shares.len() * 11u64)
+        }
+        let any_style_motion = false
+        for si in 0u64..d.styles.len() {
+            let st = d.styles[si]
+            if !(st.transition is .Snap) && (st.animate || st.transition is .Curve(_) || st.fade_enter || st.enter_dy != 0.0 || st.fold) {
+                any_style_motion = true
+                break
             }
-            let any_style_motion = false
-            for si in 0u64..d.styles.len() {
-                let st = d.styles[si]
-                if !(st.transition is .Snap) && (st.animate || st.transition is .Curve(_) || st.fade_enter || st.enter_dy != 0.0 || st.fold) {
-                    any_style_motion = true
-                    break
-                }
-            }
-            if any_style_motion {
-                for i in 0u64..d.len() {
-                    let st = d.styles[d.style[i].to_u64()]
-                    if !(st.transition is .Snap) {
-                        if st.animate || st.transition is .Curve(_) {
-                            add = ui.sat_add_u64(add, OPTED_NODE_LANES.len())
-                            if !(st.resize is .None) || st.fold { add = ui.sat_add_u64(add, 2u64) }
-                        } else {
-                            if st.fade_enter { add = ui.sat_add_u64(add, 1u64) }
-                            if st.enter_dy != 0.0 { add = ui.sat_add_u64(add, 1u64) }
-                            if st.fold { add = ui.sat_add_u64(add, 3u64) }
-                        }
+        }
+        if any_style_motion {
+            for i in 0u64..d.len() {
+                let st = d.styles[d.style[i].to_u64()]
+                if !(st.transition is .Snap) {
+                    if st.animate || st.transition is .Curve(_) {
+                        add = ui.sat_add_u64(add, OPTED_NODE_LANES.len())
+                        if !(st.resize is .None) || st.fold { add = ui.sat_add_u64(add, 2u64) }
+                    } else {
+                        if st.fade_enter { add = ui.sat_add_u64(add, 1u64) }
+                        if st.enter_dy != 0.0 { add = ui.sat_add_u64(add, 1u64) }
+                        if st.fold { add = ui.sat_add_u64(add, 3u64) }
                     }
                 }
             }
-            if prev_has_ghosts {
-                t.now.fill(d.id)
-                for j in prev_live..prev.id.len() {
-                    let id = prev.id[j]
-                    let .Some(i) = t.now.find(d.id, id) else { continue }
-                    let next = d.style_of(i)
-                    if next.animate || next.transition is .Curve(_) || next.transition is .Snap { continue }
-                    let ghost_add = returning_style_track_need(
-                        t, id, prev.style[j], prev.scale_at(j), next,
-                    )
-                    add = ui.sat_add_u64(add, ghost_add)
-                }
+        }
+        if prev_has_ghosts {
+            t.now.fill(d.id)
+            for j in prev_live..prev.id.len() {
+                let id = prev.id[j]
+                let .Some(i) = t.now.find(d.id, id) else { continue }
+                let next = d.style_of(i)
+                if next.animate || next.transition is .Curve(_) || next.transition is .Snap { continue }
+                let ghost_add = returning_style_track_need(
+                    t, id, prev.style[j], prev.scale_at(j), next,
+                )
+                add = ui.sat_add_u64(add, ghost_add)
             }
         }
         if !(t.pref is ui.MotionPref.Instant) {

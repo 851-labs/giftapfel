@@ -2134,7 +2134,7 @@ test "hover-only Paint falls back after View.style (new and interned) and direct
     }
 }
 
-test "hover-only Paint falls back after standalone Scene.reset_motion on a settled pinned track" {
+test "hover-only Paint falls back after a settled pinned track is cleared" {
     let app = HoverTailApp {}
     let w = ui.Scene.open<HoverMsg>(32u64, 240.0, 160.0)
     let r = ui.Scene.open<HoverMsg>(32u64, 240.0, 160.0)
@@ -2161,9 +2161,9 @@ test "hover-only Paint falls back after standalone Scene.reset_motion on a settl
     assert w.slab.shown.presented[a_ix].x == base_x + 24.0
     assert w.motion.items.len() == 1u64
 
-    // Standalone reset_motion clears the pinned track without changing pose gen; next Move must fall back.
-    w.reset_motion()
-    r.reset_motion()
+    // Clearing the tracks drops the pinned one without changing pose gen; next Move must fall back.
+    w.motion.clear()
+    r.motion.clear()
     assert w.motion.items.len() == 0u64
     w.input_with(mut app, ui.Input.Move { x: 235.0, y: 155.0 }, hover_tail_app_draw, hover_tail_app_on)
     assert w.step_with(app, mut sh, ui.OutlineText {}, hover_tail_app_draw) is ui.engine.FrameKind.Paint
