@@ -100,6 +100,8 @@ pub struct Frame {
     /// What the content lies on. The window's text background without one.
     pub ground: Option<ui.Color> = .None
     pub bar_h: f32 = BAR
+    /// Off for content that draws what is under the toolbar itself, such as a table whose header goes on below it.
+    pub bar_face: bool = true
 }
 
 /// The key of the content's place. A scroll view that `content` declares first, with the key `name`, has the id
@@ -142,7 +144,7 @@ pub fn window<Msg>(
     let b = v.open_stack("content", ui.Box { h: .Fill })
     content(mut v, mid)
     v.end(move b)
-    under_bar(mut v, c.bar, f.bar_h, look)
+    if f.bar_face { under_bar(mut v, c.bar, f.bar_h, look) }
     v.end(move m)
     v.describe_name("Content")
     if right > 0.0 {
