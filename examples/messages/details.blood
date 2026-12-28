@@ -2,7 +2,6 @@
 namespace messages
 
 priv const LARGE_FACE: f32 = 60.0
-priv const ROUND_BUTTON: f32 = 36.0
 priv const EDGE_X: f32 = 16.0
 /// The lines of a card, and the height of one with a small word over it.
 priv const CARD_ROW: f32 = 46.0
@@ -57,41 +56,21 @@ priv fn contact(mut v: ui.View<Msg>, kind: str, text: str, symbol: str, w: f32, 
     v.stack(kind, ui.Box { h: .Fixed(CARD_TALL) }) { mut v =>
         kit.place_text(mut v, "kind", kind, ui.Rect.new(20.0, 13.0, w - 70.0, 13.0), ui.Font.sized(10.0, ui.FACE_REGULAR), look.colors.secondary_label)
         kit.place_text(mut v, "text", text, ui.Rect.new(20.0, 26.0, w - 64.0, 16.0), ui.Font.sized(13.0, ui.FACE_REGULAR), look.colors.label)
-        small_button(mut v, "use", "$kind: $text", symbol, ui.Rect.new(w - 44.0, 15.5, 24.0, 24.0), 11.0, look)
+        small_button(mut v, "use", symbol, w - 44.0, 15.5, .Regular)
     }
 }
-priv fn small_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, r: ui.Rect, points: f32, look: ui.Look) {
-    let hold = kit.open_at(mut v, key, r.x, r.y)
-    let g = v.open_stack("button", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ground(look)), corners: .Circle }) })
-    v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.system_symbol_styled("symbol", symbol, r.w - 4.0, points, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(look.colors.label.with_alpha(1.0)) }))
-        v.decorative()
+/// A round push button of AppKit.
+priv fn small_button(mut v: ui.View<Msg>, key: str, symbol: str, x: f32, y: f32, size: ui.ControlSize) {
+    kit.place_at(mut v, key, x, y) { mut v =>
+        v.native_button("button", "sf:$symbol", .Gray, ui.ControlLook { size, w: .Some(size.height()) }) { .Call }
     }
-    v.end(move g)
-    v.on_click(.Call)
-    v.describe_role(.Button)
-    v.describe_name(label)
-    v.end(move hold)
 }
 
-priv fn draw_tabs(s: State, mut v: ui.View<Msg>, y: f32, w: f32, look: ui.Look) {
-    kit.place_styled(mut v, "tabs", ui.Rect.new(0.0, y, w, 26.0), ui.Style { clip_children: true }) { mut v =>
-        let x = EDGE_X
-        for i in 0..TABS.len {
-            let on = i.to_u8() == s.tab
-            let font = ui.Font.aligned(11.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
-            let tw = (v.measure_text(TABS[i], font) + 19.0).ceil()
-            let hold = kit.open_at(mut v, "tab $i", x, 0.0)
-            let bg: Option<ui.Color> = if on { .Some(ground(look)) } else { .None }
-            let g = v.open_stack("tab", ui.Box { w: .Fixed(tw), h: .Fixed(26.0), style: v.style(ui.Style { bg, corners: .Capsule }) })
-            kit.place_named_text(mut v, "word", TABS[i], ui.Rect.new(0.0, 6.0, tw, 14.0), font, if on { look.colors.label.with_alpha(1.0) } else { look.colors.secondary_label })
-            v.end(move g)
-            v.on_click(.Tab(i.to_u8()))
-            v.describe_role(.Button)
-            v.describe_name(TABS[i])
-            v.describe(if on { ui.SELECTED } else { 0u8 }, "")
-            v.end(move hold)
-            x += tw + 1.0
+priv fn draw_tabs(s: State, mut v: ui.View<Msg>, y: f32, w: f32) {
+    // They go on past the edge of the pane.
+    kit.place_styled(mut v, "tabs", ui.Rect.new(0.0, y, w, 20.0), ui.Style { clip_children: true }) { mut v =>
+        kit.place_at(mut v, "at", EDGE_X, 0.0) { mut v =>
+            v.native_segments("tabs", "Details", TABS, .Some(s.tab.to_u64()), .One, ui.ControlLook { size: .Small }) { i => .Tab(i.to_u8()) }
         }
     }
 }
@@ -108,12 +87,11 @@ fn draw_details(s: State, mut v: ui.View<Msg>, w: f32) {
             let font = ui.Font.aligned(22.0, ui.FACE_BOLD, .Center)
             let name = kit.shorten(mut v, c.name, font, room, .End)
             kit.place_text(mut v, "name", name, ui.Rect.new(EDGE_X, 88.0, room, 26.0), font, colors.label)
-            let buttons: [(str, str); 4] = [("Call", "phone.fill"), ("FaceTime", "video.fill"), ("Mail", "envelope.fill"), ("Share Screen", "rectangle.fill.on.rectangle.fill")]
+            let buttons = ["phone.fill", "video.fill", "envelope.fill", "rectangle.fill.on.rectangle.fill"]
             for k in 0..buttons.len {
-                let (label, symbol) = buttons[k]
-                small_button(mut v, "button $k", label, symbol, ui.Rect.new(w / 2.0 - 96.0 + k.to_f32() * 52.0, 124.0, ROUND_BUTTON, ROUND_BUTTON), 14.0, look)
+                small_button(mut v, "button $k", buttons[k], w / 2.0 - 96.0 + k.to_f32() * 52.0, 124.0, .ExtraLarge)
             }
-            draw_tabs(s, mut v, 176.0, w, look)
+            draw_tabs(s, mut v, 176.0, w)
         }
         v.col("part", ui.Box { gap: 17.0, pad: ui.Insets { left: EDGE_X, right: EDGE_X } }) { mut v =>
             if s.tab == 0 { draw_info(s, mut v, c, i, room, look) } else if s.tab == 2 { draw_photos(mut v, c, room) } else {
@@ -155,17 +133,10 @@ priv fn draw_info(s: State, mut v: ui.View<Msg>, c: Chat, i: u64, room: f32, loo
         v.stack("translate", ui.Box { h: .Fixed(CARD_ROW) }) { mut v =>
             let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
             kit.place_named_text(mut v, "name", "Automatically Translate", ui.Rect.new(20.0, 15.0, room - 80.0, 16.0), font, ink)
-            let right = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right)
-            kit.place_named_text(mut v, "now", if c.translated { "On" } else { "Off" }, ui.Rect.new(room - 80.0, 15.0, 42.0, 16.0), right, look.colors.secondary_label)
-            kit.place(mut v, "more", ui.Rect.new(room - 34.0, 15.0, 12.0, 16.0)) { mut v =>
-                v.system_symbol_styled("symbol", "chevron.up.chevron.down", 16.0, 11.0, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(look.colors.secondary_label) }))
-                v.decorative()
+            kit.place_at(mut v, "now", room - 78.0, 11.0) { mut v =>
+                v.native_popup("popup", "Automatically Translate", ["Off", "On"], if c.translated { 1 } else { 0 }, ui.ControlLook { w: .Some(66.0) }) { x => .Translated(x == 1) }
             }
         }
-        v.on_click(.Translate)
-        v.opens_menu(.PullDown, .Translate)
-        v.describe_role(.Button)
-        v.describe_name("Automatically Translate")
     }
     card(mut v, "contacts", look) { mut v => action(mut v, "Show in Contacts", true, room, look) }
 }

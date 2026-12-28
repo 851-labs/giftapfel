@@ -62,15 +62,6 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Shared(i, x) => s.chats[i].shared = x
         .Focus(i, x) => s.chats[i].focus = x
         .Tab(n) => s.tab = n
-        .Translate => {
-            let on = s.chats[s.open].translated
-            let menu = ui.Menu.new<Msg>()
-            menu.item("Off", .Translated(false))
-            menu.checked(!on)
-            menu.item("On", .Translated(true))
-            menu.checked(on)
-            c.pull_down(move menu)
-        }
         .Translated(x) => s.chats[s.open].translated = x
         .Roll(m) => {
             s.roll.on(m, now)

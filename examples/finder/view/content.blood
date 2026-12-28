@@ -42,9 +42,6 @@ priv fn scope_bar(s: State, w: f32, mut v: ui.View<Msg>) {
     kit.place_at(mut v, "scope", 0.0, giftapfel.BAR) { mut v =>
         v.stack("bar", ui.Box { h: .Fixed(SCOPE_H) }) { mut v =>
             words(mut v, "Search:", 10.0, 20.5, 60.0, f, c.tertiary_label)
-            kit.fill(mut v, ui.Rect.new(w - 90.5, 6.0, 47.5, 20.0), button, 5.0)
-            kit.fill(mut v, ui.Rect.new(w - 41.0, 6.0, 32.0, 20.0), button, 5.0)
-            words(mut v, "Save", w - 80.5, 20.5, 40.0, font(12.0, ui.FACE_MEDIUM), c.label)
             let x: f32 = 62.5
             for all in [true, false] {
                 let name = if all { "This Mac" } else { "“${s.title()}”" }
@@ -63,7 +60,8 @@ priv fn scope_bar(s: State, w: f32, mut v: ui.View<Msg>) {
                 }
                 x += own + 2.0
             }
-            symbol_at(mut v, "plus", "plus", w - 25.0, 16.0, 11.0, ui.SYMBOL_REGULAR, c.label)
+            kit.place_at(mut v, "save", w - 90.5, 6.0) { mut v => v.native_button("button", "Save", .Gray, ui.ControlLook { size: .Small, w: .Some(47.5) }) { .Do(.Nothing) } }
+            kit.place_at(mut v, "add", w - 41.0, 6.0) { mut v => v.native_button("button", "sf:plus", .Gray, ui.ControlLook { size: .Small, w: .Some(32.0) }) { .Do(.Nothing) } }
         }
     }
 }

@@ -8,7 +8,7 @@ enum Msg {
     Roll(kit.scroll.HeldMsg), Fit { view: f32, all: f32 }
     Draft(ui.AreaMsg), Words(u64, ui.AreaMsg), Write, Put(str), Attach(str), Plus, Emoji
     Menu(u64), Tapped(u64, Option<Tap>), Copy(u64), Answering(Option<u64>)
-    Search(str), Filter, OnlyUnread(bool), New, Call, Tab(u8), Translate, Translated(bool)
+    Search(str), Filter, OnlyUnread(bool), New, Call, Tab(u8), Translated(bool)
     /// What happens after a message was sent in a chat: it got there, somebody writes, and the answer is there.
     Got { chat: u64, note: u64 }, Types(u64), Answers(u64)
 }
