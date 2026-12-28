@@ -114,6 +114,8 @@ pub enum Input {
     Pinch { x: f32, y: f32, by: f32 }
     /// A person used the native control in `slot`.
     Control { slot: u32, value: i64 }
+    /// A person changed the text in the native control in `slot`.
+    ControlText { slot: u32, text: str }
     Key { key: ui.KeyIn, mods: ui.Mods = ui.Mods {} }
     /// Active IME preedit updated in the focused field; an empty `text` clears composition.
     Preedit { text: str, cursor_start: u32 = 0u32, cursor_end: u32 = 0u32 }
@@ -2123,6 +2125,12 @@ fn InputDriver.abort<Msg>(mut d: InputDriver, mut w: ui.Scene<Msg>) {
     ui.abort_dispatch_state(mut w, d.floor, (d.flags & DRV_SKIP) == 0u8, need.join(cancel_need))
 }
 
+/// The node of the native control in `slot`. AppKit knows which one it was, so nothing is looked up under the pointer.
+priv fn control_node<Msg>(w: ui.Scene<Msg>, slot: u32) -> Option<u64> {
+    for s in w.slab.v.decl.surfaces { if s.slot_id == slot { return .Some(w.slab.v.decl.id[s.node.to_u64()].bits) } }
+    .None
+}
+
 priv fn clone_input(ev: ui.Input) -> ui.Input {
     match ev {
         ui.Input.Move { x, y } => ui.Input.Move { x, y }
@@ -2132,6 +2140,7 @@ priv fn clone_input(ev: ui.Input) -> ui.Input {
         ui.Input.Pan { x, y, dy } => ui.Input.Pan { x, y, dy }
         ui.Input.Pinch { x, y, by } => ui.Input.Pinch { x, y, by }
         ui.Input.Control { slot, value } => ui.Input.Control { slot, value }
+        ui.Input.ControlText { slot, text } => ui.Input.ControlText { slot, text: text.clone() }
         ui.Input.Key { key, mods } => ui.Input.Key { key, mods }
         ui.Input.Preedit { text, cursor_start, cursor_end } => ui.Input.Preedit { text: text.clone(), cursor_start, cursor_end }
         ui.Input.Commit { text, composed } => ui.Input.Commit { text: text.clone(), composed }
@@ -3125,14 +3134,24 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
             return (move d, move pr)
         }
         ui.Input.Control { slot, value } => {
-            // AppKit knows which control it was, so nothing is looked up under the pointer.
-            let found = for s in w.slab.v.decl.surfaces {
-                if s.slot_id == slot { break Option<u64>.Some(w.slab.v.decl.id[s.node.to_u64()].bits) }
-            } else { Option<u64>.None }
-            let .Some(key) = found else { return (move d, .Done) }
+            let .Some(key) = control_node(w, slot) else { return (move d, .Done) }
+            if value == CONTROL_TOOK_KEYS || value == CONTROL_LEFT_KEYS {
+                let id = ui.Id { bits: key }
+                if (value == CONTROL_TOOK_KEYS) == (w.eph.focus == id) { return (move d, .Done) }
+                let plan = ui.input_begin(mut w, ui.Input.Focus { id: if value == CONTROL_TOOK_KEYS { id } else { ui.Id.none() } }, serial)
+                let p = apply_input_plan(mut d, mut w, move plan)
+                return (move d, move p)
+            }
             let rect = w.displayed_input_rect_for(key) ?? ui.Rect.zero()
             w.input_stashed = .Some(clone_input(ev))
             let pr = start_probe(mut d, mut w, key, .Wheel { target: .None, x: rect.x, y: rect.y }, make_pos_ev(.Control { value }, rect.x, rect.y, rect, meta.mods, meta.time_ns))
+            return (move d, move pr)
+        }
+        ui.Input.ControlText { slot, text } => {
+            let .Some(key) = control_node(w, slot) else { return (move d, .Done) }
+            let rect = w.displayed_input_rect_for(key) ?? ui.Rect.zero()
+            w.input_stashed = .Some(clone_input(ev))
+            let pr = start_probe(mut d, mut w, key, .Wheel { target: .None, x: rect.x, y: rect.y }, make_pos_ev(.ControlText { text: text.clone() }, rect.x, rect.y, rect, meta.mods, meta.time_ns))
             return (move d, move pr)
         }
         ui.Input.Key { key, .. } => {
@@ -4537,7 +4556,7 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
             (ui.engine.on_wheel(mut w, x, y, dx, dy, phase, momentum_phase, precise), .Done)
         }
         ui.Input.Pan { x, y, dy } => (ui.engine.on_pan(mut w, x, y, dy), .Done)
-        ui.Input.Pinch { .. } | ui.Input.Control { .. } => (ui.engine.FrameKind.Idle, .Done)
+        ui.Input.Pinch { .. } | ui.Input.Control { .. } | ui.Input.ControlText { .. } => (ui.engine.FrameKind.Idle, .Done)
         ui.Input.Key { key, mods } => {
             let is_escape = w.escape_keeps_pointer_focus && key is ui.KeyIn.Escape
             let reveal = !is_escape && w.eph.pointer_focus

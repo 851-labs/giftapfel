@@ -286,6 +286,99 @@ static void test_focus(void) {
     CHECK(in_content());
 }
 
+// ---- A search field
+
+static void search(const char *text, bool focused) {
+    char words[128];
+    snprintf(words, sizeof words, "11|0|0|2|1|Find|%s|Search", text);
+    control(CONTROL | 1u, 20, 100, 200, 24, words)->tint = focused ? 1u : 0u;
+    show();
+}
+// Lets the shell handle what was posted, and gives the last text that a field sent, or nil.
+static NSString *g_text;
+static int g_keys, g_texts;
+static int32_t g_said;
+static void hear(void) {
+    HostEvent some[64];
+    g_text = nil;
+    g_keys = g_texts = 0;
+    g_said = 0;
+    for (int i = 0; i < 4; i++) {
+        uint64_t n = blood_ui_poll(g_host, 5u, some, 64u);
+        for (uint64_t k = 0u; k < n; k++) {
+            if (some[k].kind == GOT_KEY || some[k].kind == GOT_TEXT) g_keys++;
+            if (some[k].kind == UI_EV_CONTROL) g_said = some[k].b;
+            if (some[k].kind != UI_EV_CONTROL_TEXT) continue;
+            CHECK((uint32_t)some[k].a == (CONTROL | 1u));
+            uint8_t bytes[256];
+            uint64_t len = some[k].mods ? blood_ui_ime_commit(g_host, bytes, sizeof bytes) : 0u;
+            CHECK(len == some[k].mods);
+            g_text = [[NSString alloc] initWithBytes:bytes length:len encoding:NSUTF8StringEncoding];
+            g_texts++;
+        }
+    }
+}
+static void type(unichar c, uint16_t code) {
+    [NSApp postEvent:key_event(NSEventTypeKeyDown, [NSString stringWithCharacters:&c length:1], code, 0) atStart:NO];
+    hear();
+}
+static void test_search(void) {
+    search("", false);
+    NSSearchField *f = (NSSearchField *)what(1);
+    CHECK([f isKindOfClass:NSSearchField.class] && [f.placeholderString isEqualToString:@"Search"] && [f.accessibilityLabel isEqualToString:@"Find"]);
+    CHECK(in_content());
+    // A click brings the caret at once, and the app hears of it. Frames before it answers change nothing.
+    mouse(NSEventTypeLeftMouseDown, 120, 112);
+    mouse(NSEventTypeLeftMouseUp, 120, 112);
+    hear();
+    CHECK(g_said == UI_CONTROL_TOOK_KEYS && f.currentEditor != nil, "%d", g_said);
+    search("", false);
+    CHECK(f.currentEditor != nil);
+    search("", true);
+    type('a', kVK_ANSI_A);
+    CHECK([g_text isEqualToString:@"a"] && g_keys == 0);
+    search("a", true);
+    type('b', kVK_ANSI_B);
+    CHECK([g_text isEqualToString:@"ab"] && g_texts == 1);
+    // The app may say no.
+    search("a", true);
+    CHECK([f.stringValue isEqualToString:@"a"] && f.currentEditor.selectedRange.location == 1u);
+    // What an input method composes is sent when it is done, and frames in between leave it alone.
+    NSTextView *editor = (NSTextView *)f.currentEditor;
+    [editor setMarkedText:@"に" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+    hear();
+    CHECK(g_text == nil);
+    search("a", true);
+    CHECK(editor.hasMarkedText && [f.stringValue isEqualToString:@"aに"]);
+    [editor insertText:@"日" replacementRange:NSMakeRange(NSNotFound, 0)];
+    hear();
+    CHECK([g_text isEqualToString:@"a日"], "%s", g_text.UTF8String);
+    search("a日", true);
+    // Tab and Return are the app's.
+    type('\t', kVK_Tab);
+    CHECK(g_keys == 1 && f.currentEditor != nil);
+    type('\r', kVK_Return);
+    CHECK(g_keys == 1 && g_text == nil);
+    // The button in it.
+    [((NSSearchFieldCell *)f.cell).cancelButtonCell performClick:nil];
+    hear();
+    CHECK([g_text isEqualToString:@""] && g_texts == 1, "%s %d", g_text.UTF8String, g_texts);
+    search("", true);
+    // Escape empties it and leaves it.
+    type('x', kVK_ANSI_X);
+    search("x", true);
+    type(27, kVK_Escape);
+    CHECK([g_text isEqualToString:@""] && g_said == UI_CONTROL_LEFT_KEYS && g_keys == 0 && in_content());
+    search("", false);
+    CHECK(in_content() && f.stringValue.length == 0);
+    // The app's focus brings the caret too, and it needs not hear of that.
+    search("", true);
+    hear();
+    CHECK(f.currentEditor != nil && g_said == 0);
+    show();
+    CHECK(in_content(), "the keyboard went with the field");
+}
+
 // What the views around `v` say about the place it is in. 0 means that the next one knows.
 static NSInteger place_for(NSView *v) {
     SEL name = NSSelectorFromString(@"_semanticContext");
@@ -346,6 +439,7 @@ int main(void) {
         test_scroll();
         test_held();
         test_focus();
+        test_search();
         test_toolbar();
         blood_ui_close(g_host);
         puts("ok");

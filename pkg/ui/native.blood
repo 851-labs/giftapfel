@@ -27,6 +27,12 @@ const AHEAD: u32 = 4
 
 /// A person used the native control in slot `a`: `b` is what it shows now (`ui.Input.Control`). `UI_EV_CONTROL` in C.
 pub const EV_CONTROL: u32 = 25u32
+/// `b` when a control took the keyboard by itself, which a click into a search field does, and when it gave it back.
+pub const CONTROL_TOOK_KEYS: i64 = -2147483648
+pub const CONTROL_LEFT_KEYS: i64 = -2147483647
+/// The text in the native control in slot `a` changed. It has `mods` bytes, which wait like those of an `EV_COMMIT`.
+/// `UI_EV_CONTROL_TEXT` in C.
+pub const EV_CONTROL_TEXT: u32 = 26u32
 
 /// Whether a surface slot belongs to a native pane and not to a view of the app.
 @budget(max_heap_allocs: 0)
@@ -217,11 +223,11 @@ pub struct ControlLook {
 
 /// The kinds as the host counts them (`UI_CONTROL_*`).
 @derive(Copy, Eq)
-priv enum ControlKind { Segments, Switch, Checkbox, Radio, Slider, Popup, Pulldown, Push, Stepper, Bar, Spinner }
+priv enum ControlKind { Segments, Switch, Checkbox, Radio, Slider, Popup, Pulldown, Push, Stepper, Bar, Spinner, Search }
 priv fn ControlKind.code(k: ControlKind) -> u32 {
     match k {
         .Segments => 0, .Switch => 1, .Checkbox => 2, .Radio => 3, .Slider => 4, .Popup => 5, .Pulldown => 6, .Push => 7
-        .Stepper => 8, .Bar => 9, .Spinner => 10
+        .Stepper => 8, .Bar => 9, .Spinner => 10, .Search => 11
     }
 }
 
@@ -385,6 +391,15 @@ pub fn View.native_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: 
     let h = look.size.height()
     v.native(key, label, .Push, how, 0, look, look.width(if label.starts_with("sf:") { h } else { v.control_text(label, look) + h }), h, "")
     v.on_input { move e => if used(e) is .Some(_) { .Send(send()) } else { .Pass } }
+}
+
+/// AppKit's search field, with `text` in it, or `hint` when that is empty. It sends its whole text on every change, but not
+/// while an input method composes. Escape and its button send an empty one, and Escape gives the keyboard back too.
+/// Tab, Return and shortcuts are the app's, all other keys the field's. `Cmds.focus` puts the caret in it.
+pub fn View.native_search<Msg>(mut v: ui.View<Msg>, key: str, label: str, text: str, hint: str, look: ui.ControlLook, send: |move str| -> Msg) {
+    let w: ui.Sizing = match look.w { .Some(w) => .Fixed(w), .None => .Fill }
+    v.native(key, label, .Search, 0, 0, look, w, look.size.height(), "${SEP}${text.replace(SEP, "")}${SEP}${hint}")
+    v.on_input { move e => if e.kind is .ControlText { text } { .Send(send(text.clone())) } else { .Pass } }
 }
 
 /// AppKit's stepper. It sends 1 for up and -1 for down.

@@ -1762,6 +1762,8 @@ pub enum InputKind {
     Pinch { by: f32 }
     /// A person used the native control on this node: which part of it, whether it is on, or where it is now.
     Control { value: i64 }
+    /// A person changed the text in the native control on this node.
+    ControlText { text: str }
     /// Key pressed while this node holds keyboard focus (`repeat` is true on OS auto-repeat).
     /// Named keys (including `Space`, `Tab`, `Enter`, and `Backspace`) and shortcut chords arrive here rather than as `Text`.
     Key { key: ui.KeyIn, repeat: bool }

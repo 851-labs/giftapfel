@@ -169,3 +169,37 @@ test "one part of segments can be off" {
     }
     assert words_of(w, ui.key("ways")) == "0|1|-1|2|21|Go|A|B|C"
 }
+
+priv enum Find { Text(str), Next }
+priv struct Finder { text: str = "", steps: u32 = 0 }
+priv fn find_draw(s: Finder, mut v: ui.View<Find>) {
+    v.col("bar", ui.Box {}) { mut v =>
+        v.native_search("find", "Find", s.text, "Search", ui.ControlLook { w: .Some(200.0) }, Find.Text)
+        v.on_key(.Enter, ui.Mods {}, .Next)
+    }
+}
+priv fn find_on(mut s: Finder, move msg: Find, move cmds: ui.Cmds<Find>) -> ui.Cmds<Find> {
+    match move msg { .Text(t) => { s.text = move t }, .Next => { s.steps += 1 } }
+    cmds
+}
+
+test "a search field sends its text, and the app's focus goes where its caret is" {
+    let w = ui.Scene.open<Find>(64, 400.0, 300.0)
+    let app = Finder {}
+    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, find_draw)
+    let id = ui.key("bar").child("find")
+    let slot = 0u32
+    for s in w.slab.v.decl.surfaces { slot = s.slot_id }
+    w.input_with(mut app, .ControlText { slot, text: "pie" }, find_draw, find_on)
+    assert app.text == "pie"
+    w.input_with(mut app, .Control { slot, value: ui.engine.CONTROL_TOOK_KEYS }, find_draw, find_on)
+    assert w.eph.focus == id
+    w.input_with(mut app, .Key { key: .Enter }, find_draw, find_on)
+    assert app.steps == 1
+    w.input_with(mut app, .Control { slot, value: ui.engine.CONTROL_LEFT_KEYS }, find_draw, find_on)
+    assert w.eph.focus.is_none() && app.text == "pie"
+    // One that lost its focus already says it again.
+    w.input_with(mut app, .Control { slot, value: ui.engine.CONTROL_LEFT_KEYS }, find_draw, find_on)
+    assert w.eph.focus.is_none()
+}

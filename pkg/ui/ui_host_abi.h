@@ -79,6 +79,12 @@
 #define UI_EV_GLASS       24u
 // A person used the native control in slot a: b is what it shows now. Matches ui.engine.EV_CONTROL.
 #define UI_EV_CONTROL     25u
+// What b is when a control took the keyboard by itself, and when it gave it back.
+#define UI_CONTROL_TOOK_KEYS INT32_MIN
+#define UI_CONTROL_LEFT_KEYS (INT32_MIN + 1)
+// The text in the native control in slot a changed. It has mods bytes, which wait like those of a UI_EV_COMMIT; 0 when
+// there are none. Matches ui.engine.EV_CONTROL_TEXT.
+#define UI_EV_CONTROL_TEXT 26u
 // UI_EV_COMMIT mods bit: set when active marked/preedit text preceded the commit.
 // UI_MOD_REPEAT (16u, disjoint from UI_COMMIT_COMPOSED) is set instead when an uncomposed
 // commit came from OS key auto-repeat; the two flags are never combined.

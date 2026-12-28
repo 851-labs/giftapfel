@@ -3,7 +3,7 @@
 // Blood says what a control shows and where it is, in each frame. AppKit draws it, takes the pointer over it and
 // tells VoiceOver about it. What a person does comes back as UI_EV_CONTROL.
 enum { UI_CONTROL_SEGMENTS, UI_CONTROL_SWITCH, UI_CONTROL_CHECKBOX, UI_CONTROL_RADIO, UI_CONTROL_SLIDER, UI_CONTROL_POPUP,
-    UI_CONTROL_PULLDOWN, UI_CONTROL_PUSH, UI_CONTROL_STEPPER, UI_CONTROL_BAR, UI_CONTROL_SPINNER };
+    UI_CONTROL_PULLDOWN, UI_CONTROL_PUSH, UI_CONTROL_STEPPER, UI_CONTROL_BAR, UI_CONTROL_SPINNER, UI_CONTROL_SEARCH };
 // A slider's and a bar's ends in the wire (`STEPS` in native.blood).
 static const double UI_CONTROL_STEPS = 1000000.0;
 // Bits of `NativePane.tint` for a control (`PaneInst.of`).
@@ -13,6 +13,7 @@ enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u, UI_CONTROL_AHEAD = 4u };
 #include "toolbar_look_mac.inc"
 
 // Holds the controls over the content (`panes.controls`), or the ones on glass (`panes.controls.glass`).
+static void focus_content(NSWindow *win);
 @interface UiControlHost : NSView
 @property uint64_t shellHandle;
 @property bool onGlass;
@@ -34,6 +35,8 @@ enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u, UI_CONTROL_AHEAD = 4u };
 @property bool asked;                   // A person used it, and the app has yet to draw a frame.
 @property bool barred;                  // Something around it is disabled.
 @property bool focused;                 // It has the app's focus, and so the keyboard.
+@property NSString *said;               // The text of a search field that the app knows.
+@property bool claims;                  // It took the keyboard, and the app hasn't heard of it yet.
 @property CGFloat fitted;               // The width that its segments share, or 0.
 @property uint64_t wantedAt;            // The last frame that had it, in sight or near.
 @property int holds;                    // AppKit is inside it, so it must stay as it is.
@@ -84,7 +87,27 @@ static SEL control_command(NSView *v, NSEvent *e) {
     }
     return does && [v respondsToSelector:does] ? does : nil;
 }
-static bool control_takes_key(NSView *v, NSEvent *e) { return control_command(v, e) != nil; }
+
+// The text a person types in a search field, or nil. AppKit's own editor has the keyboard for it.
+static NSTextView *control_editor(NSView *v) {
+    return [v isKindOfClass:NSTextView.class] && ((NSTextView *)v).fieldEditor && control_box(v) ? (NSTextView *)v : nil;
+}
+
+// The editor has every key that writes, moves the caret or edits, and all of them while an input method composes. Tab
+// and Return are the app's, and so are shortcuts.
+static bool editor_takes_key(NSTextView *editor, NSEvent *e) {
+    if (editor.hasMarkedText) return true;
+    int32_t named = named_key_code(e.keyCode);
+    if (named >= UI_KEY_F1 && named <= UI_KEY_F12) return false;
+    switch (e.keyCode) { case kVK_Tab: case kVK_Return: case kVK_ANSI_KeypadEnter: return false; }
+    return !(e.modifierFlags & NSEventModifierFlagCommand) || is_editing_chord(e) || e.keyCode == kVK_Delete
+        || e.keyCode == kVK_LeftArrow || e.keyCode == kVK_RightArrow;
+}
+
+static bool control_takes_key(NSView *v, NSEvent *e) {
+    NSTextView *editor = control_editor(v);
+    return editor ? editor_takes_key(editor, e) : control_command(v, e) != nil;
+}
 
 // It has the keyboard only when the app's focus is on it, so a click leaves a text field its caret, as in any Mac app.
 #define UI_TRACKING_CONTROL(Name, Super) \
@@ -116,7 +139,38 @@ UI_TRACKING_CONTROL(UiSlider, NSSlider)
 UI_TRACKING_CONTROL(UiPopup, NSPopUpButton)
 UI_TRACKING_CONTROL(UiStepper, NSStepper)
 
+// Its editor is AppKit's, so input methods, accents, dictation and the menu of a click on the right work in it.
+@interface UiSearch : NSSearchField <NSSearchFieldDelegate>
+@end
+
 @implementation UiControlBox
+- (void)tell:(HostEvent)event {
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s) return;
+    event.a = (int32_t)self.slot;
+    event.t_ns = shell_now_ns(s);
+    (void)inbox_push(s, event);
+    pane_repaint(s);
+}
+// Sends the text of a search field, if the app doesn't have it yet. Nothing is sent while an input method composes.
+- (void)typed:(NSSearchField *)field {
+    if (((NSTextView *)field.currentEditor).hasMarkedText || [field.stringValue isEqualToString:self.said]) return;
+    self.said = [field.stringValue copy];
+    self.shown = nil;
+    self.asked = true;
+    NSData *text = [self.said dataUsingEncoding:NSUTF8StringEncoding];
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s) return;
+    pthread_mutex_lock(&s->mu);
+    uint32_t n = ui_ime_commit_queue_push(&s->ime_commits, text.bytes, text.length);
+    // A full queue means that the app has much older texts to read, and the next letter brings this one too.
+    bool full = n == 0u && text.length > 0u;
+    HostEvent event = { .kind = UI_EV_CONTROL_TEXT, .mods = n, .a = (int32_t)self.slot, .t_ns = shell_now_ns(s) };
+    if (full) self.said = nil;
+    else if (!inbox_push_locked(s, event) && n > 0u) ui_ime_commit_queue_unpush(&s->ime_commits);
+    pthread_mutex_unlock(&s->mu);
+    pane_repaint(s);
+}
 - (BOOL)isFlipped { return YES; }
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 - (NSView *)hitTest:(NSPoint)p {
@@ -145,10 +199,38 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
     // It may show something else now than the app says, so the next frame sets it, also when the app said no.
     self.shown = nil;
     self.asked = true;
-    BORROW_SHELL(s, self.shellHandle);
-    if (!s) return;
-    (void)inbox_push(s, (HostEvent){ .kind = UI_EV_CONTROL, .a = (int32_t)self.slot, .b = (int32_t)value, .t_ns = shell_now_ns(s) });
-    pane_repaint(s);
+    [self tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = (int32_t)value }];
+}
+@end
+
+@implementation UiSearch
+- (BOOL)mouseDownCanMoveWindow { return NO; }
+- (void)mouseDown:(NSEvent *)e { hold_control(self, true, ^{ [super mouseDown:e]; }); }
+// A click brings the caret, and the app's focus follows it.
+- (BOOL)becomeFirstResponder {
+    if (![super becomeFirstResponder]) return NO;
+    UiControlBox *box = control_box(self);
+    if (box && !box.focused && !box.claims) {
+        box.claims = true;
+        [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = UI_CONTROL_TOOK_KEYS }];
+    }
+    return YES;
+}
+- (void)controlTextDidChange:(NSNotification *)n { (void)n; [control_box(self) typed:self]; }
+- (void)changed:(id)sender { (void)sender; [control_box(self) typed:self]; }
+- (BOOL)control:(NSControl *)c textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
+    (void)c;
+    if (command != @selector(cancelOperation:)) return NO;
+    // Escape empties it and gives the keyboard back.
+    UiControlBox *box = control_box(self);
+    editor.string = @"";
+    self.stringValue = @"";
+    [box typed:self];
+    box.focused = false;
+    box.claims = false;
+    [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = UI_CONTROL_LEFT_KEYS }];
+    focus_content(self.window);
+    return YES;
 }
 @end
 
@@ -237,6 +319,15 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
         c = s;
         break;
     }
+    case UI_CONTROL_SEARCH: {
+        UiSearch *f = [[UiSearch alloc] init];
+        f.delegate = f;
+        // The button that empties it sends this, and no notification.
+        f.target = f;
+        f.action = @selector(changed:);
+        f.sendsSearchStringImmediately = YES;
+        return f;
+    }
     case UI_CONTROL_BAR: case UI_CONTROL_SPINNER: {
         NSProgressIndicator *p = [[NSProgressIndicator alloc] init];
         p.style = kind == UI_CONTROL_BAR ? NSProgressIndicatorStyleBar : NSProgressIndicatorStyleSpinning;
@@ -270,7 +361,7 @@ static NSString *spoken_title(NSString *title) {
 static bool wants_glass(NSInteger kind, NSInteger how) {
     if (glass_fallback_forced()) return false;
     if (kind == UI_CONTROL_SEGMENTS) return true;
-    return has_toolbar_look() && (((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && how == 0) || (kind == UI_CONTROL_PUSH && how == 3));
+    return has_toolbar_look() && (kind == UI_CONTROL_SEARCH || ((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && how == 0) || (kind == UI_CONTROL_PUSH && how == 3));
 }
 
 // Without the look of a toolbar, segments have the role of tabs: AppKit then draws them with plain light instead of the
@@ -403,6 +494,16 @@ static void show_words(UiControlBox *box) {
             for (NSString *t in titles) [b.menu addItemWithTitle:t action:NULL keyEquivalent:@""];
         }
         if (kind == UI_CONTROL_POPUP && !waits && value < b.numberOfItems) [b selectItemAtIndex:(NSInteger)value];
+        break;
+    }
+    case UI_CONTROL_SEARCH: {
+        NSSearchField *f = (NSSearchField *)c;
+        NSString *text = titles.count > 0 ? titles[0] : @"", *hint = titles.count > 1 ? titles[1] : @"";
+        if (![f.placeholderString isEqualToString:hint]) f.placeholderString = hint;
+        box.said = text;
+        if (((NSTextView *)f.currentEditor).hasMarkedText || [f.stringValue isEqualToString:text]) break;
+        f.stringValue = text;
+        f.currentEditor.selectedRange = NSMakeRange(text.length, 0);
         break;
     }
     case UI_CONTROL_PUSH:
@@ -599,6 +700,7 @@ static void end_controls(MacShell *s, uint64_t host) {
     }
     // The keyboard follows the app's focus onto a control and off it again.
     UiControlBox *has = box_with_keys(s->window);
-    if (has == focus || has.holds > 0) return;
+    if (has == focus) has.claims = false;
+    if (has == focus || has.holds > 0 || (has.claims && !focus)) return;
     if (!focus || ![s->window makeFirstResponder:focus.control]) focus_content(s->window);
 }

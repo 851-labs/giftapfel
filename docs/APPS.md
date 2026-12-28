@@ -17,7 +17,7 @@
 | A row on a toolbar, its title | `giftapfel.bar_row`, `giftapfel.bar_title` |
 | A sidebar’s content that fades out under a search field | `giftapfel.content_edge` |
 | Glass buttons, groups and boxes | `giftapfel.glass_button`, `glass_group`, `glass_box` |
-| AppKit’s controls | `v.native_segments`, `native_switch`, `native_checkbox`, `native_radio`, `native_slider`, `native_popup`, `native_pulldown`, `native_button`, `native_stepper`, `native_progress`, `native_spinner` |
+| AppKit’s controls | `v.native_segments`, `native_switch`, `native_checkbox`, `native_radio`, `native_slider`, `native_popup`, `native_pulldown`, `native_button`, `native_stepper`, `native_progress`, `native_spinner`, `native_search` |
 | Glass and materials anywhere | `v.native_glass_box`, `v.native_material` |
 | The Mac’s colors and settings | `v.look()`, `v.look().colors` |
 | SF Symbols | `v.system_symbol_styled` |
@@ -27,6 +27,8 @@ With Keyboard Navigation on, Tab stops at AppKit’s controls as at all others. 
 AppKit’s controls of size `.ExtraLarge` over glass are toolbar controls: segments, pop-ups, pull-downs and `.Glass` buttons then bring their own glass and look exactly as in `NSToolbar`. That uses one private feature of macOS, `_semanticContext`. For the App Store, add `"-DGIFTAPFEL_PUBLIC_API_ONLY"` to `c_flags` in `pkg/ui/package.blood`. The feature is then left out of the app, and the controls have a close public look.
 
 In a row of a form, `ui.ControlLook { plain: true }` leaves only the words of a pop-up, faint and at the end of their room.
+
+`v.native_search` sends its whole text on every change, and an empty one on Escape. The app’s focus and its caret go together: `Cmds.focus` puts the caret in it, and `v.on_key` after it hears Return.
 
 `./b show NAME` prints a declaration with its comment.
 

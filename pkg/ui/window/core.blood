@@ -84,7 +84,7 @@ priv fn input_meta_from_host(ev: HostEvent, now_ns: u64) -> InputMeta {
         let scalar: u32 = if ev.b > 0 { ev.b.to_u32() } else { 0u32 }
         InputMeta { mods: mac_mods(ev.mods), time_ns, text_scalar: scalar, repeat: (ev.mods & MOD_REPEAT) != 0u32, from_text: true }
     } else {
-        // Note: EV_PREEDIT, EV_COMMIT, and EV_A11Y_ACTION repurpose `ev.mods` (not modifier keys).
+        // Note: EV_PREEDIT, EV_COMMIT, EV_CONTROL_TEXT and EV_A11Y_ACTION repurpose `ev.mods` (not modifier keys).
         InputMeta { time_ns }
     }
 }
@@ -584,7 +584,9 @@ pub struct WindowInfo {
 /// Decodes a host event into window input, reading the window's active preedit or draining its
 /// committed IME text when the event is `EV_PREEDIT` or `EV_COMMIT`.
 pub fn Window.event_input(sh: ui.Window, ev: ui.engine.HostEvent, pointer_x: f32, pointer_y: f32) -> Option<ui.Input> needs { ui.WindowHost } {
-    if ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT {
+    if ev.kind == ui.engine.EV_CONTROL_TEXT {
+        .Some(ui.Input.ControlText { slot: ev.a.to_u32(), text: ui.field_ime_text(sh.core.host_handle(), ev) })
+    } else if ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT {
         let text = ui.field_ime_text(sh.core.host_handle(), ev)
         ev.ime_input(move text)
     } else {
@@ -1199,6 +1201,7 @@ pub fn ev_needs_routes(ev: ui.engine.HostEvent) -> bool {
     // pointer events must target the last presented geometry instead of an unsubmitted layout.
     ev.kind == ui.engine.EV_KEY || ev.kind == ui.engine.EV_KEY_UP || ev.kind == ui.engine.EV_MODS || ev.kind == ui.engine.EV_TEXT || ev.kind == ui.engine.EV_HOTKEY
         || ev.kind == ui.engine.EV_PREEDIT || ev.kind == ui.engine.EV_COMMIT || ev.kind == ui.engine.EV_A11Y_ACTION
+        || ev.kind == ui.engine.EV_CONTROL || ev.kind == ui.engine.EV_CONTROL_TEXT
 }
 
 /// Routes one `HostEvent` using `draw` and `on`, stepping routes in auto-confirm mode before
