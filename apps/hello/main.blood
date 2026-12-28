@@ -121,5 +121,6 @@ priv fn inspector(s: State, mut v: ui.View<Msg>) {
 }
 
 pub fn main() -> u8 {
-    provide { ui.WindowHost } { ui.run("Hello", 980.0, 620.0, State { chrome: giftapfel.Chrome.new(giftapfel.Panes { inspector_open: true }) }, draw, on) }
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { inspector_open: true }) }
+    provide { ui.WindowHost } { giftapfel.run("Hello", giftapfel.WindowSize { w: 980.0, h: 620.0 }, move s, draw, on) }
 }

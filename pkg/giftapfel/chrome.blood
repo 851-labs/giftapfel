@@ -95,7 +95,7 @@ pub struct Frame {
 /// The key of the content's place. A scroll view that `content` declares first, with the key `name`, has the id
 /// `content_id(v, name)`.
 pub fn content_id<Msg>(v: ui.View<Msg>, name: str) -> ui.Id {
-    v.scope_id().child("window").child("middle").child("content").child(name)
+    v.scope_id().child("chrome").child("window").child("middle").child("content").child(name)
 }
 
 /// Draws a window. Each closure gets the width that it has. What `bar` draws lies on the toolbar over the glass.
@@ -113,6 +113,7 @@ pub fn window<Msg>(
     let right = (std.num.min(at.right, std.num.max(0.0, vw - left - f.least)) * 2.0).round() / 2.0
     let mid = std.num.max(1.0, vw - left - right)
     let clip = v.style(ui.Style { clip_children: true })
+    let all = v.open_stack("chrome", ui.Box { h: .Fill })
     let g = v.open_row("window", ui.Box { h: .Fill })
     if left > 0.0 {
         let s = v.open_stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip })
@@ -165,6 +166,7 @@ pub fn window<Msg>(
 
     // The grips come last, over the bar too: a press on one there resizes.
     grips(mut v, c, f, left, right, send)
+    v.end(move all)
 }
 
 priv fn grips<Msg>(mut v: ui.View<Msg>, c: Chrome, f: Frame, left: f32, right: f32, send: fn(ChromeMsg) -> Msg) {
