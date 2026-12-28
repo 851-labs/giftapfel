@@ -1371,26 +1371,6 @@ pub struct DragEvent {
     pub from: f32 = 0.0
 }
 
-/// Horizontal pointer position normalized to `[0.0, 1.0]` across `ev.rect.w`.
-@budget(max_heap_allocs: 0)
-pub fn DragEvent.ratio_x(ev: ui.DragEvent) -> f32 {
-    if std.f32.is_finite(ev.rect.w) && ev.rect.w > 0.0 {
-        ui.clamp01((ev.x - ev.rect.x) / ev.rect.w)
-    } else {
-        0.0
-    }
-}
-
-/// Vertical pointer position normalized to `[0.0, 1.0]` across `ev.rect.h`.
-@budget(max_heap_allocs: 0)
-pub fn DragEvent.ratio_y(ev: ui.DragEvent) -> f32 {
-    if std.f32.is_finite(ev.rect.h) && ev.rect.h > 0.0 {
-        ui.clamp01((ev.y - ev.rect.y) / ev.rect.h)
-    } else {
-        0.0
-    }
-}
-
 /// Attaches a continuous pointer-drag handler to the current target node in `View.scope`
 /// (matching `View.on_click`: first inside an open container, right after a closed container, or
 /// right after a button, rect, text, or icon; no-op on empty scopes, `Scroll` containers, or
@@ -2325,8 +2305,7 @@ priv fn finite_insets(pad: ui.Insets) -> ui.Insets {
 /// Interns `s` into this frame's style palette (deduplicated via `StyleIndex`) and returns a
 /// 4-byte `StyleId` for reuse across `ui.Box { style: id, ... }` and leaf calls in the same draw.
 /// Sanitizes `pad` (when specified), `radius`, `border_w` (via `nonneg_f32`), `opacity`,
-/// `hover_opacity`, and `pressed_opacity` (via `clamp01`), and `opacity_window` (via
-/// `OpacityWindow.normalize`); returns `StyleId.none()` when the normalized style equals
+/// `hover_opacity`, and `pressed_opacity` (via `clamp01`); returns `StyleId.none()` when the normalized style equals
 /// `Style.plain()`.
 pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
     let pad = if s.pad.specified { finite_insets(s.pad) } else { ui.Insets.unset() }
@@ -2340,7 +2319,6 @@ pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
         opacity: ui.clamp01(s.opacity)
         hover_opacity: match s.hover_opacity { .Some(a) => .Some(ui.clamp01(a)), .None => .None }
         pressed_opacity: match s.pressed_opacity { .Some(a) => .Some(ui.clamp01(a)), .None => .None }
-        opacity_window: s.opacity_window.normalize()
         fade_exit: s.fade_exit || s.fold
         enter_after: ui.nonneg_f32(s.enter_after)
         lift: ui.clamp01(s.lift)

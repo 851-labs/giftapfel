@@ -5,7 +5,6 @@ namespace ui.mac_shell_tests
 @budget(max_heap_allocs: 0)
 priv fn check_display_metrics_zero_alloc() needs { std.r#test.Asserts } {
     let z = ui.DisplayMetrics.zero()
-    assert !z.has_notch() && !z.is_primary()
     assert z.scale == 0.0 && z.aux_top_left_w == 0.0 && z.aux_top_right_w == 0.0 && z.flags == 0u32
 
     let notched = ui.DisplayMetrics {
@@ -17,10 +16,7 @@ priv fn check_display_metrics_zero_alloc() needs { std.r#test.Asserts } {
         scale: 2.0
         flags: ui.DISPLAY_HAS_NOTCH | ui.DISPLAY_IS_PRIMARY
     }
-    assert notched.has_notch() && notched.is_primary()
-    let fr = notched.frame_rect()
     let vr = notched.visible_rect()
-    assert fr.x == 0.0 && fr.y == 0.0 && fr.w == 1512.0 && fr.h == 982.0
     assert vr.y == 48.0 && vr.h == 896.0
     assert std.simd.f32x4.to_array(notched.safe_insets)[1u64] == 38.0
     assert notched.aux_top_left_w == 656.0 && notched.aux_top_right_w == 656.0 && notched.scale == 2.0

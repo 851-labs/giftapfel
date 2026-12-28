@@ -23,7 +23,6 @@ priv fn gpu_push_quad_glyph_zero_alloc(mut fb: ui.engine.FrameBuffers) {
 priv fn gpu_push_tris_glyphs_zero_alloc(mut fb: ui.engine.FrameBuffers, c: ui.Color) {
     fb.tris.push(ui.engine.tri_inst(10.0, 20.0, 90.0, 20.0, 50.0, 80.0, c, c, ui.Color.clear(), 1.0, ui.engine.NO_CLIP, ui.engine.TRI_SHARP_CA))
     fb.tris.push(ui.engine.tri_solid(0.0, 0.0, 10.0, 0.0, 0.0, 10.0, c, 0.5, ui.engine.NO_CLIP, 0u32))
-    fb.quads.push(ui.engine.glow_quad(100.0, 80.0, 32.0, 24.0, ui.Rect.zero(), 0u32, c, 0.4, 1.0))
     for i: u64 in 0..4096 { fb.glyphs.push(ui.engine.glyph(i.to_f32(), 0.0, 8.0, 12.0, 0.0, 0.0, 0.01, 0.01, c, ui.engine.NO_CLIP)) }
 }
 
@@ -373,8 +372,8 @@ test "IconRun derives one 48-byte 16-aligned layout for C and Metal, and builds 
     assert mh.contains("static_assert(sizeof(IconRun) == 48, \"IconRun: size\");")
 }
 
-test "TriInst is 64 B 16-aligned, QUAD_GLOW/CAP_DASH/NO_CLIP match shaders, and glyphs reserve 4096" {
-    assert ui.engine.QUAD_GLOW == 4u32 && ui.CAP_DASH == 16u32 && ui.engine.NO_CLIP == 0xFFFFFFFFu32
+test "TriInst is 64 B 16-aligned, CAP_DASH/NO_CLIP match shaders, and glyphs reserve 4096" {
+    assert ui.CAP_DASH == 16u32 && ui.engine.NO_CLIP == 0xFFFFFFFFu32
     assert ui.engine.TRI_SHARP_AB == 8u32 && ui.engine.TRI_SHARP_BC == 16u32 && ui.engine.TRI_SHARP_CA == 32u32
     let fb = ui.engine.FrameBuffers.new()
     let c = ui.Color.srgb(240u8, 180u8, 60u8, 0.8)
@@ -382,9 +381,6 @@ test "TriInst is 64 B 16-aligned, QUAD_GLOW/CAP_DASH/NO_CLIP match shaders, and 
     assert fb.tris.len() == 2u64 && fb.glyphs.len() == 4096u64
     let tm = std.simd.u32x4.to_array(fb.tris[0u64].meta)
     assert tm[0u64] == ui.engine.NO_CLIP && tm[1u64] == ui.engine.TRI_SHARP_CA
-    let gq = fb.quads[0u64]
-    assert gq.kind == ui.engine.QUAD_GLOW && (std.simd.f16x4.to_array(gq.shadow)[0u64].to_f32() - 0.4).abs() < 0.002
-    assert std.simd.f32x4.to_array(gq.rect)[0u64] == 68.0 && std.simd.f32x4.to_array(gq.rect)[2u64] == 64.0
     fb.clear()
     assert fb.tris.len() == 0u64 && fb.glyphs.len() == 0u64
     let ch: str = ui.engine.abi_c_header()

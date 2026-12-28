@@ -555,7 +555,7 @@ test "a redraw keeps Box layout columns, snap, and style, and all scoped contain
         assert ms.bg == Option<ui.Color>.Some { value: green }
         assert ms.border == Option<ui.Color>.Some { value: white }
         assert ms.radius == 4.0 && ms.border_w == 2.0 && ms.opacity == 0.6
-        assert ms.clip_children && !ms.snap_children
+        assert ms.clip_children
         assert v.decl.justify[1u64] == ui.Justify.SpaceEvenly
         assert v.decl.min_w[1u64] == 20.0 && v.decl.max_w[1u64] == 180.0
         assert v.decl.min_h[1u64] == 10.0 && v.decl.max_h[1u64] == 90.0
@@ -851,121 +851,6 @@ test "Box carries justify, sanitized min/max bounds, snap, and pad into Decl col
             assert variants[i] != variants[j]
         }
     }
-}
-
-test "OpacityWindow maps presence opacity, guards degenerate bounds, and interns distinct StyleIds" {
-    let full = ui.OpacityWindow.full()
-    assert full.start == 0.0 && full.end == 1.0
-    assert full.apply(0.0) == 0.0 && full.apply(0.3) == 0.3 && full.apply(1.0) == 1.0
-    let w = ui.OpacityWindow.new(0.45, 1.0)
-    assert w.apply(0.0) == 0.0 && w.apply(0.45) == 0.0
-    assert (w.apply(0.725) - 0.5).abs() < 0.0001
-    assert w.apply(1.0) == 1.0
-    let step = ui.OpacityWindow.new(0.5, 0.5)
-    assert step.apply(0.49) == 0.0 && step.apply(0.5) == 1.0
-    let zero = ui.OpacityWindow.new(0.0, 0.0)
-    assert zero.apply(0.0) == 0.0 && zero.apply(0.01) == 1.0
-    let (z_lo, z_lov) = zero.invert_pose(0.01, 0.0, 0.0)
-    assert z_lo == 0.0 && z_lov == 0.0
-    let (z_hi, z_hiv) = zero.invert_pose(0.8, 0.0, 0.0)
-    assert z_hi == 1.0 && z_hiv == 0.0
-    let nan_bits = std.f32.from_bits(0x7fc0_0000)
-    let pinf = std.f32.from_bits(0x7f80_0000)
-    let ninf = std.f32.from_bits(0xff80_0000)
-    let nan = ui.OpacityWindow.new(nan_bits, 1.0)
-    assert nan.normalize() == full && nan.apply(0.3) == 0.3
-    let nan_end = ui.OpacityWindow.new(0.0, nan_bits)
-    assert nan_end.normalize() == full && nan_end.apply(0.3) == 0.3
-    let inf_end = ui.OpacityWindow.new(0.45, pinf)
-    assert inf_end.normalize() == full && inf_end.apply(0.3) == 0.3
-    let inf_start = ui.OpacityWindow.new(pinf, 1.0)
-    assert inf_start.normalize() == full && inf_start.apply(0.3) == 0.3
-    let ninf_start = ui.OpacityWindow.new(ninf, 1.0)
-    assert ninf_start.normalize() == full && ninf_start.apply(0.3) == 0.3
-    let ninf_end = ui.OpacityWindow.new(0.2, ninf)
-    assert ninf_end.normalize() == full && ninf_end.apply(0.3) == 0.3
-    let cover = ui.OpacityWindow.new(-0.5, 1.5)
-    assert cover.normalize() == full && cover.apply(0.3) == 0.3
-    let clamped = ui.OpacityWindow.new(0.45, 1.5)
-    assert clamped.normalize() == ui.OpacityWindow.new(0.45, 1.0)
-    let inverted = ui.OpacityWindow.new(0.8, 0.2)
-    assert inverted.normalize() == ui.OpacityWindow.new(0.8, 0.8)
-    assert inverted.apply(0.79) == 0.0 && inverted.apply(0.8) == 1.0
-    let equal_one = ui.OpacityWindow.new(1.0, 1.0)
-    let clamped_equal = ui.OpacityWindow.new(1.2, 1.5)
-    assert equal_one.normalize() == ui.OpacityWindow.new(1.0, 1.0)
-    assert clamped_equal.normalize() == ui.OpacityWindow.new(1.0, 1.0)
-    assert clamped_equal.apply(0.99) == 0.0 && clamped_equal.apply(1.0) == 1.0
-    let neg_zero = ui.OpacityWindow.new(-0.0, 1.0)
-    assert neg_zero.normalize().start.to_bits() == 0.0f32.to_bits()
-    let neg_zero_half = ui.OpacityWindow.new(-0.0, 0.5)
-    assert neg_zero_half.normalize().start.to_bits() == 0.0f32.to_bits() && neg_zero_half.normalize().end == 0.5
-
-    let ow = ui.OpacityWindow.new(0.45, 1.0)
-    let (pa, pv) = ow.apply_pose(0.725, 1.0)
-    assert (pa - 0.5).abs() < 0.0001 && (pv - 1.0 / 0.55).abs() < 0.001
-    let (ix, iv) = ow.invert_pose(pa, pv, 1.0)
-    assert (ix - 0.725).abs() < 0.0001 && (iv - 1.0).abs() < 0.001
-    let (ca, cv) = ow.apply_pose(0.2, 1.0)
-    assert ca == 0.0 && cv == 0.0
-    let (nan_a, nan_v) = ow.apply_pose(0.725, nan_bits)
-    assert (nan_a - 0.5).abs() < 0.0001 && nan_v == 0.0
-    let (inv_nan_x, inv_nan_v) = ow.invert_pose(0.5, nan_bits, 1.0)
-    assert (inv_nan_x - 0.725).abs() < 0.0001 && inv_nan_v == 0.0
-    let (fx, fv) = full.invert_pose(0.4, 2.0, 0.5)
-    assert fx == 0.4 && fv == 2.0
-
-    let half = ui.OpacityWindow.new(0.0, 0.5)
-    let (ha, hv) = half.apply_pose(0.25, 0.5)
-    assert (ha - 0.5).abs() < 0.0001 && (hv - 1.0).abs() < 0.0001
-    let (hx, hvv) = half.invert_pose(ha, hv, 0.25)
-    assert (hx - 0.25).abs() < 0.0001 && (hvv - 0.5).abs() < 0.0001
-    let (out_a, out_v) = half.apply_pose(0.8, 1.0)
-    assert out_a == 1.0 && out_v == 0.0
-    let (low_a, low_v) = half.apply_pose(0.0, 0.0)
-    assert low_a == 0.0 && low_v == 0.0
-    let (edge_a, edge_v) = half.apply_pose(0.0, 1.0)
-    assert edge_a == 0.0 && (edge_v - 2.0).abs() < 0.0001
-
-    let deg = ui.OpacityWindow.new(0.5, 0.5)
-    let (d0, dv0) = deg.apply_pose(0.4, 1.0)
-    assert d0 == 0.0 && dv0 == 0.0
-    let (d1, dv1) = deg.apply_pose(0.5, 1.0)
-    assert d1 == 1.0 && dv1 == 0.0
-    let (dx, dxv) = deg.invert_pose(1.0, 0.0, 0.7)
-    assert (dx - 0.7).abs() < 0.0001 && dxv == 0.0
-    let (dlow, dlowv) = deg.invert_pose(0.0, 0.0, 0.2)
-    assert (dlow - 0.2).abs() < 0.0001 && dlowv == 0.0
-    let (dlow2, _) = deg.invert_pose(0.0, 0.0, 0.7)
-    assert dlow2 == 0.0
-
-    let v = ui.View.new<u64>(8u64, 200.0, 100.0)
-    v.begin()
-    let base = ui.Style.plain()
-    assert base.opacity_window == full
-    let a = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, 1.0), ..base })
-    let b = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.2, 0.8), ..base })
-    let plain = v.style(base)
-    assert !a.is_none() && !b.is_none() && a != b && a != plain && b != plain
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..base }).is_none()
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, nan_bits), ..base }).is_none()
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, pinf), ..base }).is_none()
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(pinf, 1.0), ..base }).is_none()
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(ninf, 1.0), ..base }).is_none()
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.2, ninf), ..base }).is_none()
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(-0.5, 1.5), ..base }).is_none()
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(-0.0, 1.0), ..base }).is_none()
-    let before_len = v.decl.styles.len()
-    let nan_id_1 = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..base })
-    let nan_id_2 = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..base })
-    assert nan_id_1.is_none() && nan_id_2.is_none() && v.decl.styles.len() == before_len
-    let non_plain = ui.Style { opacity: 0.5, ..base }
-    let np_clean = v.style(non_plain)
-    let np_before = v.decl.styles.len()
-    let np_nan = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..non_plain })
-    assert np_nan == np_clean && !np_nan.is_none() && v.decl.styles.len() == np_before
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.8, 0.2), ..base }) == v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.8, 0.8), ..base })
-    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, 1.5), ..base }) == v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, 1.0), ..base })
 }
 
 namespace ui

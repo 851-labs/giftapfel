@@ -259,7 +259,7 @@ vertex QuadVOut quad_vs(
     device const QuadInst &q = quads[iid];
     float blur = float(q.shadow.x);
     float dy   = float(q.shadow.y);
-    // Only a plain rect casts a shadow: a glow and a gradient keep something else in the shadow lanes.
+    // Only a plain rect casts a shadow: a gradient keeps something else in the shadow lanes.
     float pad  = (q.kind == 0u && blur > 0.01f && float(q.shadow.w) > 0.001f) ? (blur * 2.4f + abs(dy) + 2.0f) : 1.5f;
 
     float x0 = q.rect.x - pad;
@@ -319,22 +319,6 @@ fragment QuadFOut quad_fs(
         ? ((pt.x >= q.rect.x && pt.x < q.rect.x + q.rect.z &&
             pt.y >= q.rect.y && pt.y < q.rect.y + q.rect.w) ? 1.0f : 0.0f)
         : clamp(0.5f - d / (2.0f * aa), 0.0f, 1.0f);
-
-    // Radial Gaussian glow (kind 4): rect = center/half-extents, fill = peak color, shadow.x = sigma.
-    if (q.kind == 4u) {
-        float2 ur = p / max(half_sz, float2(1e-4f));
-        float d2 = dot(ur, ur);
-        if (d2 >= 1.0f) discard_fragment();
-        float s0 = float(q.shadow.x);
-        float sigma = (s0 > 0.01f) ? s0 : 0.45f;
-        float k = 0.5f / (sigma * sigma);
-        float edge = exp(-k);
-        float fall = clamp((exp(-k * d2) - edge) / max(1.0f - edge, 1e-5f), 0.0f, 1.0f) * (1.0f - d2);
-        float4 out_col = fill * (fall * clip_cov);
-        if (out_col.a <= 0.0005f) discard_fragment();
-        out_col.rgb = ign_dither_srgb(in.pos.xy, out_col);
-        return quad_over(out_col);
-    }
 
     // Rounded 2-stop linear gradient (kind 5): fill -> second_ink, shadow.x > 0.5 vertical,
     // border.x + shadow.y optional inner rim.

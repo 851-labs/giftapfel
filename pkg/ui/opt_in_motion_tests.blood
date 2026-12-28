@@ -21,17 +21,14 @@ struct OptApp {
 }
 
 priv fn opt_app_draw(s: OptApp, mut v: ui.View<OptMsg>) {
-    let root_st = if s.snap { v.style(ui.Style { snap_children: true }) } else { ui.StyleId.none() }
-    v.col("root", ui.Box { style: root_st }, |mut v| {
+    v.col("root", ui.Box { snap: s.snap }, |mut v| {
         if s.shifted { v.spacer("lead", .Fixed(40.0), .Fixed(60.0)) }
-        let row_st = if s.snap {
-            v.style(ui.Style { snap_children: true })
-        } else if s.opt_anim {
+        let row_st = if s.opt_anim && !s.snap {
             v.style(ui.Style { animate: true })
         } else {
             ui.StyleId.none()
         }
-        v.row("row", ui.Box { style: row_st, h: .Fixed(30.0) }, |mut v| {
+        v.row("row", ui.Box { style: row_st, snap: s.snap, h: .Fixed(30.0) }, |mut v| {
             if s.shifted { v.spacer("xlead", .Fixed(80.0), .Fixed(30.0)) }
             let card_st = v.style(ui.Style {
                 animate: s.opt_anim && !s.use_transition
@@ -111,7 +108,7 @@ test "default Style.plain() snaps FLIP, style changes, mounts, and unmounts with
     assert !w.wants_frame() && w.motion.items.len() == 0
 }
 
-test "opt-in animate, transition, fade_enter, enter_dy, fade_exit, snap_children, and mid-flight opt-out" {
+test "opt-in animate, transition, fade_enter, enter_dy, fade_exit, snap, and mid-flight opt-out" {
     let app = OptApp { opt_anim: true, fade_in: true, fade_out: true }
     let w = ui.Scene.open<OptMsg>(32, 300.0, 200.0)
     let sh = ui.FakeShell {}
@@ -159,7 +156,7 @@ test "opt-in animate, transition, fade_enter, enter_dy, fade_exit, snap_children
     let gi = w.slab.shown.find(item) ?? 0
     assert gi >= w.slab.shown.exiting_from.to_u64()
 
-    // snap_children: true suppresses both FLIP and fade_exit ghosts on direct children.
+    // snap: true suppresses both FLIP and fade_exit ghosts on direct children.
     step_at(mut w, mut app, mut sh, FRAME_NS * 240)
     app.fade_in = false
     ui.dispatch_with(mut w, mut app, .ToggleSnap, opt_app_draw, opt_app_on)

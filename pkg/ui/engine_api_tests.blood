@@ -92,8 +92,7 @@ struct ContractSurfaceApp {
 }
 
 priv fn contract_surface_app_draw(s: ContractSurfaceApp, mut v: ui.View<u64>) {
-    let root_st = v.style(ui.Style { snap_children: true })
-    v.col("root", ui.Box { style: root_st, gap: 4.0 }, |mut v| {
+    v.col("root", ui.Box { snap: true, gap: 4.0 }, |mut v| {
         // paint_rect must precede children of its enclosing open container.
         let _ = v.paint_rect(ui.PaintRect {
             at: ui.Rect.new(2.0, 2.0, 10.0, 10.0),
@@ -387,5 +386,5 @@ test "core struct sizes remain pinned" {
     assert std.mem.size_of<ui.Box>() == 64u64
     assert std.mem.size_of<ui.StyleId>() == 4u64
     assert std.mem.size_of<ui.ImeCursor>() == 32u64
-    assert std.mem.size_of<ui.Style>() == 440u64
+    assert std.mem.size_of<ui.Style>() == 408u64
 }

@@ -115,7 +115,7 @@ pub struct QuadInst {
     rect: simd<f32, 4>
     /// The clip rect in points: all-zero leaves the quad unclipped, one with no area hides it.
     clip: simd<f32, 4>
-    /// `QUAD_RECT`, `QUAD_GLOW` or `QUAD_GRADIENT`.
+    /// `QUAD_RECT` or `QUAD_GRADIENT`.
     kind: u32
     /// `QUAD_SQUIRCLE` and `QUAD_OVERLAY` bits.
     flags: u32
@@ -131,12 +131,8 @@ pub struct QuadInst {
     shadow: simd<f16, 4>
 }
 
-/// `QuadInst.kind`: a rect, or a radial Gaussian
-/// glow (`QUAD_GLOW`: `rect` is the bounding box centered at the glow with half-extents `(rx, ry)`,
-/// `fill` is the peak linear-premultiplied sRGB color, and `shadow.x` is normalized sigma in radius
-/// units, defaulting to `0.45` when `<= 0.01`).
+/// `QuadInst.kind`: a rect in one color.
 pub const QUAD_RECT: u32 = 0u32
-pub const QUAD_GLOW: u32 = 4u32
 /// Rounded 2-stop linear gradient quad (`fill` -> `second_ink`, `shadow.x > 0.5` vertical, `border.x` + `shadow.y` optional inner rim).
 pub const QUAD_GRADIENT: u32 = 5u32
 /// `QuadInst.flags`: continuous squircle corners and the modal overlay layer.
@@ -795,13 +791,6 @@ pub fn gradient_quad(rect: ui.Rect, clip: ui.Rect, flags: u32, radius: f32, from
 @budget(max_heap_allocs: 0)
 pub fn erasing_quad(q: ui.engine.QuadInst, vertical: bool) -> ui.engine.QuadInst {
     ui.engine.QuadInst { shadow: half4(if vertical { 1.0 } else { 0.0 }, 0.0, 1.0, 0.0), ..q }
-}
-
-/// Radial Gaussian glow (`QUAD_GLOW`) centered at `(cx, cy)` with half-extents `(rx, ry)` in
-/// points, peak color `fill` scaled by `alpha_mul`, and normalized `sigma` (`<= 0.01` defaults to `0.45`).
-@budget(max_heap_allocs: 0)
-pub fn glow_quad(cx: f32, cy: f32, rx: f32, ry: f32, clip: ui.Rect, flags: u32, fill: ui.Color, sigma: f32, alpha_mul: f32) -> ui.engine.QuadInst {
-    ui.engine.quad(ui.Rect.new(cx - rx, cy - ry, rx * 2.0, ry * 2.0), clip, ui.engine.QUAD_GLOW, flags, 0.0, 0.0, fill, ui.Color.clear(), sigma, 0.0, 0.0, alpha_mul)
 }
 
 /// Replaces `q.radii` with per-corner radii `[tl, tr, br, bl]` in points.

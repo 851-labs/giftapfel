@@ -40,15 +40,6 @@ pub fn DisplayMetrics.zero() -> ui.DisplayMetrics {
     }
 }
 
-pub fn DisplayMetrics.has_notch(m: ui.DisplayMetrics) -> bool { (m.flags & ui.DISPLAY_HAS_NOTCH) != 0u32 }
-
-pub fn DisplayMetrics.is_primary(m: ui.DisplayMetrics) -> bool { (m.flags & ui.DISPLAY_IS_PRIMARY) != 0u32 }
-
-pub fn DisplayMetrics.frame_rect(m: ui.DisplayMetrics) -> ui.Rect {
-    let a = std.simd.f32x4.to_array(m.frame)
-    ui.Rect.new(a[0u64], a[1u64], a[2u64], a[3u64])
-}
-
 pub fn DisplayMetrics.visible_rect(m: ui.DisplayMetrics) -> ui.Rect {
     let a = std.simd.f32x4.to_array(m.visible)
     ui.Rect.new(a[0u64], a[1u64], a[2u64], a[3u64])

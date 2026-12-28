@@ -4548,15 +4548,11 @@ int main(int argc, char **argv) {
         QuadInst quads[32];
         uint32_t qn = 0;
         quads[qn++] = quad(0, 0, W_PT, H_PT, 0.012f, 0.012f, 0.016f);
-        for (float sx = 300; sx < 476 && qn < 31; sx += 8) {
+        for (float sx = 300; sx < 476 && qn < 32; sx += 8) {
             QuadInst st = quad(sx, 20, 4, 40, 1, 1, 1);
             st.radii = (blood_f16x4){ 0, 0, 0, 0 };
             quads[qn++] = st;
         }
-        QuadInst glow = quad(390, 96, 56, 56, 0.9f, 0.55f, 0.1f);
-        glow.kind = 4u;
-        glow.shadow = (blood_f16x4){ (_Float16)0.4f, 0, 0, 0 };
-        if (qn < 32) quads[qn++] = glow;
         TriInst tris[1] = {{
             .a = { 356.0f, 100.0f }, .b = { 384.0f, 100.0f }, .c = { 370.0f, 144.0f },
             .ink_a = { (_Float16)0.9f, (_Float16)0.2f, (_Float16)0.3f, (_Float16)1.0f },
@@ -4638,8 +4634,7 @@ int main(int argc, char **argv) {
         }
     }
     size_t tri_px = loaded ? lit(&p, 358, 102, 24, 38) : 0;
-    size_t glow_px = loaded ? lit(&p, 404, 110, 28, 28) : 0;
-    bool icons_ok = sym_px > 120 && file_px > 120 && emoji_px > 120 && tri_px > 100 && glow_px > 100;
+    bool icons_ok = sym_px > 120 && file_px > 120 && emoji_px > 120 && tri_px > 100;
     free(p.px);
     bool ok = hooks_ok && shift_ok && fam_ok == 1 && file_ok == 1 && miss_ok == 0 && image == 1 && again == 1 && spare == 2 && freed == 1
         && short_ok == 0 && full == 0 && shown == 1 && keys == 6 && ticks > 100 && frames > 100 && loaded

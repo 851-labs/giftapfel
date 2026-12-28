@@ -494,11 +494,7 @@ priv fn fit_w<T: ui.engine.TextSystem>(decl: ui.engine.Decl, widths: Vec<ui.Sizi
         ui.engine.Kind.Text => {
             let text_trim = decl.styles[decl.style[i].to_u64()].text_trim
             let multi = text_trim != ui.TextTrim.Cap && decl.text_len[i] != 0u32 && span_has_newline(decl, i)
-            let skip_measure = text_skips_measure(decl, widths[i], heights[i], i)
-            let ink = if skip_measure {
-                let raw = text_empty(t, layout_font(decl, i))
-                GlyphMetrics { w: 0.0, h: ui.nonneg_f32(raw.h), base: ui.nonneg_f32(raw.base), cap: ui.nonneg_f32(raw.cap) }
-            } else if multi {
+            let ink = if multi {
                 probe(decl, i, t, mut laid, Option<f32>.Some { value: 1.0e9 })
             } else {
                 line_ink(decl, i, t, mut laid)
@@ -574,15 +570,6 @@ priv fn unnarrowed_w(width: ui.Sizing, assigned_w: f32, nat_w: f32, max_w: f32) 
         && nat_w < ui.MAX_LAYOUT_F32
         && !(max_w > 0.0 && nat_w >= max_w)
         && assigned_w >= nat_w
-}
-
-/// Internal to `pkg/ui`: true when `fit_w` skips host text measurement for `Kind.Text` node `i`.
-@inline(always)
-@budget(max_heap_allocs: 0)
-fn text_skips_measure(decl: ui.engine.Decl, w: ui.Sizing, h: ui.Sizing, i: u64) -> bool {
-    decl.styles[decl.style[i].to_u64()].skip_text_measure
-        && (w is ui.Sizing.Fixed { pt: _ })
-        && (h is ui.Sizing.Fixed { pt: _ })
 }
 
 /// Internal to `pkg/ui`: true when `grow_w` runs a wrap probe for `Kind.Text` node `i`.

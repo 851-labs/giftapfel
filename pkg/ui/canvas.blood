@@ -487,12 +487,6 @@ pub fn Ctx.cubic_bezier(
     }
 }
 
-/// A quadratic Bézier whose arc-length window slides: the wire a speech-trigger pulse runs along.
-pub fn Ctx.pulse(mut c: ui.canvas.Ctx, p0: ui.canvas.Pt, ctrl: ui.canvas.Pt, p1: ui.canvas.Pt, s0: f32, s1: f32, feather_px: f32, st: ui.canvas.StrokeStyle) {
-    let lit = ui.canvas.StrokeStyle { tail_feather_px: feather_px, s0, s1, ..st }
-    put(mut c, p0, ctrl, p1, quad_len(p0, ctrl, p1), ui.engine.STROKE_BEZIER, lit)
-}
-
 /// An arc of the circle at `center` sweeping monotonically from `a0_rad` to `a1_rad` by
 /// `a1_rad - a0_rad` radians. `st.s0`..`st.s1` slices its arc length.
 pub fn Ctx.arc(mut c: ui.canvas.Ctx, center: ui.canvas.Pt, radius: f32, a0_rad: f32, a1_rad: f32, st: ui.canvas.StrokeStyle) {

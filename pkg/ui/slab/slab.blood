@@ -213,105 +213,6 @@ pub fn Insets.all(pt: f32) -> ui.Insets { ui.Insets { left: pt, top: pt, right: 
 @budget(max_heap_allocs: 0)
 pub fn Insets.xy(x: f32, y: f32) -> ui.Insets { ui.Insets { left: x, top: y, right: x, bottom: y } }
 
-/// Maps a node's resolved `0..1` presence opacity onto `[0, 1]` over `[start, end]` at
-/// presentation time without feeding back into `Prop.Alpha` retargeting (for example
-/// `OpacityWindow { start: 0.45, end: 1.0 }` keeps a footer hidden until a rising bubble
-/// clears it).
-///
-/// Normalization (`OpacityWindow.normalize`) and edge cases:
-/// - Default `0.0..1.0` is the identity map.
-/// - Non-finite `start` or `end` (`NaN`, `±Inf`) normalize to `OpacityWindow.full()` (identity).
-/// - Bounds covering `[0, 1]` (`start <= 0.0 && end >= 1.0`) normalize to `OpacityWindow.full()`.
-/// - Other finite bounds clamp to `[0.0, 1.0]` (`-0.0` becomes `+0.0`), so `(0.45, 1.5)`
-///   clamps to `(0.45, 1.0)`, whereas `(0.45, +Inf)` falls back to identity.
-/// - Equal or inverted bounds (`end <= start`) collapse to `(s, s)`: a hard step at `s`
-///   (`t > 0.0` when `s == 0.0`, `t >= s` when `s > 0.0`). For example, `(1.2, 1.5)` clamps
-///   to `(1.0, 1.0)`, so only `t == 1.0` returns `1.0`.
-@derive(Eq, Show, Hash, Copy)
-pub struct OpacityWindow {
-    start: f32 = 0.0
-    end: f32 = 1.0
-}
-
-@budget(max_heap_allocs: 0)
-pub fn OpacityWindow.full() -> ui.OpacityWindow { ui.OpacityWindow {} }
-
-@budget(max_heap_allocs: 0)
-pub fn OpacityWindow.new(start: f32, end: f32) -> ui.OpacityWindow { ui.OpacityWindow { start, end } }
-
-@budget(max_heap_allocs: 0)
-pub fn OpacityWindow.normalize(w: ui.OpacityWindow) -> ui.OpacityWindow {
-    if !std.f32.is_finite(w.start) || !std.f32.is_finite(w.end) { return ui.OpacityWindow.full() }
-    if w.start <= 0.0 && w.end >= 1.0 { return ui.OpacityWindow.full() }
-    let s = ui.clamp01(w.start)
-    let e = ui.clamp01(w.end)
-    if e <= s { ui.OpacityWindow { start: s, end: s } } else { ui.OpacityWindow { start: s, end: e } }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn OpacityWindow.apply(w: ui.OpacityWindow, op: f32) -> f32 {
-    let t = ui.clamp01(op)
-    if w.start == 0.0 && w.end == 1.0 { return t }
-    let n = w.normalize()
-    if n.start == 0.0 && n.end == 1.0 { return t }
-    if n.end <= n.start {
-        if n.start == 0.0 {
-            return if t > 0.0 { 1.0 } else { 0.0 }
-        }
-        return if t >= n.start { 1.0 } else { 0.0 }
-    }
-    ui.clamp01((t - n.start) / (n.end - n.start))
-}
-
-/// Maps raw presence `(opacity, velocity)` into windowed presented `(alpha, velocity)`.
-/// Internal to pkg/ui (bare Vis.Public only because priv is file-scoped in Blood; do not call outside pkg/ui).
-@budget(max_heap_allocs: 0)
-fn OpacityWindow.apply_pose(w: ui.OpacityWindow, x: f32, v: f32) -> (f32, f32) {
-    let cx = ui.clamp01(x)
-    let cv = if std.f32.is_finite(v) && x >= 0.0 && x <= 1.0 { v } else { 0.0 }
-    if w.start == 0.0 && w.end == 1.0 { return (cx, cv) }
-    let n = w.normalize()
-    if n.start == 0.0 && n.end == 1.0 { return (cx, cv) }
-    let span = n.end - n.start
-    if span <= 0.0 { return (n.apply(cx), 0.0) }
-    let a = ui.clamp01((cx - n.start) / span)
-    let inside = (x > n.start && x < n.end) || (x == n.start && cv > 0.0) || (x == n.end && cv < 0.0)
-    let av = if inside {
-        let sv = cv / span
-        if std.f32.is_finite(sv) { sv } else { 0.0 }
-    } else { 0.0 }
-    (a, av)
-}
-
-/// Maps desired local presented `(alpha, velocity)` back into raw presence space for `Prop.Alpha`.
-/// Internal to pkg/ui (bare Vis.Public only because priv is file-scoped in Blood; do not call outside pkg/ui).
-@budget(max_heap_allocs: 0)
-fn OpacityWindow.invert_pose(w: ui.OpacityWindow, a: f32, v: f32, target: f32) -> (f32, f32) {
-    let ca = ui.clamp01(a)
-    let cv = if std.f32.is_finite(v) { v } else { 0.0 }
-    if w.start == 0.0 && w.end == 1.0 { return (ca, cv) }
-    let n = w.normalize()
-    if n.start == 0.0 && n.end == 1.0 { return (ca, cv) }
-    let span = n.end - n.start
-    if span <= 0.0 {
-        let ct = ui.clamp01(target)
-        if n.start == 0.0 {
-            return if ca < 0.5 { (0.0, 0.0) } else if ct > 0.0 { (ct, 0.0) } else { (1.0, 0.0) }
-        }
-        return if ca >= 0.5 {
-            (if ct >= n.start { ct } else { n.start }, 0.0)
-        } else {
-            (if ct < n.start { ct } else { 0.0 }, 0.0)
-        }
-    }
-    let rx = ui.clamp01(n.start + ca * span)
-    let rv = if ca > 0.0 && ca < 1.0 {
-        let sv = cv * span
-        if std.f32.is_finite(sv) { sv } else { 0.0 }
-    } else { 0.0 }
-    (rx, rv)
-}
-
 /// How a node's transition overrides the ambient motion curve.
 @derive(Eq, Hash, Show, Copy)
 pub enum Transition {
@@ -384,8 +285,6 @@ pub struct Style {
     text_align: Option<ui.TextAlign> = Option.None
     /// Optical vertical centering metric for single-line text (`Cap` = cap-height to baseline).
     text_trim: ui.TextTrim = ui.TextTrim.None
-    /// Skip host text-width and wrap probing on `Fixed x Fixed` `Kind.Text` nodes (for pre-measured grids such as terminals).
-    skip_text_measure: bool = false
     shadow_blur: f32 = 0.0
     shadow_dy: f32 = 0.0
     shadow_alpha: f32 = 0.0
@@ -398,33 +297,24 @@ pub struct Style {
     opacity: f32 = 1.0
     /// Optional explicit opacity (`0..=1`) used on the Paint-only path while hovered (and while
     /// pressed or keyboard-focus-visible when `pressed_opacity` is `.None`), replacing `opacity`
-    /// before `opacity_window` and ancestor opacity multiplication. Sanitized via `clamp01` in `View.style`.
+    /// before ancestor opacity multiplication. Sanitized via `clamp01` in `View.style`.
     hover_opacity: Option<f32> = Option.None
     /// Optional explicit opacity (`0..=1`) used on the Paint-only path while pressed or
-    /// keyboard-focus-visible, replacing `opacity` before `opacity_window` and ancestor opacity
+    /// keyboard-focus-visible, replacing `opacity` before ancestor opacity
     /// multiplication. Sanitized via `clamp01` in `View.style`.
     pressed_opacity: Option<f32> = Option.None
     /// When true, ORs `HOVER` and `PRESS` into this node's paint state whenever the pointer hovers
     /// or presses inside the nearest interactive ancestor's subtree (or direct parent's subtree if
     /// no ancestor is interactive). `FOCUS` is never inherited.
     inherit_hover: bool = false
-    /// Presentation-only opacity window over the resolved presence opacity.
-    opacity_window: ui.OpacityWindow = ui.OpacityWindow {}
     /// Local transition override, resolved via `ui.motion.Curve.resolve` (`Reduced` keeps fade and scroll lanes animated and snaps geometry; `Instant` snaps all). `.Inherit` uses the property default, `.Snap` lands immediately (and leaves no exit ghost, of the node or of anything that goes with it), and `.Curve(spring)` uses an explicit spring and opts into FLIP/style motion; that exit curve applies to the node itself and is not inherited into descendant `Style.transition`.
     transition: ui.Transition = ui.Transition.Inherit
     /// Opt this node into automatic FLIP X/Y layout springs and style-property transitions.
     animate: bool = false
     /// Opt this node into an automatic 0 -> opacity fade when mounted under an existing parent.
     fade_enter: bool = false
-    /// Opt this node into leaving a fading exit ghost when unmounted. Propagates to descendants unless suppressed by `snap_children` or `transition: .Snap`.
+    /// Opt this node into leaving a fading exit ghost when unmounted. Propagates to descendants unless suppressed by `Box.snap` or `transition: .Snap`.
     fade_exit: bool = false
-    /// Of the boxes with the same number, from 1 to 63, one that left goes at once while another is
-    /// here: a menu doesn't fade over the next one. Goes to descendants with `fade_exit`.
-    exit_group: u8 = 0u8
-    /// Place direct children at their new positions on the same frame and skip child exit ghosts.
-    snap_children: bool = false
-    /// What leaves this box while it stays goes at once, but still fades along with the box.
-    swap_children: bool = false
     /// Draw keyboard focus around this shape instead of the larger action box.
     focus_for: ui.Id = ui.NO_KEY
     enter_dy: f32 = 0.0
@@ -443,8 +333,6 @@ pub struct Style {
     /// its `View.shared` tag, and a `fold` row that jumps past others, is drawn over the rest of its
     /// layer until it lands. Needs `animate`.
     lift: f32 = 0.0
-    /// Its fill at the top of its flight. Without one it keeps its own.
-    lift_bg: Option<ui.Color> = .None
     /// Clips descendants, local group marks, canvas strokes, and attached triangles to the
     /// presented bounds inset inward by `nonneg_f32(border_w)` with concentric radii.
     clip_children: bool = false
@@ -897,11 +785,11 @@ pub fn Decl.clips_children(d: ui.engine.Decl, i: u64) -> bool {
     d.styles[d.style[i].to_u64()].clip_children
 }
 
-/// Returns whether node `i` snaps its direct children (either via `Box.snap` or `Style.snap_children`).
+/// Returns whether node `i` snaps its direct children (`Box.snap`).
 @inline(always)
 @budget(max_heap_allocs: 0)
 pub fn Decl.snaps_children(d: ui.engine.Decl, i: u64) -> bool {
-    d.snap[i] || d.styles[d.style[i].to_u64()].snap_children
+    d.snap[i]
 }
 
 /// Returns the effective padding for node `i` (`Box.pad` when specified, else `Style.pad`).

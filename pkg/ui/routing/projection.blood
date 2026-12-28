@@ -325,7 +325,7 @@ priv fn resolve_hover_node(decl: ui.engine.Decl, eph: ui.engine.Ephemera, st: ui
             eff_op = pick_state_opacity(st, paint_state(node_state, show_focus), base_op)
         }
     }
-    (node_state, p_alpha * st.opacity_window.apply(eff_op), has_fx)
+    (node_state, p_alpha * ui.clamp01(eff_op), has_fx)
 }
 
 /// Farther than any window reaches.
@@ -481,7 +481,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
         let snap_fade = shown.style[i].transition is .Snap
         let inherit_ov = false
         let next_fade = if snap_fade { false } else { cur_fade }
-        let group = shown.style[i].exit_group
         // Resolve the layer once, in tree order. Only a declared overlay
         // owns a backdrop.
         if p_node != ui.NO_NODE {
@@ -491,7 +490,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             }
             if !snap_fade && (cur_fade || shown.style[p_ix].fade_exit) {
                 next_fade = !decl.snaps_children(p_ix)
-                if next_fade && group == 0u8 { group = shown.style[p_ix].exit_group }
             }
         }
         let has_pad = decl.pad[i].specified
@@ -501,7 +499,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             let st = std.buf.slice_mut<ui.Style>(mut shown.style.items, i, i + 1u64)
             st[0u64].clip_children = true
         }
-        if tracked || motion.styling || inherit_ov || next_fade != cur_fade || group != shown.style[i].exit_group || has_pad || total != 1.0 {
+        if tracked || motion.styling || inherit_ov || next_fade != cur_fade || has_pad || total != 1.0 {
             let st = std.buf.slice_mut<ui.Style>(mut shown.style.items, i, i + 1u64)
             if tracked {
                 op = motion.opacity(id, op, t_ns).x
@@ -526,7 +524,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                 st[0u64].overlay = true
             }
             if next_fade != cur_fade { st[0u64].fade_exit = next_fade }
-            st[0u64].exit_group = group
         }
         while cut_n > 0u64 && cuts[cut_n - 1u64].0 <= i { cut_n -= 1u64 }
         if cut_n > 0u64 && (shown.style[i].overlay || is_glass_kind(decl.kind[i])) {
@@ -960,7 +957,7 @@ fn sync_focus_shown(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: ui
 /// Internal to pkg/ui (bare Vis.Public only because priv is file-scoped in Blood; do not call outside pkg/ui).
 /// Recomputes `shown.state` (preserving `FOCUS` from `eph.focus` / existing `focus_visible`),
 /// `shown.alpha` (from `shown.style[i].opacity`, `hover_opacity`/`pressed_opacity`,
-/// `opacity_window`, and parent `shown.alpha`), and `shown.focus_anchor` for live nodes when
+/// and parent `shown.alpha`), and `shown.focus_anchor` for live nodes when
 /// `shown.has_hover_effects` is true.
 @budget(max_heap_allocs: 0)
 fn sync_hover_effects(decl: ui.engine.Decl, eph: ui.engine.Ephemera, mut shown: ui.engine.Shown) {

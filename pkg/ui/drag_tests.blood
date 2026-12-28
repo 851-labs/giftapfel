@@ -108,13 +108,11 @@ test "on_drag delivers Start, Move (including outside bounds), End, suppresses c
     assert w.is_dragging() && w.drag_id() == btn_id
     assert app.events.len() == 1u64 && app.events[0].kind is .Start
     assert near(app.events[0].dx, 0.0) && near(app.events[0].rect.w, 100.0)
-    assert near(app.events[0].ratio_x(), 0.25) && near(app.events[0].ratio_y(), 0.25)
 
     // Move far outside control (including negative y) -> still captured.
     w.input_with(mut app, .Move { x: 150.0, y: -20.0 }, drag_draw, drag_on)
     assert w.is_dragging() && app.events.len() == 2u64
     assert app.events[1].kind is .Move && near(app.events[1].dx, 125.0) && near(app.events[1].dy, -30.0)
-    assert near(app.events[1].ratio_x(), 1.0) && near(app.events[1].ratio_y(), 0.0)
 
     // Non-finite Move is ignored without ending or clobbering pointer coords.
     w.input_with(mut app, .Move { x: std.f32.NAN, y: 10.0 }, drag_draw, drag_on)

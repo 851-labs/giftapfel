@@ -1789,26 +1789,6 @@ test "Col honors Align.Center and Align.End for max_w Fill children and fixed-si
     assert capped_s.x == 0.0 && img_s.x == 0.0
 }
 
-test "fixed-width fixed-height Kind.Text skips probing only with Style.skip_text_measure" {
-    let v = ui.View.new<Msg>(16, 400.0, 200.0)
-    let skip_st = v.style(ui.Style { skip_text_measure: true })
-    v.col("root", ui.Box {}, |mut v| {
-        v.text_box("plain", "hello world", .Fixed { pt: 40.0 }, .Fixed { pt: 20.0 }, ui.StyleId.none())
-        v.text_box("skip", "hello world", .Fixed { pt: 40.0 }, .Fixed { pt: 20.0 }, skip_st)
-        v.text_box("hug_w", "hello", .Hug, .Fixed { pt: 20.0 }, skip_st)
-    })
-    let laid = ui.engine.Laid.new(16)
-    ui.engine.place(v.decl, 400.0, 200.0, ui.OutlineText {}, mut laid)
-    // Default Fixed x Fixed still probes once and records line ink.
-    assert laid.probes[1] == 1u8 && laid.line[1] > 0.0
-    assert laid.target[1].w == 40.0 && laid.target[1].h == 20.0
-    // Style.skip_text_measure skips probing and keeps the exact fixed rect.
-    assert laid.probes[2] == 0u8 && laid.line[2] == 0.0
-    assert laid.target[2].w == 40.0 && laid.target[2].h == 20.0
-    // Hug width with Fixed height still probes even when the style opts out.
-    assert laid.probes[3] >= 1u8
-}
-
 test "RTL places a leading child on the right and leaves explicit LTR content alone" {
     let v = ui.View.new<Msg>(8, 100.0, 60.0)
     let rtl = v.style(ui.Style { direction: .RightToLeft })

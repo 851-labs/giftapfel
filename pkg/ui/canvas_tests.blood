@@ -53,7 +53,7 @@ pub fn paint(s: ui.canvas_tests.MonitorState, mut c: ui.canvas.Ctx) {
     let wire = ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.srgb(64u8, 66u8, 74u8, 1.0) }
     ui.canvas.Ctx.quad_bezier(mut c, p_vad, ctrl, p_asr, wire)
     if s.fired_ns > 0u64 {
-        ui.canvas.Ctx.pulse(mut c, p_vad, ctrl, p_asr, 0.0, 0.3, 18.0, ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.srgb(232u8, 184u8, 64u8, 1.0) })
+        ui.canvas.Ctx.quad_bezier(mut c, p_vad, ctrl, p_asr, ui.canvas.StrokeStyle { s1: 0.3, tail_feather_px: 18.0, width: 2.0, ink: ui.Color.srgb(232u8, 184u8, 64u8, 1.0) })
     }
 }
 
@@ -916,7 +916,7 @@ test "canvas put sanitizes points, ink, half-range attrs, and trims; arc rejects
     c.line(a, ui.canvas.Pt.new(inf, 0.0), st)
     c.line(huge, huge, st)
     c.quad_bezier(a, ui.canvas.Pt.new(0.0, 0.0 - inf), b, st)
-    c.pulse(a, b, ui.canvas.Pt.new(nan, nan), 0.0, 0.5, 4.0, st)
+    c.quad_bezier(a, b, ui.canvas.Pt.new(nan, nan), st)
     // Non-finite, non-positive-alpha, and f16-overflowing inks are skipped.
     c.line(a, b, ui.canvas.StrokeStyle.plain(ui.Color { r: nan, g: 1.0, b: 1.0, a: 1.0 }))
     c.line(a, b, ui.canvas.StrokeStyle.plain(ui.Color { r: 1.0, g: inf, b: 1.0, a: 1.0 }))
@@ -1223,9 +1223,7 @@ priv fn exercise_canvas_draw_zero_alloc() {
     assert !stroke_is_overlay(canvas.strokes[1])
 
     canvas.quad_bezier(Pt.new(0.0, 20.0), Pt.new(20.0, 0.0), Pt.new(40.0, 20.0), plain_style)
-    canvas.pulse(
-        Pt.new(0.0, 30.0), Pt.new(20.0, 10.0), Pt.new(40.0, 30.0), 0.2, 0.6, 4.0, plain_style
-    )
+    canvas.quad_bezier(Pt.new(0.0, 30.0), Pt.new(20.0, 10.0), Pt.new(40.0, 30.0), StrokeStyle { tail_feather_px: 4.0, s0: 0.2, s1: 0.6, ..plain_style })
     canvas.arc(Pt.new(50.0, 50.0), 20.0, 0.0, std.f32.PI, plain_style)
     canvas.arc(Pt.new(50.0, 50.0), 20.0, 1.0, 1.0, plain_style)
     canvas.ring(Pt.new(50.0, 50.0), 24.0, 0.0, std.f32.PI, 0.5, plain_style)
