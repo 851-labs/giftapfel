@@ -15,6 +15,7 @@
 | Sidebar, inspector, dividers, toolbar | `giftapfel.window`, with `giftapfel.Chrome` in the app’s state |
 | A sidebar, a list and its page, each with its own part of the toolbar | `giftapfel.columns`, with `giftapfel.Columns` in the app’s state |
 | A row on a toolbar, its title | `giftapfel.bar_row`, `giftapfel.bar_title` |
+| A sidebar’s content that fades out under a search field | `giftapfel.content_edge` |
 | Glass buttons, groups and boxes | `giftapfel.glass_button`, `glass_group`, `glass_box` |
 | AppKit’s controls | `v.native_segments`, `native_switch`, `native_checkbox`, `native_radio`, `native_slider`, `native_popup`, `native_pulldown`, `native_button`, `native_stepper`, `native_progress`, `native_spinner` |
 | Glass and materials anywhere | `v.native_glass_box`, `v.native_material` |
