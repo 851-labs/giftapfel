@@ -38,3 +38,12 @@ test "A right click opens the menu of a cover, of a song in the table and of a p
         }
     }
 }
+
+test "Going to an album leaves the full player, also when its page is already under it" {
+    let s = music.State.new()
+    for to in [music.Route.Album(0), .Album(0)] {
+        s.full = true
+        let _ = music.on(mut s, .Go(to), ui.Cmds.new<music.Msg>())
+        assert !s.full && s.route == to
+    }
+}

@@ -168,7 +168,11 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let now = c.now()
     match move m {
         .Chrome(m) => s.chrome.on(m, now)
-        .Go(to) => s.go(to)
+        .Go(to) => {
+            // The page would stay hidden under the full player.
+            s.full = false
+            s.go(to)
+        }
         .Back => if last_of(mut s.behind) is .Some(r) {
             s.ahead.push(s.route)
             s.route = r
