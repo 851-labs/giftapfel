@@ -34,3 +34,11 @@ test "the sidebar's button stays right of the window's buttons" {
     assert(toggle_x(220.0) == 176.0)
     assert(toggle_x(0.0) == LIGHTS)
 }
+
+test "a narrow page takes room for its toolbar from the list's part" {
+    let f = ColumnsFrame { page_bar_least: 480.0, list_bar_least: 200.0 }
+    assert(bar_split(340.0, 620.0, 20.0, f) == 340.0)
+    assert(bar_split(340.0, 410.0, 20.0, f) == 270.0)
+    assert(bar_split(340.0, 300.0, 20.0, f) == 220.0)
+    assert(bar_split(340.0, 300.0, 20.0, ColumnsFrame {}) == 340.0)
+}

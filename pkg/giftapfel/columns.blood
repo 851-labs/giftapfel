@@ -56,6 +56,12 @@ pub struct ColumnsFrame {
     pub page: ui.Id = ui.Id.none()
     /// The least room for the content.
     pub least: f32 = 380.0
+    /// The page lies on the same as the list, not on the window's text background.
+    pub alike: bool = false
+    /// What the page's part of the toolbar needs. A narrower page takes the rest from the list's part, which keeps
+    /// `list_bar_least` after the start of its title.
+    pub page_bar_least: f32 = 0.0
+    pub list_bar_least: f32 = 180.0
 }
 
 /// The id of the scroll view `name` that `list` declares first.
@@ -102,16 +108,18 @@ pub fn columns<Msg>(
     let b = v.open_stack("content", ui.Box { h: .Fill })
     list(mut v, list_w)
     v.end(move b)
-    under_bar(mut v, c.list_bar, BAR, look)
+    under_bar(mut v, asleep(c.list_bar, look), BAR, look)
     v.end(move m)
     v.describe_name("List")
     v.rect("line", ui.Box { w: .Fixed(COLUMN_LINE), h: .Fill, style: v.style(ui.Style { bg: .Some(look.colors.text_background) }) })
     let m = v.open_stack("page", ui.Box { w: .Fixed(page_w), h: .Fill, style: clip })
-    v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(look.colors.text_background) }) })
+    if f.alike { v.native_material("material", .WindowBehind, ui.CornerRadii.new(0.0, 0.0, 0.0, 0.0)) } else {
+        v.rect("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(look.colors.text_background) }) })
+    }
     let b = v.open_stack("content", ui.Box { h: .Fill })
     page(mut v, page_w)
     v.end(move b)
-    under_bar(mut v, c.chrome.bar, BAR, look)
+    under_bar(mut v, asleep(c.chrome.bar, look), BAR, look)
     v.end(move m)
     v.describe_name("Content")
     v.end(move g)
@@ -127,18 +135,25 @@ pub fn columns<Msg>(
     v.rect("side", ui.Box { w: .Fixed(left), h: .Fill })
     v.moves_window()
     let toggle = toggle_x(left)
-    let p = v.open_stack("list", ui.Box { w: .Fixed(list_w + COLUMN_LINE), h: .Fill })
+    let lead = std.num.max(TITLE_LEAD, toggle + GLASS + 20.0 - left)
+    let part = bar_split(list_w, page_w, lead, f)
+    let p = v.open_stack("list", ui.Box { w: .Fixed(part + COLUMN_LINE), h: .Fill })
     v.rect("ground", ui.Box { h: .Fill })
     v.moves_window()
     let on = v.open_stack("on", ui.Box { h: .Fill, style: over })
-    list_bar(mut v, std.num.max(TITLE_LEAD, toggle + GLASS + 12.0 - left), list_w)
+    list_bar(mut v, lead, part)
     v.end(move on)
+    if part < list_w {
+        let ink = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, 0.12)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(part, 12.0, COLUMN_LINE, BAR - 24.0), fill: ink })
+    }
     v.end(move p)
-    let p = v.open_stack("page", ui.Box { w: .Fixed(page_w), h: .Fill })
+    let page_bar_w = page_w + list_w - part
+    let p = v.open_stack("page", ui.Box { w: .Fixed(page_bar_w), h: .Fill })
     v.rect("ground", ui.Box { h: .Fill })
     v.moves_window()
     let on = v.open_stack("on", ui.Box { h: .Fill, style: over })
-    page_bar(mut v, page_w)
+    page_bar(mut v, page_bar_w)
     v.end(move on)
     v.end(move p)
     v.end(move parts)
@@ -170,6 +185,18 @@ pub fn columns<Msg>(
     divider(mut v, "grip", c.grip, span) { m => send(.List(m)) }
     v.end(move e)
     v.end(move all)
+}
+
+/// A window behind others shows the tint and the line of its toolbar all the time.
+fn asleep(b: BarFade, look: ui.Look) -> BarFade {
+    if look.active { b } else { BarFade { face: Fade { from: 1.0, to: 1.0 }, ..b } }
+}
+
+/// How much of the toolbar is the list's: as wide as the list, or less if the page's part needs more than the page has.
+/// Then only a short line parts the two.
+fn bar_split(list_w: f32, page_w: f32, lead: f32, f: ColumnsFrame) -> f32 {
+    let gives = std.num.max(0.0, list_w - lead - f.list_bar_least)
+    list_w - std.num.min(gives, std.num.max(0.0, f.page_bar_least - page_w))
 }
 
 /// Where the button that hides the sidebar is: at the sidebar's end, and beside the window's buttons without one.
