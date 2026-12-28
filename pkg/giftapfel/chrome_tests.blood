@@ -90,3 +90,15 @@ test "a chrome is still unless a pane is on its way or held" {
     c.on(.ToggleSide, 1000 * MS)
     assert(!c.is_still(1050 * MS) && c.is_still(3000 * MS))
 }
+
+test "the content of a pane is as wide as fits a narrow window, and keeps its width while the pane slides" {
+    // 620 points with 380 for the content leave 240 for a sidebar that wants 320.
+    let c = Chrome.new(Panes { side: PaneSize { usual: 320.0, min: 220.0, max: 420.0 } })
+    let (left, _) = c.fit(Widths { left: 320.0 }, 240.0)
+    assert(left == 240.0 && content_w(left, 320.0, 240.0, 220.0) == left)
+    // Half way in or out, all of it is laid out.
+    assert(content_w(120.0, 320.0, 240.0, 220.0) == 240.0)
+    assert(content_w(160.0, 320.0, 700.0, 220.0) == 320.0)
+    // Where it doesn't fit at all, it goes with what still shows.
+    assert(content_w(90.0, 320.0, 100.0, 220.0) == 90.0)
+}

@@ -86,6 +86,9 @@ fn Chrome.fit(c: Chrome, at: Widths, room: f32) -> (f32, f32) {
     let left = one_pane(at.left, room, c.side_size.min)
     (left, one_pane(at.right, room - left, c.inspector_size.min))
 }
+/// How wide the content of a pane is laid out while `shown` of it shows. It keeps its width as the pane slides, and in a
+/// narrow window it is only as wide as fits, so that nothing of it is cut off.
+fn content_w(shown: f32, w: f32, room: f32, min: f32) -> f32 { std.num.max(shown, one_pane(w, room, min)) }
 fn one_pane(w: f32, room: f32, min: f32) -> f32 {
     if room >= w { (w * 2.0).round() / 2.0 } else if room >= min { (room * 2.0).floor() / 2.0 } else { 0.0 }
 }
@@ -151,7 +154,7 @@ pub fn window<Msg>(
         let s = v.open_stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip })
         side_material(mut v, f, .Leading)
         // A closing pane slides out whole. One in a narrow window is only as wide as fits.
-        let whole = std.num.max(left, one_pane(c.side.w, vw - f.least, c.side_size.min))
+        let whole = content_w(left, c.side.w, vw - f.least, c.side_size.min)
         let r = v.open_row("slide", ui.Box { h: .Fill, justify: .End })
         let b = v.open_stack("content", ui.Box { w: .Fixed(whole), h: .Fill })
         side(mut v, whole)
@@ -174,7 +177,7 @@ pub fn window<Msg>(
     if right > 0.0 {
         let s = v.open_stack("inspector", ui.Box { w: .Fixed(right), h: .Fill, style: clip })
         side_material(mut v, f, .Trailing)
-        let whole = std.num.max(right, one_pane(c.inspector.w, vw - left - f.least, c.inspector_size.min))
+        let whole = content_w(right, c.inspector.w, vw - left - f.least, c.inspector_size.min)
         let b = v.open_stack("content", ui.Box { w: .Fixed(whole), h: .Fill })
         inspector(mut v, whole)
         v.end(move b)
