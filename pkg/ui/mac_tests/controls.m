@@ -81,6 +81,13 @@ static void test_words(void) {
     NSPopUpButton *p = (NSPopUpButton *)what(5);
     CHECK(p.numberOfItems == 2 && p.indexOfSelectedItem == 1 && p.controlSize == NSControlSizeSmall, "two items may have one name");
     CHECK(p.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft);
+    // Without a button around it, in a row of a form.
+    control(CONTROL | 5u, 20, 230, 120, 24, "5|1|1|2|1|Sort|Name|Date");
+    show();
+    p = (NSPopUpButton *)what(5);
+    CHECK(!p.bordered && p.alignment == NSTextAlignmentRight && p.indexOfSelectedItem == 1);
+    control(CONTROL | 2u, 20, 140, 54, 24, "1|0|1|2|1|Wi-Fi");
+    show();
     // Another kind in the same place is another control, also right after a use.
     [box(2) used:what(2)];
     take(UI_EV_CONTROL);

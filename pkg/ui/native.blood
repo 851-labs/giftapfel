@@ -199,6 +199,9 @@ pub struct ControlLook {
     /// their own glass and look as in NSToolbar.
     size: ui.ControlSize = .Regular
     enabled: bool = true
+    /// For pop-ups and pull-downs: without a button around the words, which are faint and at the end of their room, as in
+    /// a row of a form.
+    plain: bool = false
     /// The parts of segments that can't be pressed, one bit for each, the lowest for the first.
     off: u32 = 0
     /// Its width. Without one it is as wide as AppKit makes it, and a slider or a bar fills its room.
@@ -363,7 +366,7 @@ pub fn View.native_popup<Msg>(
         words = "${words}${SEP}${t}"
     }
     let h = look.size.height()
-    v.native(key, label, .Popup, 0, picked.to_i64(), look, look.width(widest + h * 2.0), h, words)
+    v.native(key, label, .Popup, if look.plain { 1 } else { 0 }, picked.to_i64(), look, look.width(widest + h * 2.0), h, words)
     v.on_input { move e => if used(e) is .Some(x) { if x < 0 { .Take } else { .Send(send(x.to_u64())) } } else { .Pass } }
 }
 
@@ -372,7 +375,7 @@ pub fn View.native_pulldown<Msg>(mut v: ui.View<Msg>, key: str, label: str, titl
     let words = ""
     for t in titles { words = "${words}${SEP}${t}" }
     let h = look.size.height()
-    v.native(key, label, .Pulldown, 0, 0, look, look.width(v.control_text(label, look) + h * 2.0), h, words)
+    v.native(key, label, .Pulldown, if look.plain { 1 } else { 0 }, 0, look, look.width(v.control_text(label, look) + h * 2.0), h, words)
     v.on_input { move e => if used(e) is .Some(x) { if x < 0 { .Take } else { .Send(send(x.to_u64())) } } else { .Pass } }
 }
 

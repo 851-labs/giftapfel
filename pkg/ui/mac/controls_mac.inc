@@ -210,9 +210,16 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
         c = s;
         break;
     }
-    case UI_CONTROL_POPUP: case UI_CONTROL_PULLDOWN:
-        c = [[UiPopup alloc] initWithFrame:NSZeroRect pullsDown:kind == UI_CONTROL_PULLDOWN];
+    case UI_CONTROL_POPUP: case UI_CONTROL_PULLDOWN: {
+        UiPopup *b = [[UiPopup alloc] initWithFrame:NSZeroRect pullsDown:kind == UI_CONTROL_PULLDOWN];
+        if (how == 1) {
+            // As in a row of a form: only the words, at the end of their room.
+            b.bordered = NO;
+            b.contentTintColor = NSColor.secondaryLabelColor;
+        }
+        c = b;
         break;
+    }
     case UI_CONTROL_PUSH: {
         UiPush *b = [UiPush buttonWithTitle:@"" target:nil action:NULL];
         if (how >= 3) { if (@available(macOS 26.0, *)) b.bezelStyle = NSBezelStyleGlass; }
@@ -263,7 +270,7 @@ static NSString *spoken_title(NSString *title) {
 static bool wants_glass(NSInteger kind, NSInteger how) {
     if (glass_fallback_forced()) return false;
     if (kind == UI_CONTROL_SEGMENTS) return true;
-    return has_toolbar_look() && (kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN || (kind == UI_CONTROL_PUSH && how == 3));
+    return has_toolbar_look() && (((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && how == 0) || (kind == UI_CONTROL_PUSH && how == 3));
 }
 
 // Without the look of a toolbar, segments have the role of tabs: AppKit then draws them with plain light instead of the
@@ -390,6 +397,7 @@ static void show_words(UiControlBox *box) {
         if (retitled) {
             [b removeAllItems];
             b.menu.userInterfaceLayoutDirection = way;
+            if (how == 1) b.alignment = flags & 2 ? NSTextAlignmentLeft : NSTextAlignmentRight;
             // Items by hand: addItemWithTitle: takes out another one with the same title.
             if (kind == UI_CONTROL_PULLDOWN) [b.menu addItemWithTitle:w[5] action:NULL keyEquivalent:@""];
             for (NSString *t in titles) [b.menu addItemWithTitle:t action:NULL keyEquivalent:@""];
