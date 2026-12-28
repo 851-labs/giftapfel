@@ -5,8 +5,6 @@ const SEARCH_Y: f32 = 61.5
 const SEARCH_H: f32 = 36.0
 /// The first face or row is below the field.
 const LIST_TOP: f32 = 106.0
-/// Rows end behind the middle of the field, whose glass shows what is under its lower half.
-priv const LIST_CUT: f32 = SEARCH_Y + SEARCH_H / 2.0
 priv const SIDE: f32 = 10.0
 priv const ROW_H: f32 = 80.5
 
@@ -34,8 +32,8 @@ fn State.found(s: State, pinned: bool) -> Vec<u64> {
 
 fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32) {
     let look = v.look()
-    let cut = kit.open_at(mut v, "rows", 0.0, LIST_CUT)
-    v.scroll("list", ui.Box { w: .Fixed(w), h: .Fixed(std.num.max(1.0, v.height() - LIST_CUT)), pad: ui.Insets { top: LIST_TOP - LIST_CUT, bottom: 10.0 } }) { mut v =>
+    // Rows go on under the field and up to the top of the window, as in Messages.
+    v.scroll("list", ui.Box { w: .Fixed(w), h: .Fill, pad: ui.Insets { top: LIST_TOP, bottom: 10.0 } }) { mut v =>
         let pinned = s.found(true)
         if pinned.len() > 0 { draw_pins(s, mut v, pinned, w, look) }
         let rows = s.found(false)
@@ -44,7 +42,6 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32) {
             draw_row(s, mut v, rows[k], w, k + 1 < rows.len() && !next, look)
         }
     }
-    v.end(move cut)
 
     kit.place(mut v, "search", ui.Rect.new(8.0, SEARCH_Y, w - 16.0, SEARCH_H)) { mut v =>
         v.native_glass("glass", ui.NativeGlass { radius: SEARCH_H / 2.0 }, .Fill, .Fill)
