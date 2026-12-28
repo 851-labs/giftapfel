@@ -2,9 +2,9 @@
 // screen. Only with GIFTAPFEL_BACKGROUND=1 and GIFTAPFEL_ACTS="…". shell_mac.m begins it when it is linked in.
 //
 // Steps are separated by spaces. Places are points from the window's top left.
-//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  type:WORDS  key:NAME  wait:MS  shot:FILE  where  light
-//   dark  size:W,H  quit
-// `type` writes with _ for a space, and `key` presses return, delete, escape or tab. Only this window gets them.
+//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  wait:MS  shot:FILE  where  light  dark  size:W,H  quit
+//   click:X,Y  click:X,Y,2  click:X,Y,cmd  key:down  key:cmd+shift+n  type:WORDS
+// A `click` can be a double one, or have keys held. In `type`, `_` is a space.
 // `swipe` is one of two fingers on a trackpad, in eight steps with a beginning and an end.
 // The events go through the app's own queue, so AppKit's controls get them as they get real ones. `shot` has everything
 // that macOS draws in the window, and `where` prints the window's frame.
@@ -26,12 +26,36 @@
     for (NSWindow *w in NSApp.windows) if (w.visible && (w.styleMask & NSWindowStyleMaskTitled)) return w;
     return nil;
 }
-- (void)send:(NSEventType)type in:(NSWindow *)w {
+- (void)send:(NSEventType)type in:(NSWindow *)w { [self send:type in:w flags:0 clicks:1]; }
+- (void)send:(NSEventType)type in:(NSWindow *)w flags:(NSEventModifierFlags)flags clicks:(NSInteger)clicks {
     NSPoint p = NSMakePoint(self.spot.x, w.frame.size.height - self.spot.y);
-    NSEvent *e = [NSEvent mouseEventWithType:type location:p modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
-        windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:type == NSEventTypeMouseMoved ? 0 : 1
+    NSEvent *e = [NSEvent mouseEventWithType:type location:p modifierFlags:flags timestamp:NSProcessInfo.processInfo.systemUptime
+        windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:type == NSEventTypeMouseMoved ? 0 : clicks
         pressure:self.down ? 1.0f : 0.0f];
     [NSApp postEvent:e atStart:NO];
+}
+static NSEventModifierFlags flags_of(NSString *names) {
+    return ([names containsString:@"cmd"] ? NSEventModifierFlagCommand : 0) | ([names containsString:@"shift"] ? NSEventModifierFlagShift : 0)
+        | ([names containsString:@"opt"] ? NSEventModifierFlagOption : 0) | ([names containsString:@"ctrl"] ? NSEventModifierFlagControl : 0);
+}
+/// Presses a key by its name, or one letter.
+- (void)key:(NSString *)name flags:(NSEventModifierFlags)flags in:(NSWindow *)w {
+    static NSDictionary<NSString *, NSArray *> *named;
+    if (!named) named = @{ @"up": @[@126, @"\uF700"], @"down": @[@125, @"\uF701"], @"left": @[@123, @"\uF702"], @"right": @[@124, @"\uF703"],
+        @"home": @[@115, @"\uF729"], @"end": @[@119, @"\uF72B"], @"return": @[@36, @"\r"], @"escape": @[@53, @"\x1b"],
+        @"delete": @[@51, @"\x7f"], @"tab": @[@48, @"\t"], @"space": @[@49, @" "] };
+    // Where the letters and digits are on the keyboard.
+    static NSString *const places = @"asdfhgzxcv\0bqweryt123465=97-80]ou[ip\0lj'k;\\,/nm.";
+    NSArray *key = named[name];
+    NSString *text = key ? key[1] : name;
+    NSUInteger at = key || !name.length ? NSNotFound : [places rangeOfString:name.lowercaseString].location;
+    unsigned short code = key ? [key[0] unsignedShortValue] : at == NSNotFound ? 0 : (unsigned short)at;
+    for (int up = 0; up < 2; up++) {
+        NSEvent *e = [NSEvent keyEventWithType:up ? NSEventTypeKeyUp : NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil characters:text
+            charactersIgnoringModifiers:text isARepeat:NO keyCode:code];
+        [NSApp postEvent:e atStart:NO];
+    }
 }
 /// `phase` is one of CGScrollPhase, or 0 for a wheel.
 - (void)scroll:(int)down across:(int)across phase:(int)phase in:(NSWindow *)w {
@@ -43,13 +67,6 @@
     CGEventSetIntegerValueField(cg, kCGScrollWheelEventScrollPhase, phase);
     [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
     CFRelease(cg);
-}
-- (void)press:(NSString *)text code:(unsigned short)code in:(NSWindow *)w {
-    for (int up = 0; up < 2; up++) {
-        [NSApp postEvent:[NSEvent keyEventWithType:up ? NSEventTypeKeyUp : NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
-            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:w.windowNumber context:nil characters:text
-            charactersIgnoringModifiers:text isARepeat:NO keyCode:code] atStart:NO];
-    }
 }
 - (void)next {
     if (self.at >= self.acts.count) return;
@@ -86,15 +103,23 @@
         self.step = (self.step + 1) % 10;
         if (self.step) self.at--;
         pause = 0.012;
+    } else if ([does isEqualToString:@"key"]) {
+        [self key:[with componentsSeparatedByString:@"+"].lastObject flags:flags_of(with) in:w];
     } else if ([does isEqualToString:@"type"]) {
         // What a keyboard and its input method have at the end.
         if ([w.firstResponder conformsToProtocol:@protocol(NSTextInputClient)]) {
             [(id<NSTextInputClient>)w.firstResponder insertText:[with stringByReplacingOccurrencesOfString:@"_" withString:@" "]
                                               replacementRange:NSMakeRange(NSNotFound, 0)];
         }
-    } else if ([does isEqualToString:@"key"]) {
-        NSDictionary<NSString *, NSArray *> *keys = @{ @"return": @[@"\r", @36], @"delete": @[@"\x7f", @51], @"escape": @[@"\x1b", @53], @"tab": @[@"\t", @48] };
-        if (keys[with]) [self press:keys[with][0] code:[keys[with][1] unsignedShortValue] in:w];
+    } else if ([does isEqualToString:@"click"] && xy.count >= 2) {
+        self.spot = NSMakePoint(xy[0].doubleValue, xy[1].doubleValue);
+        NSString *how = xy.count > 2 ? xy[2] : @"";
+        for (NSInteger i = 1; i <= MAX(1, how.integerValue); i++) {
+            self.down = true;
+            [self send:NSEventTypeLeftMouseDown in:w flags:flags_of(how) clicks:i];
+            self.down = false;
+            [self send:NSEventTypeLeftMouseUp in:w flags:flags_of(how) clicks:i];
+        }
     } else if (xy.count == 2) {
         self.spot = NSMakePoint(xy[0].doubleValue, xy[1].doubleValue);
         if ([does isEqualToString:@"move"]) [self send:NSEventTypeMouseMoved in:w];
