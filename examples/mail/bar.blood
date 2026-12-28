@@ -68,5 +68,6 @@ fn page_bar(s: State, w: f32, mut v: ui.View<Msg>) {
 priv fn search_field(s: State, w: f32, mut v: ui.View<Msg>) {
     let over = v.open_stack("search", ui.Box { w: .Fixed(w), h: .Fixed(giftapfel.GLASS), style: v.style(ui.Style { overlay: true, blocks_input: false }) })
     v.native_search("field", "Search", s.filter.words, "Search", ui.ControlLook { size: .ExtraLarge, w: .Some(w) }) { move t => .Search(move t) }
+    v.on_key(.Escape, ui.Mods {}, .EndFind)
     v.end(move over)
 }

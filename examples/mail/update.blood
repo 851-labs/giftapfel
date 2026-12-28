@@ -12,7 +12,7 @@ enum Msg {
     Unread, Search(str)
     MoveTo(Folder), Mark { unread: bool }, Flag(u8)
     RowMenu(u64), FlagMenu, MoveMenu
-    Open(u64), Quote(u64), Details(u64), Summarize, Find(ui.Id)
+    Open(u64), Quote(u64), Details(u64), Summarize, Find(ui.Id), EndFind
     /// A thread was drawn for the first time: its scroll view, and its newest letter if it has more than one.
     Landed { thread: u64, view: ui.Id, newest: ui.Id }
     Write(Start), Draft(u64, DraftMsg), Shut
@@ -41,7 +41,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .All => if !s.rows.is_empty() { s.picks.all(s.rows.len(), 0) }
         .Unread => { s.filter.unread = !s.filter.unread; s.fill(false); s.show_newest() }
-        .Search(words) => { if words.is_empty() { s.searching = false }; s.filter.words = move words; s.fill(false); s.show_newest() }
+        .Search(words) => { s.filter.words = move words; s.fill(false); s.show_newest() }
         .MoveTo(folder) => s.move_to(folder)
         .Mark { unread } => { let t = s.touched(); for i in t { s.all[i].unread = unread } }
         .Flag(color) => { let t = s.touched(); for i in t { s.all[i].flag = color } }
@@ -59,6 +59,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Open(id) => turn(mut s.open, id)
         .Quote(id) => turn(mut s.quotes, id)
         .Find(id) => { s.searching = true; c.focus(id) }
+        .EndFind => { s.searching = false; c.send(.Search("")) }
         .Write(start) => {
             let d = if start is .New { Draft {} } else if s.shown() is .Some(row) { draft(start, s.all[s.rows[row].letters[0]], s.people) } else { return move c }
             s.last += 1

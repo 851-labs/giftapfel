@@ -25,11 +25,8 @@ fn draw_toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
         return
     }
     kit.place_styled(mut v, "search", ui.Rect.new(vw - EDGE - FIELD, EDGE, FIELD, high), ui.Style { overlay: true, blocks_input: false }) { mut v =>
-        // An empty text is Escape or the field's button, or the last letter deleted, after which the caret stays.
-        let last = s.search.len() == 1
-        v.native_search("find", "Search", s.search, "Search", ui.ControlLook { size: .ExtraLarge }) { move t =>
-            if t.is_empty() && !last { .Find(false) } else { .Search(move t) }
-        }
+        v.native_search("find", "Search", s.search, "Search", ui.ControlLook { size: .ExtraLarge }) { move t => .Search(move t) }
+        v.on_key(.Escape, ui.Mods {}, .Find(false))
     }
 }
 /// The search field, for the keyboard to go to.
