@@ -39,6 +39,8 @@ pub fn Ink.color(i: Ink, p: kit.Palette) -> ui.Color {
     }
 }
 
+/// The size of an answer's text.
+const ANSWER: f32 = 15.0
 fn plain_font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_REGULAR) }
 pub fn code_font() -> ui.Font { ui.Font.sized(kit.BODY, ui.FACE_MONO) }
 fn heading_size(level: u64) -> f32 {
@@ -49,10 +51,18 @@ fn heading_size(level: u64) -> f32 {
 /// the layout puts the theme's in their place.
 @derive(Copy) pub struct Print {
     pub m: kit.Metrics
-    /// The theme has type of its own.
+    /// The theme has fonts of its own.
     pub own: bool
 }
-pub fn Print.of(m: kit.Metrics) -> Print { Print { m, own: m.type != kit.Type {} } }
+pub fn Print.of(m: kit.Metrics) -> Print {
+    let mac = kit.Type {}
+    Print { m, own: kit.Type { leading: mac.leading, code_line: mac.code_line, ..m.type } != mac }
+}
+/// The same for one text: the lines of an answer are close together.
+pub fn Print.for_style(t: Print, style: Style) -> Print {
+    if style is .Page { return t }
+    Print { m: kit.Metrics { type: kit.Type { leading: 0.33, code_line: 18.0, ..t.m.type }, ..t.m }, ..t }
+}
 /// How much larger than the Mac's the text is.
 pub fn Print.more(t: Print) -> f32 { t.m.type.body - kit.BODY }
 /// What is `mac` points large on the Mac.
@@ -66,7 +76,8 @@ pub fn Print.spans(t: Print, spans: [ui.RichSpan]) -> Vec<ui.RichSpan> {
 }
 /// Tells its layouts from those of another theme.
 fn Print.key(t: Print, key: u64) -> u64 {
-    if !t.own { return key }
+    let mac = kit.Type {}
+    if t.m.type == mac { return key }
     let y = t.m.type
     let faces = y.regular.to_u64() | y.semibold.to_u64() << 8 | y.bold.to_u64() << 16 | y.mono.to_u64() << 24
     let sizes = y.body.to_bits().to_u64() | y.leading.to_bits().to_u64() << 32

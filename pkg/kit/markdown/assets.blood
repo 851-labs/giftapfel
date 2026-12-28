@@ -55,8 +55,8 @@ priv fn is_web(link: str) -> bool {
 const ICON_ROOM: str = "\u{2004}\u{2004}\u{2005}\u{2009}"
 
 /// Markdown whose links do only what `assets` allows. The others are plain words.
-pub fn Doc.reply(source: str, assets: Assets) -> Doc {
-    let d = Doc.markdown(source)
+pub fn Doc.reply(source: str, assets: Assets, style: Style = .Page) -> Doc {
+    let d = Doc.markdown(source, style)
     if d.links.is_empty() { return move d }
     let targets = [d.target(link, assets) for link in d.links]
     for block in d.blocks {
@@ -94,6 +94,7 @@ pub fn Doc.show_images(mut d: Doc, assets: Assets) {
 
 /// Puts space before links to images, for their icon.
 priv fn Doc.make_room(mut d: Doc, targets: Vec<Option<Target>>) {
+    if !d.written.is_empty() { d.text = std.mem.replace(mut d.written, "") }
     let places: Vec<u64> = []
     let seen: Set<u32> = Set.new()
     let room = ICON_ROOM.len().to_u32()
@@ -116,7 +117,10 @@ priv fn Doc.make_room(mut d: Doc, targets: Vec<Option<Target>>) {
         d.pieces[p].end += shift
         if inside > 0 { d.pieces[p].hash = std.hash.mix64(d.pieces[p].hash ^ inside.to_u64()) }
     }
-    if places.is_empty() { return }
+    if places.is_empty() {
+        d.raise_headings()
+        return
+    }
     let out = ""
     let at: u64 = 0
     for place in places {
@@ -126,6 +130,7 @@ priv fn Doc.make_room(mut d: Doc, targets: Vec<Option<Target>>) {
     }
     out.push(d.text[at..])
     d.text = move out
+    d.raise_headings()
 }
 
 /// A quiet line about the conversation.

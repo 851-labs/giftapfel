@@ -29,24 +29,24 @@ pub fn Art.has_parts(a: Art) -> bool {
     false
 }
 /// Draws code with its buttons and tables that move sideways, and makes the headings and links elements.
-pub fn Art.parts<M: std.Clone>(a: Art, mut v: ui.View<M>, send: (move Act) -> M) {
+pub fn Art.parts(a: Art, mut v: ui.View<Msg>) {
     for panel in a.laid.panels {
-        if panel.h > 0.0 && a.sees(a.y + panel.y, panel.h) { draw_panel(mut v, a, panel, send) }
+        if panel.h > 0.0 && a.sees(a.y + panel.y, panel.h) { draw_panel(mut v, a, panel) }
     }
-    for t in a.laid.wides { if a.sees(a.y + t.y, t.h) { draw_wide(mut v, a, t, send) } }
-    for shown in a.laid.photos { if a.sees(a.y + shown.at.y, shown.at.h) { draw_image(mut v, a, shown, send) } }
+    for t in a.laid.wides { if a.sees(a.y + t.y, t.h) { draw_wide(mut v, a, t) } }
+    for shown in a.laid.photos { if a.sees(a.y + shown.at.y, shown.at.h) { draw_image(mut v, a, shown) } }
     let root = v.scope_id()
     for i in 0..a.laid.bodies.len() {
         let b: view Body = a.laid.bodies[i]
         if b.clip { continue }
         name_heading(mut v, a, i)
         name_note(mut v, a, i)
-        draw_links(mut v, a, root, i, a.x + b.x, a.y + b.y, send)
+        draw_links(mut v, a, root, i, a.x + b.x, a.y + b.y)
     }
 }
 
 /// Draws the cells of a table that is wider than its room.
-priv fn draw_wide<M: std.Clone>(mut v: ui.View<M>, a: Art, t: Wide, send: (move Act) -> M) {
+priv fn draw_wide(mut v: ui.View<Msg>, a: Art, t: Wide) {
     let y = a.y + t.y
     let root = v.scope_id()
     let at = kit.open_at(mut v, "table${t.block}", a.x, y)
@@ -58,7 +58,7 @@ priv fn draw_wide<M: std.Clone>(mut v: ui.View<M>, a: Art, t: Wide, send: (move 
         let top = b.y - t.y
         paint_body(mut v, inside, b, b.x, top)
         // What is out of sight can't be pressed.
-        if b.x + b.w > 0.0 && b.x < a.w { draw_links(mut v, inside, root, i, b.x, top, send) }
+        if b.x + b.w > 0.0 && b.x < a.w { draw_links(mut v, inside, root, i, b.x, top) }
     }
     SideThumb { of: t.key, view: a.w, most: t.most, at: t.at }.draw(mut v, a.side, a.p, t.h)
     v.end(move cells)
@@ -66,7 +66,7 @@ priv fn draw_wide<M: std.Clone>(mut v: ui.View<M>, a: Art, t: Wide, send: (move 
 }
 
 /// Makes a heading an element of its own, so that VoiceOver can go from one to the next.
-priv fn name_heading<M>(mut v: ui.View<M>, a: Art, index: u64) {
+priv fn name_heading(mut v: ui.View<Msg>, a: Art, index: u64) {
     let b: view Body = a.laid.bodies[index]
     let level = a.doc.blocks[b.block].heading
     let (top, tall) = (a.y + b.y, b.height())
@@ -74,12 +74,13 @@ priv fn name_heading<M>(mut v: ui.View<M>, a: Art, index: u64) {
     let at = kit.open_at(mut v, "heading$index", a.x + b.x, top)
     let words = v.open_stack("words", ui.Box { w: .Fixed(b.w), h: .Fixed(tall) })
     v.describe_heading(std.num.min(level, 6).to_u8())
-    v.describe_name(a.doc.piece_text(a.doc.pieces[b.piece]))
+    let piece = a.doc.pieces[b.piece]
+    v.describe_name(a.doc.words()[piece.start.to_u64()..piece.end.to_u64()])
     v.end(move words)
     v.end(move at)
 }
 /// Makes the start of a footnote an element, for its number to lead to.
-priv fn name_note<M>(mut v: ui.View<M>, a: Art, index: u64) {
+priv fn name_note(mut v: ui.View<Msg>, a: Art, index: u64) {
     let b: view Body = a.laid.bodies[index]
     let n = a.doc.blocks[b.block].note
     if n == 0 || a.doc.notes[n - 1].piece != b.piece { return }
@@ -92,7 +93,7 @@ priv fn name_note<M>(mut v: ui.View<M>, a: Art, index: u64) {
 /// What `name_note` makes of note `n`, below the container that the parts of the text are in.
 fn note_id(root: ui.Id, n: u64) -> ui.Id { root.child("note$n").child("words") }
 
-priv fn draw_image<M: std.Clone>(mut v: ui.View<M>, a: Art, shown: Photo, send: (move Act) -> M) {
+priv fn draw_image(mut v: ui.View<Msg>, a: Art, shown: Photo) {
     let block: view Block = a.doc.blocks[shown.block]
     let .Photo(image) = block.kind else { return }
     let said = a.doc.piece_text(a.doc.pieces[block.first])
@@ -102,7 +103,7 @@ priv fn draw_image<M: std.Clone>(mut v: ui.View<M>, a: Art, shown: Photo, send: 
     let at = kit.open_at(mut v, "image${shown.block}", a.x + shown.at.x, a.y + shown.at.y)
     let me = kit.touch_id(v.scope_id().child("image"))
     let open: Act = .Follow { to: block.image.clone(), me }
-    kit.images.thumbnail(mut v, "image", named, ui.Size { w: shown.at.w, h: shown.at.h }, a.p, send(move open))
+    kit.images.thumbnail(mut v, "image", named, ui.Size { w: shown.at.w, h: shown.at.h }, a.p, Msg.Act(move open))
     v.end(move at)
 }
 
@@ -111,9 +112,13 @@ priv fn draw_margins<Msg>(mut v: ui.View<Msg>, a: Art) {
     for b in a.laid.bodies {
         let block: view Block = a.doc.blocks[b.block]
         let ink = if block.quote > 0 || block.note > 0 { Ink.Secondary } else { Ink.Label }
-        if !block.marker.is_empty() {
+        if block.marker == "•" && a.doc.style is .Answer {
+            let y = a.y + b.y + b.base(0) - 8.0
+            kit.fill(mut v, ui.Rect.new(a.x + block.marker_x, y, 6.0, 6.0), a.p.tone(0.5), 3.0)
+        } else if !block.marker.is_empty() {
+            let font = ui.Font.sized(a.p.size(.Body) + a.doc.style.body() - kit.BODY, a.p.m.type.regular)
             kit.put_text(
-                mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, a.p.font(.Body), ink.color(a.p),
+                mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, font, ink.color(a.p),
             )
         }
         let above: u64 = if b.block > 0 { a.doc.blocks[b.block - 1].quote } else { 0 }
