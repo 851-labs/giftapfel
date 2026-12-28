@@ -2,7 +2,8 @@
 // screen. Only with GIFTAPFEL_BACKGROUND=1 and GIFTAPFEL_ACTS="…". shell_mac.m begins it when it is linked in.
 //
 // Steps are separated by spaces. Places are points from the window's top left.
-//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  wait:MS  shot:FILE  where  light  dark  size:W,H  quit
+//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  wait:MS  shot:FILE  where  light  dark  size:W,H  quit
+// `swipe` is one of two fingers on a trackpad, in eight steps with a beginning and an end.
 // The events go through the app's own queue, so AppKit's controls get them as they get real ones. `shot` has everything
 // that macOS draws in the window, and `where` prints the window's frame.
 #import <AppKit/AppKit.h>
@@ -12,6 +13,8 @@
 @interface UiActor : NSObject
 @property NSArray<NSString *> *acts;
 @property NSUInteger at;
+/// How far a swipe is.
+@property int step;
 @property NSPoint spot;
 @property bool down;
 @end
@@ -27,6 +30,17 @@
         windowNumber:w.windowNumber context:nil eventNumber:0 clickCount:type == NSEventTypeMouseMoved ? 0 : 1
         pressure:self.down ? 1.0f : 0.0f];
     [NSApp postEvent:e atStart:NO];
+}
+/// `phase` is one of CGScrollPhase, or 0 for a wheel.
+- (void)scroll:(int)down across:(int)across phase:(int)phase in:(NSWindow *)w {
+    CGEventRef cg = CGEventCreateScrollWheelEvent2(NULL, kCGScrollEventUnitPixel, 2, down, across, 0);
+    // An event for a window has its place in that window, which only this call of the system sets.
+    void (*set_place)(CGEventRef, CGPoint) = (void (*)(CGEventRef, CGPoint))dlsym(RTLD_DEFAULT, "CGEventSetWindowLocation");
+    if (set_place) set_place(cg, CGPointMake(self.spot.x, self.spot.y));
+    CGEventSetIntegerValueField(cg, (CGEventField)51, w.windowNumber);
+    CGEventSetIntegerValueField(cg, kCGScrollWheelEventScrollPhase, phase);
+    [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
+    CFRelease(cg);
 }
 - (void)next {
     if (self.at >= self.acts.count) return;
@@ -55,13 +69,14 @@
         [t launch];
         pause = 0.25;
     } else if ([does isEqualToString:@"scroll"]) {
-        CGEventRef cg = CGEventCreateScrollWheelEvent2(NULL, kCGScrollEventUnitPixel, 1, with.intValue, 0, 0);
-        // An event for a window has its place in that window, which only this call of the system sets.
-        void (*set_place)(CGEventRef, CGPoint) = (void (*)(CGEventRef, CGPoint))dlsym(RTLD_DEFAULT, "CGEventSetWindowLocation");
-        if (set_place) set_place(cg, CGPointMake(self.spot.x, self.spot.y));
-        CGEventSetIntegerValueField(cg, (CGEventField)51, w.windowNumber);
-        [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
-        CFRelease(cg);
+        [self scroll:with.intValue across:0 phase:0 in:w];
+    } else if ([does isEqualToString:@"swipe"] && xy.count == 2) {
+        if (self.step == 0) [self scroll:0 across:0 phase:1 in:w];
+        else if (self.step <= 8) [self scroll:xy[1].intValue / 8 across:xy[0].intValue / 8 phase:2 in:w];
+        else [self scroll:0 across:0 phase:4 in:w];
+        self.step = (self.step + 1) % 10;
+        if (self.step) self.at--;
+        pause = 0.012;
     } else if (xy.count == 2) {
         self.spot = NSMakePoint(xy[0].doubleValue, xy[1].doubleValue);
         if ([does isEqualToString:@"move"]) [self send:NSEventTypeMouseMoved in:w];

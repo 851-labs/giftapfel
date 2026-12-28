@@ -177,9 +177,11 @@ static uint32_t press_mods(NSEvent *e) {
     return g_control_press ? mods | (UI_BUTTON_RIGHT << UI_BUTTON_SHIFT) : mods;
 }
 
-// A Control-click opens its menu in a window behind too, as a right click does.
+// A Control-click opens its menu in a window behind too, as a right click does. A window that a script uses never
+// comes to the front, and its presses work as if it were there.
 static uint32_t first_press_mods(NSEvent *e, bool first) {
     uint32_t mods = press_mods(e);
+    if (getenv("GIFTAPFEL_ACTS") && getenv("GIFTAPFEL_BACKGROUND")) first = false;
     return first && !g_control_press ? mods | UI_PRESS_FIRST : mods;
 }
 
