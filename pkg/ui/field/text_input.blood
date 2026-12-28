@@ -141,7 +141,6 @@ namespace ui
 /// marked text after the app has taken it.
 pub fn View.text_input<Msg>(mut v: ui.View<Msg>, at: ui.Rect, sel_lo: u32, sel_hi: u32, selected: [u8], epoch: u32) {
     if v.last_closed == ui.NO_NODE || v.last_closed.to_u64() < v.msg_floor || v.last_closed.to_u64() >= v.decl.len() { return }
-    v.memo_poisoned = true
     let text_at = v.decl.bytes.len().to_u32()
     v.decl.bytes.push_bytes(selected)
     v.decl.inputs.push(ui.engine.TextInputAt { node: v.last_closed, at, sel_lo, sel_hi, epoch, text_at, text_len: selected.len.to_u32(), spots_from: v.decl.text_spots.len().to_u32(), spots_to: v.decl.text_spots.len().to_u32() })

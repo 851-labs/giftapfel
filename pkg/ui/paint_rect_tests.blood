@@ -8,31 +8,23 @@ struct Track { widgets: bool = false, extra: bool = false }
 priv fn track_draw(t: Track, mut v: ui.View<u64>) {
     let root = v.open_row("root", ui.Box {})
     if t.extra { v.spacer("pad", .Fixed(17.0), .Fill) }
-    let rebuilt = false
     let valid = true
-    if v.begin_memo("ink", 0) is .Some(m) {
-        rebuilt = true
-        let track_st = v.style(ui.Style { opacity: 0.5, overlay: true, clip_children: true })
-        let track = v.open_row("track", ui.Box { style: track_st, w: .Fixed(80.0), h: .Fill, gap: 2.0, align: .Center })
-        valid = v.live_box(0)
-        for i in 0..16u64 {
-            let h = 1.5 + i.to_f32() * 0.75
-            if t.widgets {
-                let bar_st = v.style(ui.Style { radius: 1.5, bg: .Some(ink()) })
-                v.col_ix(i, ui.Box { style: bar_st, w: .Fixed(3.0), h: .Fixed(h) }, |mut _v| {})
-            } else {
-                let at = ui.Rect.new(i.to_f32() * 5.0, 0.0, 3.0, h)
-                valid = v.paint_rect(ui.PaintRect { at, fill: ink(), radius: 1.5, pin_y: .Center }) && valid
-            }
+    let track_st = v.style(ui.Style { opacity: 0.5, bg: .Some(ink()), overlay: true, clip_children: true })
+    let track = v.open_row("track", ui.Box { style: track_st, w: .Fixed(80.0), h: .Fill, gap: 2.0, align: .Center })
+    for i in 0..16u64 {
+        let h = 1.5 + i.to_f32() * 0.75
+        if t.widgets {
+            let bar_st = v.style(ui.Style { radius: 1.5, bg: .Some(ink()) })
+            v.col_ix(i, ui.Box { style: bar_st, w: .Fixed(3.0), h: .Fixed(h) }, |mut _v| {})
+        } else {
+            let at = ui.Rect.new(i.to_f32() * 5.0, 0.0, 3.0, h)
+            valid = v.paint_rect(ui.PaintRect { at, fill: ink(), radius: 1.5, pin_y: .Center }) && valid
         }
-        v.end(move track)
-        v.end_memo(move m)
     }
-    let tail = v.open_col("tail", ui.Box.fill())
-    valid = v.live_box(1) && valid
-    v.end(move tail)
+    v.end(move track)
+    v.col("tail", ui.Box { style: v.style(ui.Style { bg: .Some(ink()) }), ..ui.Box.fill() }) { _v => }
     v.end(move root)
-    assert valid && rebuilt != t.extra
+    assert valid
 }
 
 priv fn track_on(mut t: Track, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
@@ -40,11 +32,13 @@ priv fn track_on(mut t: Track, move msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmd
     cmds
 }
 
-fn sample(w: f32) -> ui.LiveBox {
-    ui.LiveBox { fill: ink(), rect: .Some(ui.Rect.new(0.0, 0.0, w, 18.0)) }
+fn same_quad(a: ui.engine.QuadInst, b: ui.engine.QuadInst) -> bool {
+    a.kind == b.kind && a.flags == b.flags
+        && std.simd.boolx4.all((a.rect == b.rect) & (a.clip == b.clip) & (a.radii == b.radii)
+            & (a.border == b.border) & (a.fill == b.fill) & (a.second_ink == b.second_ink) & (a.shadow == b.shadow))
 }
 
-test "local paint matches laid out children, even when a memo shifts between live bindings" {
+test "local paint matches laid out children" {
     let a = Track { widgets: true }
     let b = Track {}
     let wa = ui.Scene.open<u64>(40, 144.0, 24.0)
@@ -63,10 +57,8 @@ test "local paint matches laid out children, even when a memo shifts between liv
         assert wa.step_with(a, mut sa, text, track_draw) == .Rebuild(.Msg) || i == 0
         assert wb.step_with(b, mut sb, text, track_draw) == .Rebuild(.Msg) || i == 0
         assert wa.slab.v.decl.len() == wb.slab.v.decl.len() + 16
-        assert sa.core.fb.apply_live([sample(6.0), sample(11.0)])
-        assert sb.core.fb.apply_live([sample(6.0), sample(11.0)])
         assert sa.core.fb.quads.len() == 18 && sb.core.fb.quads.len() == 18
-        for j in 0..18u64 { assert ui.engine.same_instance(sa.core.fb.quads[j], sb.core.fb.quads[j]) }
+        for j in 0..18u64 { assert same_quad(sa.core.fb.quads[j], sb.core.fb.quads[j]) }
         assert sb.core.fb.quads[1].flags == ui.engine.QUAD_OVERLAY | ui.engine.QUAD_SQUIRCLE
         if i == 3 { counts = std.perf.heap_allocs() }
     }
@@ -103,7 +95,7 @@ test "local marks clip without stretching and never contribute to layout or pick
     assert w.pick(.Control, 2.0, 9.0) is .None
 }
 
-test "closed groups reject local paint and live bindings instead of targeting the last empty child" {
+test "closed groups reject local paint instead of targeting the last empty child" {
     let v = ui.View.new<u64>(8, 120.0, 20.0)
     let mark = ui.PaintRect { at: ui.Rect.new(1.0, 2.0, 3.0, 4.0), fill: ink() }
     v.begin()
@@ -111,28 +103,10 @@ test "closed groups reject local paint and live bindings instead of targeting th
     let empty = v.open_col("empty", ui.Box {})
     v.end(move empty)
     let paint = v.paint_rect(mark)
-    let live = v.live_box(0)
     v.end(move parent)
-    assert !paint && !live && !v.paint_rect(mark) && !v.live_box(1)
+    assert !paint && !v.paint_rect(mark)
     v.finish_build()
-    assert v.decl.paints.len() == 0 && v.decl.live_boxes.len() == 0
-}
-
-test "an outer group edit is never a closed memo even when the first mark is transparent" {
-    let v = ui.View.new<u64>(8, 120.0, 20.0)
-    for i in 0..3u64 {
-        v.begin()
-        let row = v.open_row("outer", ui.Box {})
-        let drew = false
-        if v.begin_memo("stripe", 0) is .Some(m) {
-            let color = if i == 0 { ui.Color.clear() } else { ink() }
-            drew = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 1.0, 5.0, 3.0), fill: color })
-            v.end_memo(move m)
-        }
-        v.end(move row)
-        v.finish_build()
-        assert drew && v.decl.paints.len() == (if i == 0 { 0u64 } else { 1u64 })
-    }
+    assert v.decl.paints.len() == 0
 }
 
 priv fn near(a: f32, b: f32, eps: f32) -> bool { (a - b).abs() <= eps }
@@ -201,7 +175,7 @@ test "PaintRect border defaults to zero and packs width and premultiplied color 
     let qf = fb_full.quads[0u64]
     assert std.simd.f16x4.to_array(qf.border)[0u64].to_f32() == 2.0
     assert premul_matches(qf.second_ink, red, 1.0, 0.002)
-    assert ui.engine.same_instance(qf, fb_full_w.quads[0u64])
+    assert same_quad(qf, fb_full_w.quads[0u64])
 
     let fb_half = render_mark(BorderMarkApp { mark: full_mark, opacity: 0.5 })
     let fb_half_w = render_mark(BorderMarkApp { mark: full_mark, opacity: 0.5, as_widget: true })
@@ -210,7 +184,7 @@ test "PaintRect border defaults to zero and packs width and premultiplied color 
     assert std.simd.f16x4.to_array(qh.border)[0u64].to_f32() == 2.0
     assert premul_matches(qh.second_ink, red, 0.5, 0.002)
     assert premul_matches(qh.fill, ink(), 0.5, 0.002)
-    assert ui.engine.same_instance(qh, fb_half_w.quads[0u64])
+    assert same_quad(qh, fb_half_w.quads[0u64])
 
     // Translucent border color premultiplies with both its own alpha and inherited opacity.
     let fb_semi = render_mark(BorderMarkApp {
@@ -466,7 +440,7 @@ test "PaintRect material slot encodes QUAD_MATERIAL_BASE + slot and rejects out-
     let (nm, km) = run_material_case(MaterialCase { slot: ui.engine.MAX_MATERIALS })
     assert nm == base_n && km == (ui.engine.QUAD_MATERIAL_BASE + ui.engine.MAX_MATERIALS).to_u64()
 
-    // Zero-size rect with material slot is accepted (memo edit) without emitting a quad.
+    // Zero-size rect with material slot is accepted without emitting a quad.
     let wz = ui.Scene.open<u64>(4, 64.0, 64.0)
     wz.prefer(.Instant)
     let shz = ui.FakeShell {}

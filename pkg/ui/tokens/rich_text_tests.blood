@@ -1,4 +1,0 @@
-/// Pure `needs {}` unit tests for `pkg/ui/tokens/rich_text.blood`.
-namespace ui.tokens.rich_text_tests
-
-namespace ui.tokens

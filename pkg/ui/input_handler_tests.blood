@@ -142,19 +142,16 @@ priv fn draw_app(s: App, mut v: ui.View<Msg>) {
             v.on_input(|move e| respond(mode, 1u8, move e))
         }),
         1u8 => v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }, |mut v| {
-            v.col_rev("grid", s.rev, ui.Box { w: .Fixed(200.0), h: .Fixed(80.0) }, |mut v| {
+            v.col("grid", ui.Box { w: .Fixed(200.0), h: .Fixed(80.0) }, |mut v| {
                 v.text("lbl", "hi", ui.StyleId.none())
             })
             v.on_input(|move e| respond(mode, 1u8, move e))
         }),
         2u8 => v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }, |mut v| {
-            if v.begin_memo("mm", s.rev) is .Some(g) {
-                v.col("grid", ui.Box { w: .Fixed(200.0), h: .Fixed(60.0) }, |mut v| {
-                    v.text("lbl", "hi", ui.StyleId.none())
-                })
-                v.on_input(|move e| respond(mode, 1u8, move e))
-                v.end_memo(move g)
-            }
+            v.col("grid", ui.Box { w: .Fixed(200.0), h: .Fixed(60.0) }, |mut v| {
+                v.text("lbl", "hi", ui.StyleId.none())
+            })
+            v.on_input(|move e| respond(mode, 1u8, move e))
         }),
         4u8 => v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(220.0) }, |mut v| {
             v.col("A", ui.Box { w: .Fixed(120.0), h: .Fixed(60.0) }, |mut v| {
@@ -459,31 +456,24 @@ priv fn dispatch_host(mut sh: ui.Window, ev: ui.engine.HostEvent, mut w: ui.Scen
     assert ui.engine.route_event_dispatch_with(sh, ev, mut w, mut app, app_draw, app_on)
 }
 
-priv struct MemoProbeApp {
-    runs: std.sync.Atomic<u64>
-    rev: u64 = 1u64
+priv struct GridApp {
     events: Vec<Ev> = []
 }
 
-priv fn memo_probe_app_draw(s: MemoProbeApp, mut v: ui.View<Msg>) {
+priv fn grid_app_draw(_s: GridApp, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }, |mut v| {
-        v.col_rev("grid", s.rev, ui.Box { w: .Fixed(200.0), h: .Fixed(80.0) }, |mut v| {
-            let _ = s.runs.fetch_add(1u64, .Relaxed)
+        v.col("grid", ui.Box { w: .Fixed(200.0), h: .Fixed(80.0) }, |mut v| {
             v.text("lbl", "hi", ui.StyleId.none())
         })
         v.on_input(|move e| respond(0u8, 1u8, move e))
-        if v.begin_memo("multi", s.rev) is .Some(g) {
-            v.rect("m1", ui.Box { w: .Fixed(120.0), h: .Fixed(20.0) })
-            v.on_input(|move e| respond(0u8, 2u8, move e))
-            v.rect("m2", ui.Box { w: .Fixed(120.0), h: .Fixed(20.0) })
-            v.on_input(|move e| respond(0u8, 3u8, move e))
-            v.end_memo(move g)
-        }
-        if v.begin_memo("empty", s.rev) is .Some(g) { v.end_memo(move g) }
+        v.rect("m1", ui.Box { w: .Fixed(120.0), h: .Fixed(20.0) })
+        v.on_input(|move e| respond(0u8, 2u8, move e))
+        v.rect("m2", ui.Box { w: .Fixed(120.0), h: .Fixed(20.0) })
+        v.on_input(|move e| respond(0u8, 3u8, move e))
     })
 }
 
-priv fn memo_probe_app_on(mut s: MemoProbeApp, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+priv fn grid_app_on(mut s: GridApp, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match msg {
         .Ev { src, ev } => { s.events.push(Ev { src, ev: ev.clone() }) }
         _ => ()
@@ -498,7 +488,7 @@ priv fn make_ev(t_ns: u64) -> ui.InputEvent {
     }
 }
 
-test "on_input attaches to closed containers, memo replay, and rejects empty, Scroll, and duplicates" {
+test "on_input attaches to closed containers and rejects empty, Scroll, and duplicates" {
     let text = ui.OutlineText {}
     let sh = ui.Window.headless(.Dark)
     for layout in [0u8, 1u8, 2u8] {
@@ -525,14 +515,12 @@ test "on_input attaches to closed containers, memo replay, and rejects empty, Sc
         assert !has_ev(app, 1u8, 4u8)
     }
 
-    let memo_app = MemoProbeApp { runs: std.sync.Atomic.new<u64>(0u64) }
+    let grid = GridApp {}
     let mw = ui.Scene.open<Msg>(32u64, 320.0, 220.0)
     mw.prefer(.Instant)
-    let _ = mw.step_with(memo_app, mut sh, text, memo_probe_app_draw)
-    assert memo_app.runs.load(.Relaxed) == 1u64
+    let _ = mw.step_with(grid, mut sh, text, grid_app_draw)
     mw.pending = ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
-    let _ = mw.step_with(memo_app, mut sh, text, memo_probe_app_draw)
-    assert memo_app.runs.load(.Relaxed) == 1u64
+    let _ = mw.step_with(grid, mut sh, text, grid_app_draw)
     let marks_n = mw.slab.v.decl.marks.len()
     assert marks_n == 3u64
     for i in 0..marks_n - 1u64 {
@@ -540,32 +528,32 @@ test "on_input attaches to closed containers, memo replay, and rejects empty, Sc
     }
     let m2_id = ui.key("root").child("m2")
     let m2 = rect_of(mw, m2_id)
-    mw.input_with(mut memo_app, .Down { x: m2.x + 20.0, y: m2.y + 10.0 }, memo_probe_app_draw, memo_probe_app_on)
-    mw.input_with(mut memo_app, .Up { x: m2.x + 20.0, y: m2.y + 10.0 }, memo_probe_app_draw, memo_probe_app_on)
+    mw.input_with(mut grid, .Down { x: m2.x + 20.0, y: m2.y + 10.0 }, grid_app_draw, grid_app_on)
+    mw.input_with(mut grid, .Up { x: m2.x + 20.0, y: m2.y + 10.0 }, grid_app_draw, grid_app_on)
     let found_m2 = false
-    for i in 0..memo_app.events.len() {
-        if memo_app.events[i].src == 3u8 && memo_app.events[i].ev.kind is .Down { button: .Left, clicks: 1, .. } {
-            assert near(memo_app.events[i].ev.x, 20.0) && near(memo_app.events[i].ev.y, 10.0)
-            assert memo_app.events[i].ev.rect == m2
+    for i in 0..grid.events.len() {
+        if grid.events[i].src == 3u8 && grid.events[i].ev.kind is .Down { button: .Left, clicks: 1, .. } {
+            assert near(grid.events[i].ev.x, 20.0) && near(grid.events[i].ev.y, 10.0)
+            assert grid.events[i].ev.rect == m2
             found_m2 = true
         }
     }
     assert found_m2
-    memo_app.events.clear()
+    grid.events.clear()
     let mgrid = rect_of(mw, ui.key("root").child("grid"))
     let gx = mgrid.x + 160.0
     let gy = mgrid.y + 40.0
-    mw.input_with(mut memo_app, .Down { x: gx, y: gy }, memo_probe_app_draw, memo_probe_app_on)
-    let found_memo = false
-    for i in 0..memo_app.events.len() {
-        if memo_app.events[i].src == 1u8 && memo_app.events[i].ev.kind is .Down { button: .Left, clicks: 1, .. } {
-            assert near(memo_app.events[i].ev.x, gx - mgrid.x)
-            assert near(memo_app.events[i].ev.y, gy - mgrid.y)
-            assert memo_app.events[i].ev.rect == mgrid
-            found_memo = true
+    mw.input_with(mut grid, .Down { x: gx, y: gy }, grid_app_draw, grid_app_on)
+    let found_grid = false
+    for i in 0..grid.events.len() {
+        if grid.events[i].src == 1u8 && grid.events[i].ev.kind is .Down { button: .Left, clicks: 1, .. } {
+            assert near(grid.events[i].ev.x, gx - mgrid.x)
+            assert near(grid.events[i].ev.y, gy - mgrid.y)
+            assert grid.events[i].ev.rect == mgrid
+            found_grid = true
         }
     }
-    assert found_memo
+    assert found_grid
 
     let v = ui.View.new<Msg>(16u64, 200.0, 100.0)
     v.on_input(|move _e| .Take)

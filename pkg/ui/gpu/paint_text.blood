@@ -177,7 +177,7 @@ pub fn View.paint_text<Msg>(mut v: ui.View<Msg>, text: str, mark: ui.PaintText) 
     let cur_bytes = v.decl.bytes.len()
     if tlen > 0u64 && (cur_bytes > max_u32 || tlen > max_u32 - cur_bytes) { return false }
     // Even an empty, transparent, or zero-size mark edits the outer group (matching paint_rect).
-    v.memo_edit(node.to_u64())
+    v.edited()
     let size_pt = mark.font.effective_pt()
     if tlen > 0u64 && mark.color.alpha() > 0.0 && size_pt > 0.0 && mark.at.w > 0.0 && mark.at.h > 0.0 {
         let face: u8 = if mark.font.explicit_face || mark.font.face != 0u8 {

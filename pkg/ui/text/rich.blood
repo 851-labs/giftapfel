@@ -257,8 +257,6 @@ priv fn View.chars_width<Msg>(mut v: ui.View<Msg>, b: [u8], from: u64, to: u64, 
 
 /// Draws again on the next frame, for motion that `draw` reads from `now_ns` itself.
 pub fn View.keep_moving<Msg>(mut v: ui.View<Msg>) {
-    v.memo.recording = .None
-    v.memo_poisoned = true
     v.springs.held = true
 }
 
@@ -266,8 +264,6 @@ pub fn View.keep_moving<Msg>(mut v: ui.View<Msg>) {
 /// list came into view. `draw` must stop asking when the message has been handled.
 pub fn View.tell<Msg>(mut v: ui.View<Msg>, move msg: Msg) {
     if v.is_probe || v.input_request is .Some(_) { return }
-    v.memo.recording = .None
-    v.memo_poisoned = true
     v.told.push(move msg)
 }
 

@@ -506,40 +506,34 @@ test "Box is 64 B align 4, StyleId is 4 B, View.style deduplicates and sanitizes
     assert sc.lookup_style(ui.StyleId.none()) == ui.Style.plain()
 }
 
-test "MemoBook replay preserves Box layout columns, snap, and style, and all scoped container variants work" {
+test "a redraw keeps Box layout columns, snap, and style, and all scoped container variants work" {
     let v = ui.View.new<u64>(64u64, 300.0, 200.0)
     let green = ui.Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }
     let white = ui.Color { r: 1.0, g: 1.0, b: 1.0, a: 0.5 }
     for iter in 0u64..2u64 {
         v.begin()
         v.col("root", ui.Box {}, |mut v| {
-            if v.begin_memo("box_memo", 42u64) is .Some(mg) {
-                assert iter == 0u64
-                let card_id = v.style(ui.Style {
-                    pad: ui.Insets.xy(5.0, 3.0)
-                    bg: .Some(green)
-                    border: .Some(white)
-                    radius: 4.0
-                    border_w: 2.0
-                    opacity: 0.6
-                    clip_children: true
-                })
-                v.stack("card", ui.Box {
-                    style: card_id
-                    w: ui.Sizing.Fixed { pt: 100.0 }
-                    h: ui.Sizing.Fixed { pt: 50.0 }
-                    justify: ui.Justify.SpaceEvenly
-                    min_w: 20.0
-                    max_w: 180.0
-                    min_h: 10.0
-                    max_h: 90.0
-                    snap: true
-                    pad: ui.Insets.xy(11.0, 2.0)
-                }, |mut _v| {})
-                v.end_memo(move mg)
-            } else {
-                assert iter == 1u64
-            }
+            let card_id = v.style(ui.Style {
+                pad: ui.Insets.xy(5.0, 3.0)
+                bg: .Some(green)
+                border: .Some(white)
+                radius: 4.0
+                border_w: 2.0
+                opacity: 0.6
+                clip_children: true
+            })
+            v.stack("card", ui.Box {
+                style: card_id
+                w: ui.Sizing.Fixed { pt: 100.0 }
+                h: ui.Sizing.Fixed { pt: 50.0 }
+                justify: ui.Justify.SpaceEvenly
+                min_w: 20.0
+                max_w: 180.0
+                min_h: 10.0
+                max_h: 90.0
+                snap: true
+                pad: ui.Insets.xy(11.0, 2.0)
+            }, |mut _v| {})
             v.scroll("scr", ui.Box { gap: 2.0 }, |mut v| {
                 v.row_ix(7u64, ui.Box { align: ui.Align.End, gap: 3.0 }, |mut v| {
                     v.col_ix(9u64, ui.Box { w: ui.Sizing.Hug }, |mut _v| {})
@@ -622,7 +616,7 @@ test "Scene.reserve rehashes Decl.palette and Scene.open(0) draws and interns st
     assert sc0.intern_style(ui.Style.plain()) == ui.StyleId.none()
 }
 
-test "Style opacity 0.0, pad/clip, out-of-bounds StyleId, and MemoBook StyleId slot remap replay" {
+test "Style opacity 0.0, pad/clip, out-of-bounds StyleId, and a StyleId in another slot" {
     let v = ui.View.new<u64>(64u64, 300.0, 200.0)
     let red = ui.Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }
     let blue = ui.Color { r: 0.0, g: 0.0, b: 1.0, a: 1.0 }
@@ -643,12 +637,12 @@ test "Style opacity 0.0, pad/clip, out-of-bounds StyleId, and MemoBook StyleId s
     let base_st = ui.Style { bg: .Some(ui.Theme.dark().surface), overlay: true, radius: 2.0, opacity: 0.5 }
     let dummy_st = ui.Style { bg: .Some(ui.Theme.dark().bg), radius: 11.0 }
     let inv_st = ui.Style { opacity: 0.0, ..base_st }
-    let memo_st = ui.Style { bg: .Some(green), border_w: 3.0, ..base_st }
+    let over_st = ui.Style { bg: .Some(green), border_w: 3.0, ..base_st }
 
     for iter in 0u64..2u64 {
         v.begin()
         if iter == 1u64 {
-            // Shift StyleId slot index on replay so MemoBook must remap the cached StyleId.
+            // Shifts the slots of the styles after it.
             let _ = v.style(dummy_st)
         }
         let inv_id = v.style(inv_st)
@@ -658,14 +652,8 @@ test "Style opacity 0.0, pad/clip, out-of-bounds StyleId, and MemoBook StyleId s
             v.col("inv", ui.Box { style: inv_id }, |mut _v| {})
             v.col("after_pad", ui.Box { style: pad_id }, |mut _v| {})
             v.col("after_clip", ui.Box { style: clip_id }, |mut _v| {})
-            if v.begin_memo("styled_box", 99u64) is .Some(mg) {
-                assert iter == 0u64
-                let memo_id = v.style(memo_st)
-                v.col("memo_over", ui.Box { style: memo_id }, |mut _v| {})
-                v.end_memo(move mg)
-            } else {
-                assert iter == 1u64
-            }
+            let over_id = v.style(over_st)
+            v.col("over", ui.Box { style: over_id }, |mut _v| {})
         })
         v.finish_build()
 
@@ -682,9 +670,9 @@ test "Style opacity 0.0, pad/clip, out-of-bounds StyleId, and MemoBook StyleId s
 
         let want_slot: u32 = if iter == 0u64 { 4u32 } else { 5u32 }
         assert v.decl.style[4u64] == want_slot
-        let s_memo = v.decl.style_of(4u64)
-        assert s_memo.overlay && s_memo.radius == 2.0 && s_memo.opacity == 0.5
-        assert s_memo.bg == Option<ui.Color>.Some { value: green } && s_memo.border_w == 3.0
+        let s_over = v.decl.style_of(4u64)
+        assert s_over.overlay && s_over.radius == 2.0 && s_over.opacity == 0.5
+        assert s_over.bg == Option<ui.Color>.Some { value: green } && s_over.border_w == 3.0
     }
 }
 
@@ -726,7 +714,7 @@ test "scoped container closes Group via defer when body fails" {
     assert v.decl.end[0u64] == 4u32
 }
 
-test "Decl.has_overlay tracks interning, memo replay, private-tail truncation, and clear" {
+test "Decl.has_overlay tracks interning, private-tail truncation, and clear" {
     let v = ui.View.new<u64>(16u64, 200.0, 100.0)
     assert !v.decl.has_overlay
 
@@ -780,46 +768,6 @@ test "Decl.has_overlay tracks interning, memo replay, private-tail truncation, a
     assert v.decl.has_overlay
     v.decl.clear()
     assert !v.decl.has_overlay
-
-    // Memo replay restores has_overlay on a fresh frame (including modal backdrop).
-    for iter in 0u64..2u64 {
-        v.begin()
-        assert !v.decl.has_overlay
-        v.col("memo_root", ui.Box {}, |mut v| {
-            if v.begin_memo("ov_memo", 7u64) is .Some(mg) {
-                assert iter == 0u64
-                let ov_box_id = v.style(ui.Style { overlay: true, blocks_input: true })
-                v.col("ov_box", ui.Box { style: ov_box_id }, |mut _v| {})
-                v.end_memo(move mg)
-            } else {
-                assert iter == 1u64
-            }
-        })
-        v.finish_build()
-        assert v.decl.has_overlay
-        assert ui.engine.is_modal_backdrop(v.decl, 1u64)
-    }
-
-    // Memo replay with an interned StyleId (not re-interned by the caller on replay).
-    let v2 = ui.View.new<u64>(16u64, 200.0, 100.0)
-    for iter in 0u64..2u64 {
-        v2.begin()
-        assert !v2.decl.has_overlay
-        v2.col("memo_root2", ui.Box {}, |mut v2| {
-            if v2.begin_memo("ov_id_memo", 11u64) is .Some(mg) {
-                assert iter == 0u64
-                let id = v2.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().border) })
-                v2.col("ov_id_box", ui.Box { style: id }, |mut _v2| {})
-                v2.end_memo(move mg)
-            } else {
-                assert iter == 1u64
-            }
-        })
-        v2.finish_build()
-        assert v2.decl.has_overlay
-    }
-    v2.decl.clear()
-    assert !v2.decl.has_overlay
 }
 
 test "Box carries justify, sanitized min/max bounds, snap, and pad into Decl columns and StyleIndex distinguishes Style.font" {
@@ -1203,23 +1151,4 @@ test "Box.pad lays out children, projects into shown.style, invalidates on chang
     let ts = w.slab.laid.target
     assert w.slab.shown.style[1u64].pad == ui.Insets.all(7.0)
     assert ts[2u64].x == 7.0 && ts[2u64].y == 7.0 && ts[2u64].w == 86.0 && ts[2u64].h == 46.0
-}
-
-test "v.col_rev replays Box.pad across frames alongside unset descendant pads" {
-    let v = ui.View.new<u64>(16u64, 200.0, 100.0)
-    for iter in 0u64..2u64 {
-        v.begin()
-        v.col_rev("memo_pad", 5u64, ui.Box { pad: ui.Insets.xy(6.0, 4.0) }, |mut v| {
-            if iter == 0u64 {
-                v.col("padded_child", ui.Box { pad: ui.Insets.xy(3.0, 2.0) }, |mut _v| {})
-                v.col("child", ui.Box {}, |mut _v| {})
-            }
-        })
-        v.finish_build()
-        assert v.decl.len() == 3u64
-        assert v.decl.pad[0u64] == ui.Insets.xy(6.0, 4.0)
-        assert v.decl.pad_of(0u64) == ui.Insets.xy(6.0, 4.0)
-        assert v.decl.pad[1u64] == ui.Insets.xy(3.0, 2.0) && v.decl.pad[1u64].specified
-        assert !v.decl.pad[2u64].specified && v.decl.pad[2u64] == ui.Insets.unset()
-    }
 }

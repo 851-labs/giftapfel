@@ -1,6 +1,6 @@
 /// Tests for pruned scratch event probe draws in `pkg/ui`: `on_input`, `on_drag`, and
 /// single-line field probes skip container `body` closures outside the target's ancestor trail
-/// (and trailing containers/memos once answered), while falling back to an unpruned probe for
+/// (and trailing containers once answered), while falling back to an unpruned probe for
 /// missing, duplicated, or unnamed targets and preserving warm zero-allocation behavior.
 namespace ui.probe_prune_tests
 
@@ -104,14 +104,7 @@ priv fn wheel_root_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
     on_wheel_hit(mut v)
 }
 
-priv fn wheel_memo_root_draw(s: HitApp, mut v: ui.View<HitMsg>) {
-    if v.begin_memo("wrap", 1u64) is .Some(mg) {
-        wheel_root_draw(s, mut v)
-        v.end_memo(move mg)
-    }
-}
-
-test "on_input wheel probes prune sibling and target container bodies, including root and memo roots" {
+test "on_input wheel probes prune sibling and target container bodies, including the root" {
     let text = ui.OutlineText {}
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
 
@@ -132,12 +125,6 @@ test "on_input wheel probes prune sibling and target container bodies, including
     assert app_r.hits == 1u64
     assert wr.last_probe_nodes == 1u64
 
-    let app_m = HitApp {}
-    let wm = open_stepped(256u64, 300.0, 200.0, app_m, wheel_memo_root_draw)
-    assert wm.slab.v.decl.len() == 101u64
-    wm.input_with(mut app_m, ui.Input.Wheel { x: 50.0, y: 50.0, dy: 24.0 }, wheel_memo_root_draw, hit_on)
-    assert app_m.hits == 1u64
-    assert wm.last_probe_nodes == 1u64
 }
 
 @derive(Copy, Eq)
@@ -325,10 +312,7 @@ priv fn scope_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
         })
         v.scope("sub2", |move m: HitMsg| -> HitMsg { match m { .Hit => HitMsg.Hit } }, |mut cv| {
             filler_col(mut cv, "big2", ui.Box { h: .Fixed(60.0) }, 30u64, 1.0)
-            if cv.begin_memo("memo2", 1u64) is .Some(mg) {
-                filler_col(mut cv, "memo_col", ui.Box { h: .Fixed(40.0) }, 20u64, 1.0)
-                cv.end_memo(move mg)
-            }
+            filler_col(mut cv, "side_col", ui.Box { h: .Fixed(40.0) }, 20u64, 1.0)
         })
     })
 }
@@ -462,19 +446,12 @@ test "duplicate ids and missing targets fall back to unpruned probes, and staged
     assert sw.last_probe_nodes == 3u64
 }
 
-priv fn memo_trail_body(mut v: ui.View<HitMsg>, _deps: u64) {
-    filler_col(mut v, "memo_b", ui.Box { h: .Fixed(30.0) }, 10u64, 1.0)
-}
-
-priv fn memo_trail_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
+priv fn trail_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
     v.col("shell", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }, |mut v| {
         filler_col(mut v, "target", ui.Box { w: .Fixed(100.0), h: .Fixed(40.0) }, 20u64, 1.0)
         on_wheel_take(mut v)
-        if v.begin_memo("trail", 1u64) is .Some(mg) {
-            filler_col(mut v, "memo_a", ui.Box { h: .Fixed(30.0) }, 10u64, 1.0)
-            v.end_memo(move mg)
-        }
-        v.memo("trail2", 2u64, memo_trail_body)
+        filler_col(mut v, "trail_a", ui.Box { h: .Fixed(30.0) }, 10u64, 1.0)
+        filler_col(mut v, "trail_b", ui.Box { h: .Fixed(30.0) }, 10u64, 1.0)
     })
 }
 
@@ -486,12 +463,12 @@ priv fn take_wheel_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
     })
 }
 
-test "trailing memos stop after probe consumption and warm wheel probes allocate zero heap bytes" {
+test "a probe stops at its answer and warm wheel probes allocate zero heap bytes" {
     let mapp = HitApp {}
-    let mw = open_stepped(128u64, 300.0, 200.0, mapp, memo_trail_draw)
+    let mw = open_stepped(128u64, 300.0, 200.0, mapp, trail_draw)
     assert mw.slab.v.decl.len() == 84u64
-    mw.input_with(mut mapp, ui.Input.Wheel { x: 30.0, y: 20.0, dy: 24.0 }, memo_trail_draw, hit_on)
-    assert mw.last_probe_nodes == 2u64
+    mw.input_with(mut mapp, ui.Input.Wheel { x: 30.0, y: 20.0, dy: 24.0 }, trail_draw, hit_on)
+    assert mw.last_probe_nodes == 4u64
     assert mapp.hits == 0u64
     assert !(mw.pending is ui.engine.FrameKind.Rebuild { cause: _ })
 
@@ -509,26 +486,26 @@ test "trailing memos stop after probe consumption and warm wheel probes allocate
     assert std.perf.heap_allocs() == a0 && std.perf.heap_bytes() == b0
 }
 
-priv fn rev_ctx_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
+priv fn sides_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
     v.col("shell", ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, |mut v| {
-        v.col_rev("left_rev", 1u64, ui.Box { h: .Fixed(60.0) }, |mut v| {
+        v.col("left", ui.Box { h: .Fixed(60.0) }, |mut v| {
             filler_rows(mut v, 15u64, 1.0)
         })
         v.col("mid", ui.Box { h: .Fixed(40.0) }) { mut v =>
             filler_col(mut v, "target", ui.Box { w: .Fixed(100.0), h: .Fixed(40.0) }, 15u64, 1.0)
             on_wheel_take(mut v)
         }
-        v.row_rev("right_rev", 1u64, ui.Box { h: .Fixed(60.0) }, |mut v| {
+        v.row("right", ui.Box { h: .Fixed(60.0) }, |mut v| {
             filler_rows(mut v, 15u64, 1.0)
         })
     })
 }
 
-test "col_rev and row_rev containers prune sibling bodies and close memos and groups cleanly" {
+test "a probe prunes sibling rows and columns and closes its groups" {
     let app = HitApp {}
-    let w = open_stepped(256u64, 400.0, 300.0, app, rev_ctx_probe_draw)
+    let w = open_stepped(256u64, 400.0, 300.0, app, sides_probe_draw)
     assert w.slab.v.decl.len() == 95u64
-    w.input_with(mut app, ui.Input.Wheel { x: 30.0, y: 80.0, dy: 24.0 }, rev_ctx_probe_draw, hit_on)
+    w.input_with(mut app, ui.Input.Wheel { x: 30.0, y: 80.0, dy: 24.0 }, sides_probe_draw, hit_on)
     assert w.last_probe_nodes == 4u64
     assert app.hits == 0u64
     assert !(w.pending is ui.engine.FrameKind.Rebuild { cause: _ })
@@ -641,18 +618,18 @@ test "seed_probe falls back when target ancestor is unnamed or malformed" {
     assert_seed_probe_off("oob parent") { mut v => v.decl.parent[1u64] = 99u32 }
 }
 
-priv fn col_rev_drag_probe_draw(_s: DragApp, mut v: ui.View<DragMsg>) {
+priv fn col_drag_probe_draw(_s: DragApp, mut v: ui.View<DragMsg>) {
     v.col("shell", ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, |mut v| {
         filler_col(mut v, "sibling", ui.Box { w: .Fixed(80.0), h: .Fixed(60.0) }, 20u64, 1.0)
-        v.col_rev("memo_handle", 1u64, ui.Box { w: .Fixed(80.0), h: .Fixed(40.0) }, |mut v| {
+        v.col("handle", ui.Box { w: .Fixed(80.0), h: .Fixed(40.0) }, |mut v| {
             v.text("lbl", "hi", ui.StyleId.none())
         })
         on_drag_msg(mut v)
     })
 }
 
-test "memoized col_rev post-close on_drag delivers drag start and move on a pruned probe" {
-    assert_drag_probe(128u64, col_rev_drag_probe_draw, "memo_handle", .None, 4u64)
+test "on_drag after its container closes delivers drag start and move on a pruned probe" {
+    assert_drag_probe(128u64, col_drag_probe_draw, "handle", .None, 4u64)
 }
 
 @derive(Copy)

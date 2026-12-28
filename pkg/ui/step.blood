@@ -610,7 +610,6 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
         w.bind_messages()
         false
     } else {
-        w.slab.v.take_memo(mut w.draft)
         w.slab.v.take_simple_fields(mut w.draft)
         w.slab.v.take_springs(mut w.draft)
         w.slab.v.springs.pref = w.motion.pref
@@ -675,7 +674,6 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
     w.hover_only_paint = false
     w.staged = false
     w.staged_measure_dropped = false
-    w.draft.take_memo(mut w.slab.v)
     w.draft.take_simple_fields(mut w.slab.v)
     w.draft.take_springs(mut w.slab.v)
     w.draft.springs.pref = w.motion.pref
@@ -701,7 +699,7 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
 }
 
 /// Internal to `pkg/ui`: restores a staged live `View` backed up around a scratch probe draw.
-/// When `restage` is `true`, moves `memo`, `simple_fields`, `springs` and `measure` back onto `w.draft`
+/// When `restage` is `true`, moves `simple_fields`, `springs` and `measure` back onto `w.draft`
 /// and restores `w.staged = true` so subsequent same-batch edits see the staged declaration.
 @budget(max_heap_allocs: 0)
 priv fn restore_staged_probe<Msg>(mut w: Scene<Msg>, restage: bool) {
@@ -724,7 +722,6 @@ priv fn restore_staged_probe<Msg>(mut w: Scene<Msg>, restage: bool) {
         }
     }
     if restage {
-        w.draft.take_memo(mut w.slab.v)
         w.draft.take_simple_fields(mut w.slab.v)
         w.draft.take_springs(mut w.slab.v)
         w.draft.take_measure(mut w.slab.v)
@@ -763,7 +760,6 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     let was_staged = w.staged
     w.hover_only_paint = false
     w.staged = false
-    w.slab.v.take_memo(mut w.draft)
     w.slab.v.take_simple_fields(mut w.draft)
     w.slab.v.take_springs(mut w.draft)
     if was_staged && !w.has_staged_backup && w.draft.has_pending_measure() { w.staged_measure_dropped = true }
@@ -829,14 +825,14 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     w.draft.scrollers_take_room = w.eph.legacy_bars
 }
 
-/// Starts a scratch field request draw without advancing or disturbing the live memo book.
+/// Starts a scratch field request draw.
 fn begin_request<Msg>(mut w: Scene<Msg>, move req: ui.engine.FieldRequest) {
     let target = ui.Id { bits: req.route.target.owner.key }
     begin_probe_draw(mut w, target, false)
     w.draft.request = .Some(move req)
 }
 
-/// Starts a scratch drag request draw without advancing or disturbing the live memo book.
+/// Starts a scratch drag request draw.
 fn begin_drag_request<Msg>(mut w: Scene<Msg>, req: ui.engine.DragRequest) {
     begin_probe_draw(mut w, ui.Id { bits: req.key }, true)
     w.draft.drag_request = .Some(req)
@@ -866,7 +862,7 @@ fn finish_drag_draft<Msg>(mut w: Scene<Msg>) -> (Option<Msg>, bool, u64) {
     (move reply, consumed, req_key)
 }
 
-/// Starts a scratch `View.on_input` probe draw without advancing or disturbing the live memo book.
+/// Starts a scratch `View.on_input` probe draw.
 fn begin_input_request<Msg>(mut w: Scene<Msg>, key: u64, move event: ui.InputEvent) {
     begin_probe_draw(mut w, ui.Id { bits: key }, false)
     w.draft.input_request = .Some(ui.engine.InputRequest { key, event: move event })
@@ -1073,18 +1069,15 @@ fn step_finish<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem>(
 }
 
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood):
-/// restores the draw target, rolls back partial `SimpleFieldBook` mutations, resets
-/// in-flight memo recording, discards any stale staged draft, and re-queues `kind` when
+/// restores the draw target, rolls back partial `SimpleFieldBook` mutations, discards any stale staged draft, and re-queues `kind` when
 /// an inline `draw` unwinds mid-step.
 @budget(max_heap_allocs: 0)
 fn step_abort_draw<Msg>(mut w: ui.Scene<Msg>, kind: ui.engine.FrameKind) {
     swap_draw_target(mut w)
-    w.slab.v.abort_open_memo()
     w.slab.v.rollback_simple_fields()
     w.slab.v.springs.undo()
     w.slab.v.begin()
     w.slab.v.disarm_simple_fields()
-    w.slab.v.abort_open_memo()
     w.staged = false
     w.staged_measure_dropped = false
     w.hover_only_paint = false
@@ -1231,7 +1224,7 @@ priv fn decl_style_sig(d: ui.engine.Decl) -> u64 {
     h = mix_decl(h, d.shares.len() ^ (d.canvases.len() << 32u64))
     h = mix_decl(h, d.strokes.len() ^ (d.surfaces.len() << 32u64))
     h = mix_decl(h, d.tris.len() ^ (d.slides.len() << 32u64))
-    h = mix_decl(h, d.live_boxes.len() ^ (d.paints.len() << 32u64))
+    h = mix_decl(h, d.paints.len())
     h = mix_decl(h, d.paint_texts.len())
     h = mix_decl(h, d.images.len() ^ (d.icons.len() << 32u64))
     if d.style.len() != n || d.justify.len() != n || d.snap.len() != n || d.pad.len() != n
@@ -1360,10 +1353,8 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
     let paint = !(kind is ui.engine.FrameKind.Idle)
     if build { w.slab.v.measure_fields_without_host(text) }
     if layout {
-        if !build || w.motion.sizing || !w.slab.v.place_regions_with(text, mut w.slab.laid) {
-            ui.engine.place_frame_with(w.slab.v.decl, w.slab.v.vw, w.slab.v.vh, text,
-                w.motion, w.now_ns, mut w.slab.sizes, mut w.slab.laid)
-        }
+        ui.engine.place_frame_with(w.slab.v.decl, w.slab.v.vw, w.slab.v.vh, text,
+            w.motion, w.now_ns, mut w.slab.sizes, mut w.slab.laid)
         if w.eph.fit_scrolls(w.slab.v.decl, w.slab.laid, w.now_ns) { w.scroll_moved = true }
         if ui.engine.keep_held(mut w) { w.scroll_moved = true }
         w.slab.ran.push(ui.engine.Phase.Layout)
@@ -1695,7 +1686,6 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip: 
     w.staged = false
     w.staged_measure_dropped = false
     w.hover_only_paint = false
-    w.draft.abort_open_memo()
     w.draft.request = .None
     w.draft.drag_request = .None
     w.draft.input_request = .None

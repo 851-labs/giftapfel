@@ -108,13 +108,6 @@ priv fn query_hover_zero_alloc(mut v: ui.View<Msg>, id: ui.Id, parent: ui.Id) ->
 @derive(Copy)
 priv struct HoverFailErr {}
 
-priv fn draw_col_rev_hover_fail(mut v: ui.View<u64>) fails { HoverFailErr } {
-    v.col_rev("fallible", 1u64, ui.Box {}, |mut v| {
-        v.text("before", "before", ui.StyleId.none())
-        fail HoverFailErr {}
-    })
-}
-
 priv fn draw_scope_hover_fail(mut v: ui.View<Msg>) fails { HoverFailErr } {
     v.scope("fail_child", |move _m: ChildMsg| -> Msg { .FromChild { code: 1u64 } }, |mut v| {
         let _ = v.hovered()
@@ -360,105 +353,6 @@ test "hover_within keeps composite row active when moving from row hit button on
     w.input_with(mut app, ui.Input.Move { x: px, y: py }, row_action_app_draw, row_action_app_on)
     assert w.step_with(app, mut sh, text, row_action_app_draw) == ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
     assert w.eph.hover.is_none() && !has_node(w, del_id) && !has_node(w, plain_hot)
-}
-
-test "memo isolation invalidates only hover-reading col_rev, preserves reads_hover on hit and abort_memo" {
-    let app = TwoBtnApp {}
-    let w = ui.Scene.open<Msg>(64u64, 240.0, 200.0)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let text = ui.OutlineText {}
-    let hot_runs: u64 = 0u64
-    let cold_runs: u64 = 0u64
-
-    let k0 = w.step_with(app, mut sh, text, |_s: TwoBtnApp, mut v: ui.View<Msg>| {
-        v.col("root", ui.Box { w: .Fixed(200.0), h: .Fixed(120.0), gap: 4.0 }, |mut v| {
-            v.col_rev("hot", 1u64, ui.Box {}, |mut v| {
-                hot_runs = hot_runs + 1u64
-                let a = v.scope_id().child("a")
-                let _ = v.is_hovered(a)
-                v.button_box("a", "HotA", .Fixed(100.0), .Fixed(30.0), ui.StyleId.none(), .ClickA)
-            })
-            v.col_rev("cold", 1u64, ui.Box {}, |mut v| {
-                cold_runs = cold_runs + 1u64
-                v.text("c", "Static", ui.StyleId.none())
-            })
-        })
-    })
-    assert k0 is ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Open }
-    assert hot_runs == 1u64 && cold_runs == 1u64 && w.slab.v.reads_hover
-
-    let a_id = ui.key("root").child("hot").child("a")
-    let (ax, ay) = center_of(w, a_id)
-
-    // Hover changes none -> a: only "hot" misses; "cold" stays cached (and was not poisoned by "hot").
-    w.input_with(mut app, ui.Input.Move { x: ax, y: ay }, |_s: TwoBtnApp, mut _v: ui.View<Msg>| {}, noop_on)
-    let k1 = w.step_with(app, mut sh, text, |_s: TwoBtnApp, mut v: ui.View<Msg>| {
-        v.col("root", ui.Box { w: .Fixed(200.0), h: .Fixed(120.0), gap: 4.0 }, |mut v| {
-            v.col_rev("hot", 1u64, ui.Box {}, |mut v| {
-                hot_runs = hot_runs + 1u64
-                let a = v.scope_id().child("a")
-                let _ = v.is_hovered(a)
-                v.button_box("a", "HotA", .Fixed(100.0), .Fixed(30.0), ui.StyleId.none(), .ClickA)
-            })
-            v.col_rev("cold", 1u64, ui.Box {}, |mut v| {
-                cold_runs = cold_runs + 1u64
-                v.text("c", "Static", ui.StyleId.none())
-            })
-        })
-    })
-    assert k1 == ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
-    assert hot_runs == 2u64 && cold_runs == 1u64 && w.slab.v.reads_hover
-
-    // Unrelated rebuild with same hover -> both hit cache, and reads_hover propagates out of "hot".
-    w.invalidate()
-    let _ = w.step_with(app, mut sh, text, |_s: TwoBtnApp, mut v: ui.View<Msg>| {
-        v.col("root", ui.Box { w: .Fixed(200.0), h: .Fixed(120.0), gap: 4.0 }, |mut v| {
-            v.col_rev("hot", 1u64, ui.Box {}, |mut v| {
-                hot_runs = hot_runs + 1u64
-                let a = v.scope_id().child("a")
-                let _ = v.is_hovered(a)
-                v.button_box("a", "HotA", .Fixed(100.0), .Fixed(30.0), ui.StyleId.none(), .ClickA)
-            })
-            v.col_rev("cold", 1u64, ui.Box {}, |mut v| {
-                cold_runs = cold_runs + 1u64
-                v.text("c", "Static", ui.StyleId.none())
-            })
-        })
-    })
-    assert hot_runs == 2u64 && cold_runs == 1u64 && w.slab.v.reads_hover
-
-    // Move off a -> still rebuilds because reads_hover survived the cache hit; "cold" still at 1.
-    w.input_with(mut app, ui.Input.Move { x: -1.0, y: -1.0 }, |_s: TwoBtnApp, mut _v: ui.View<Msg>| {}, noop_on)
-    let k3 = w.step_with(app, mut sh, text, |_s: TwoBtnApp, mut v: ui.View<Msg>| {
-        v.col("root", ui.Box { w: .Fixed(200.0), h: .Fixed(120.0), gap: 4.0 }, |mut v| {
-            v.col_rev("hot", 1u64, ui.Box {}, |mut v| {
-                hot_runs = hot_runs + 1u64
-                let a = v.scope_id().child("a")
-                let _ = v.is_hovered(a)
-                v.button_box("a", "HotA", .Fixed(100.0), .Fixed(30.0), ui.StyleId.none(), .ClickA)
-            })
-            v.col_rev("cold", 1u64, ui.Box {}, |mut v| {
-                cold_runs = cold_runs + 1u64
-                v.text("c", "Static", ui.StyleId.none())
-            })
-        })
-    })
-    assert k3 == ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
-    assert hot_runs == 3u64 && cold_runs == 1u64
-
-    // abort_memo restores outer reads_hover when a memoized body fails via ?.
-    let vm = ui.View.empty<u64>(200.0, 100.0)
-    let _ = vm.hovered()
-    assert vm.reads_hover
-    let caught = false
-    try {
-        draw_col_rev_hover_fail(mut vm)?
-    } catch {
-        HoverFailErr {} => { caught = true }
-    }
-    assert caught && vm.reads_hover
-    vm.finish_build()
 }
 
 test "View.scope exposes hovered and hover_trail and propagates reads_hover (including on abort)" {

@@ -3,10 +3,10 @@ namespace ui.look_tests
 
 @derive(Copy) priv struct Nothing {}
 
-/// A row kept by revision that says which look it was drawn in.
+/// A row that says which look it was drawn in.
 priv fn draw(_s: Nothing, mut v: ui.View<Nothing>) {
     let look = v.look()
-    v.col_rev("row", 1, ui.Box {}) { mut v =>
+    v.col("row", ui.Box {}) { mut v =>
         v.text("t", if look.dark { "dark" } else { "light" }, v.style(ui.Style { color: .Some(look.colors.label) }))
     }
 }

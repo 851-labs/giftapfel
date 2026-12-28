@@ -49,6 +49,35 @@ pub fn Shell.window<WinId: std.Copy, Msg>(
 ) {
     sh.wanted.push(Wanted<WinId, Msg> { id, title: title.clone(), spec: move spec, closes: move closes })
 }
+/// The window just asked for gets `msg` before its first frame.
+pub fn Shell.on_open<WinId, Msg>(mut sh: Shell<WinId, Msg>, move msg: Msg) {
+    let n = sh.wanted.len()
+    if n > 0 { sh.wanted[n - 1].opens = .Some(move msg) }
+}
+/// It gets `msg` when it becomes the window with the keyboard.
+pub fn Shell.on_key<WinId, Msg>(mut sh: Shell<WinId, Msg>, move msg: Msg) {
+    let n = sh.wanted.len()
+    if n > 0 { sh.wanted[n - 1].keyed = .Some(move msg) }
+}
+/// It comes to the front whenever `count` changes.
+pub fn Shell.raised<WinId, Msg>(mut sh: Shell<WinId, Msg>, count: u64) {
+    let n = sh.wanted.len()
+    if n > 0 { sh.wanted[n - 1].raised = count }
+}
+/// It shows nothing of the state that changes without `revision`. Other windows draw again after every
+/// message that one beside them got.
+pub fn Shell.shows<WinId, Msg>(mut sh: Shell<WinId, Msg>, revision: u64) {
+    let n = sh.wanted.len()
+    if n > 0 { sh.wanted[n - 1].revision = .Some(revision) }
+}
+
+/// ⌘Q, the Dock and logging out send `msg` instead of ending the app, to the window in front. The app answers with
+/// `Cmds.quit`, now or later. While it has yet to decide, `deciding` is true and macOS waits. Once it is false without
+/// a `Cmds.quit`, the app goes on and logging out stops.
+pub fn Shell.on_quit<WinId, Msg>(mut sh: Shell<WinId, Msg>, move msg: Msg, deciding: bool) {
+    sh.quits = .Some(move msg)
+    sh.deciding = deciding
+}
 
 struct Open<WinId, Msg> {
     id: WinId

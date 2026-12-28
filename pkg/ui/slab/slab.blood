@@ -473,25 +473,11 @@ pub fn Style.with_hover_bg(s: ui.Style, hover_bg: ui.Color) -> ui.Style { ui.Sty
 pub fn Style.with_pressed_bg(s: ui.Style, pressed_bg: ui.Color) -> ui.Style { ui.Style { pressed_bg: .Some(pressed_bg), ..s } }
 
 @budget(max_heap_allocs: 0)
-pub fn Style.with_color(s: ui.Style, color: ui.Color) -> ui.Style { ui.Style { color: .Some(color), ..s } }
-
-@budget(max_heap_allocs: 0)
 pub fn Style.with_pad(s: ui.Style, pad: ui.Insets) -> ui.Style { ui.Style { pad, ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_radius(s: ui.Style, radius: f32) -> ui.Style { ui.Style { radius, ..s } }
 
 @budget(max_heap_allocs: 0)
 pub fn Style.with_border(s: ui.Style, w: f32, c: ui.Color) -> ui.Style {
     ui.Style { border_w: w, border: .Some(c), ..s }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_font(s: ui.Style, font: ui.Font) -> ui.Style { ui.Style { font, ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_corners(s: ui.Style, corners: ui.CornerShape) -> ui.Style {
-    ui.Style { corners, ..s }
 }
 
 @budget(max_heap_allocs: 0)
@@ -500,11 +486,6 @@ pub fn Style.with_opacity(s: ui.Style, opacity: f32) -> ui.Style { ui.Style { op
 @budget(max_heap_allocs: 0)
 pub fn Style.with_opacity_window(s: ui.Style, window: ui.OpacityWindow) -> ui.Style {
     ui.Style { opacity_window: window, ..s }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_transition(s: ui.Style, transition: ui.Transition) -> ui.Style {
-    ui.Style { transition, ..s }
 }
 
 /// Opaque 4-byte handle to a deduplicated `ui.Style` in the current frame's `Decl.styles` palette.
@@ -896,7 +877,6 @@ pub struct Decl {
     shares: Vec<ui.engine.Share>
     marks: Vec<ui.engine.Mark>
     slides: Vec<ui.engine.TextSlide>
-    live_boxes: Vec<ui.engine.LiveAt> = []
     paints: Vec<ui.engine.PaintAt> = []
     paint_texts: Vec<ui.engine.PaintTextAt> = []
     /// What `View.place_of` asked for, what `Scene` found, and the panels beside an anchor (`anchor.blood`).
@@ -985,7 +965,6 @@ pub fn Decl.new(cap: u64) -> ui.engine.Decl {
         shares: Vec.with_capacity<ui.engine.Share>(sub_cap(cap, 16u64, cap))
         marks: Vec.with_capacity<ui.engine.Mark>(cap)
         slides: Vec.new<ui.engine.TextSlide>()
-        live_boxes: Vec.with_capacity<ui.engine.LiveAt>(cap)
         paints: Vec.new<ui.engine.PaintAt>()
         paint_texts: Vec.new<ui.engine.PaintTextAt>()
         canvases: Vec.new<ui.canvas.Rec>()
@@ -1095,7 +1074,6 @@ pub fn Decl.clear(mut d: ui.engine.Decl) {
     d.shares.clear()
     d.marks.clear()
     d.slides.clear()
-    d.live_boxes.clear()
     d.paints.clear()
     d.paint_texts.clear()
     d.asks.clear()

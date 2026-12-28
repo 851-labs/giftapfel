@@ -247,12 +247,6 @@ priv fn click_sibling(mut w: ui.Scene<CopyParent>, mut app: SiblingApp, id: ui.I
     w.input_with(mut app, ui.Input.Up { x, y }, sibling_app_draw, sibling_app_on)
 }
 
-priv fn click_memo(mut w: ui.Scene<CopyParent>, mut app: MemoScopeApp, id: ui.Id) {
-    let (x, y) = click_xy(w, id)
-    w.input_with(mut app, ui.Input.Down { x, y }, memo_scope_app_draw, memo_scope_app_on)
-    w.input_with(mut app, ui.Input.Up { x, y }, memo_scope_app_draw, memo_scope_app_on)
-}
-
 priv fn click_wrap(mut w: ui.Scene<CopyParent>, mut app: WrapFailApp, id: ui.Id) {
     let (x, y) = click_xy(w, id)
     w.input_with(mut app, ui.Input.Down { x, y }, wrap_fail_app_draw, wrap_fail_app_on)
@@ -587,132 +581,10 @@ test "routes field edits before, inside, and after a scope without overwriting r
     assert v.request is .Some(_)
 }
 
-struct MemoScopeApp {
-    rev: u64 = 1
-    inner_rev: u64 = 1
-    inner_label: str = "v1"
-    use_inner_memo: bool = false
-    clicked: u64 = 0
-}
-
-priv fn memo_scope_app_draw(s: MemoScopeApp, mut v: ui.View<CopyParent>) {
-    v.col_rev("cached", s.rev, ui.Box {}, |mut v| {
-        v.scope("child", |move m: CopyChild| -> CopyParent { .A(m) }, |mut v| {
-            if s.use_inner_memo {
-                v.col_rev("inner", s.inner_rev, ui.Box {}, |mut v| {
-                    v.text("lbl", s.inner_label, ui.StyleId.none())
-                    v.button("go", "Go", .Go(s.rev + 10))
-                })
-            } else {
-                v.text("lbl", s.inner_label, ui.StyleId.none())
-                v.button("go", "Go", .Go(s.rev))
-            }
-        })
-    })
-}
-
-priv fn memo_scope_app_on(mut s: MemoScopeApp, move msg: CopyParent, move cmds: ui.Cmds<CopyParent>) -> ui.Cmds<CopyParent> {
-    if msg is .A(.Go(n)) { s.clicked = n }
-    cmds
-}
-
-priv fn draw_outer_memo(mut v: ui.View<CopyParent>, rev: u64, mut runs: u64, read_vp: bool) {
-    v.col_rev("outer", rev, ui.Box {}, |mut v| {
-        v.scope("child", |move m: CopyChild| -> CopyParent { .A(m) }, |mut v| {
-            runs += 1
-            if read_vp { let _ = v.width() }
-            v.button("btn", "Go", .Go(rev))
-        })
-    })
-}
-
 priv fn text_of(decl: ui.engine.Decl, node: u64) -> str {
     let at = decl.text_at[node].to_u64()
     let len = decl.text_len[node].to_u64()
     std.bytes.to_str(decl.bytes[at..(at + len)]) ?? ""
-}
-
-test "caches outer col_rev wrapping scope, runs inner col_rev uncached, and propagates memo edits" {
-    // Outer col_rev caches on same rev, rebuilds on bump, and preserves reads_viewport.
-    let v = ui.View.empty<CopyParent>(320.0, 200.0)
-    let runs: u64 = 0
-    draw_outer_memo(mut v, 1, mut runs, true)
-    v.finish_build()
-    assert runs == 1 && v.reads_viewport
-    assert v.msgs == [CopyParent.A(.Go(1))]
-
-    v.begin()
-    draw_outer_memo(mut v, 1, mut runs, true)
-    v.finish_build()
-    assert runs == 1 && v.reads_viewport
-    assert v.msgs == [CopyParent.A(.Go(1))]
-
-    v.begin()
-    draw_outer_memo(mut v, 2, mut runs, false)
-    v.finish_build()
-    assert runs == 2 && !v.reads_viewport
-    assert v.msgs == [CopyParent.A(.Go(2))]
-
-    // End-to-end click dispatch on an outer col_rev cache hit.
-    let app = MemoScopeApp { rev: 5, inner_label: "five" }
-    let w = ui.Scene.new<CopyParent>(320.0, 200.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, memo_scope_app_draw)
-    // Force a second rebuild with the exact same rev (cache hit).
-    w.pending = w.pending.join(.Rebuild { cause: .Msg })
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, memo_scope_app_draw)
-    click_memo(mut w, mut app, ui.key("cached").child("child").child("go"))
-    assert app.clicked == 5
-
-    // Inner col_rev inside scope runs uncached and poisons the outer col_rev so changes are never hidden.
-    app.use_inner_memo = true
-    app.rev = 1
-    app.inner_rev = 1
-    app.inner_label = "first"
-    w.staged = false
-    w.pending = w.pending.join(.Rebuild { cause: .Msg })
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, memo_scope_app_draw)
-    assert text_of(w.slab.v.decl, 2) == "first"
-
-    // Keep BOTH outer rev and inner_rev identical while changing inner_label: must rebuild uncached.
-    app.inner_label = "second"
-    w.staged = false
-    w.pending = w.pending.join(.Rebuild { cause: .Msg })
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, memo_scope_app_draw)
-    assert text_of(w.slab.v.decl, 2) == "second"
-
-    // Standalone inner col_rev (no outer col_rev) also runs cleanly uncached across frames.
-    let vi = ui.View.empty<CopyParent>(320.0, 200.0)
-    let inner_runs: u64 = 0
-    for _i in 0..2 {
-        vi.begin()
-        vi.scope("s", |move m: CopyChild| -> CopyParent { .A(m) }, |mut v| {
-            v.col_rev("in", 1, ui.Box {}, |mut v| {
-                inner_runs += 1
-                v.button("b", "B", .Go(inner_runs))
-            })
-        })
-        vi.finish_build()
-    }
-    assert inner_runs == 2 && vi.msgs == [CopyParent.A(.Go(2))]
-
-    // Editing a node declared before begin_memo from inside scope cancels the outer memo recording.
-    let ve = ui.View.empty<CopyParent>(320.0, 200.0)
-    let edit_runs: u64 = 0
-    for _i in 0..2 {
-        ve.begin()
-        ve.col("outer_box", ui.Box {}, |mut v| {
-            if v.begin_memo("m", 1) is .Some(mg) {
-                v.scope("s", |move m: CopyChild| -> CopyParent { .A(m) }, |mut v| {
-                    edit_runs += 1
-                    v.memo_edit(0u64)
-                })
-                v.end_memo(move mg)
-            }
-        })
-        ve.finish_build()
-    }
-    assert edit_runs == 2
 }
 
 test "propagates reads_viewport and edit_gen out of scope" {
@@ -894,27 +766,6 @@ test "rolls back view and command messages when scope wrap fails via propagation
     vo.finish_build()
     assert vo.decl.msg[2] == .Some(0u32)
     assert vo.msgs.len() == 1 && vo.msgs[0] is .After(9)
-
-    // Failing wrap cancels an enclosing outer memo recording so the next frame rebuilds cleanly.
-    let vm = ui.View.empty<CopyParent>(320.0, 200.0)
-    let memo_runs: u64 = 0
-    for i in 0..2 {
-        vm.begin()
-        let boom = i == 0
-        let failed = false
-        vm.col_rev("outer", 1, ui.Box {}, |mut v| {
-            memo_runs += 1
-            failed = try {
-                draw_fallible_wrap(mut v, boom)?
-                false
-            } catch {
-                ScopeFailErr {} => true
-            }
-        })
-        vm.finish_build()
-        assert failed == boom
-    }
-    assert memo_runs == 2 && vm.msgs.len() == 3
 
     // Cmds.scope also truncates partially appended effects when wrap fails midway.
     let cmds = ui.Cmds.new<ParentMsg>()
@@ -1366,45 +1217,4 @@ test "View.scope restores consumed FieldRequest when body or wrap fails" {
     assert caught_had
     assert vh.reply is .Some(.Before(c)) && c.text == "outer"
     assert vh.request is .Some(r) && r.change.text == "untouched"
-}
-
-test "View.scope marks child memo uncached so begin_memo skips claim and capture" {
-    let v = ui.View.empty<CopyParent>(320.0, 200.0)
-    let _ = v.width()
-    assert v.reads_viewport && !v.memo_poisoned
-    v.scope("outer", wrap_copy_a, |mut child| {
-        if child.begin_memo("inner", 1u64) is .Some(mg) {
-            assert child.memo.entries.len() == 0u64
-            assert child.memo.buckets.len() == 0u64
-            assert child.memo.recording is .None
-            for _i in 0..10 { child.space() }
-            child.end_memo(move mg)
-        } else {
-            assert false
-        }
-        assert child.memo.entries.len() == 0u64
-        assert child.memo.buckets.len() == 0u64
-        assert child.memo.runs.len() == 0u64
-
-        if child.begin_memo("aborted", 2u64) is .Some(ag) {
-            child.space()
-            child.abort_memo(move ag)
-        } else {
-            assert false
-        }
-        assert child.memo.entries.len() == 0u64 && child.memo.buckets.len() == 0u64
-
-        child.scope("nested", |move n: u64| -> CopyChild { .Go(n) }, |mut deep| {
-            if deep.begin_memo("deep_memo", 3u64) is .Some(dg) {
-                assert deep.memo.entries.len() == 0u64 && deep.memo.recording is .None
-                for _i in 0..8 { deep.space() }
-                deep.end_memo(move dg)
-            } else {
-                assert false
-            }
-            assert deep.memo.entries.len() == 0u64 && deep.memo.runs.len() == 0u64
-        })
-    })
-    assert v.memo_poisoned && v.reads_viewport
-    v.finish_build()
 }

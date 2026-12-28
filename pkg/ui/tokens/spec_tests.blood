@@ -1,2 +1,0 @@
-/// Unit tests for design scale constants and WCAG 2.1 contrast helpers.
-namespace ui.tokens.spec_tests

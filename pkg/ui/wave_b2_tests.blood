@@ -384,44 +384,6 @@ test "surfaces_changed resets on FrameKind.Idle and poll_window bypasses live_re
     }
 }
 
-fn draw_memo_b2(mut v: ui.View<u64>, stamp: u64) -> bool {
-    if v.begin_memo("b2_cached", stamp) is .Some(m) {
-        let dlg = v.open_col("dlg", ui.Box {})
-        v.describe_dialog()
-        v.surface("slot", 42u32, .Fixed(120.0), .Fixed(80.0))
-        let green = ui.Color { r: 0.0, g: 1.0, b: 0.0, a: 1.0 }
-        v.tri(ui.engine.tri_solid(0.0, 0.0, 10.0, 0.0, 5.0, 10.0, green, 1.0, ui.engine.NO_CLIP, 0u32))
-        v.end(move dlg)
-        v.end_memo(move m)
-        return true
-    }
-    false
-}
-
-test "memo replay preserves surfaces, tris, and is_dialog on a cached subtree hit" {
-    let v = ui.View.new<u64>(32, 300.0, 200.0)
-    v.col("root", ui.Box {}, |mut v| {
-        assert draw_memo_b2(mut v, 1u64)
-    })
-    v.finish_build()
-    assert v.decl.surfaces.len() == 1u64 && v.decl.surfaces[0u64].slot_id == 42u32
-    assert v.decl.surfaces[0u64].node.to_u64() == 2u64
-    assert v.decl.tris.len() == 1u64 && v.decl.tris[0u64].node.to_u64() == 1u64
-    assert v.decl.marks.len() == 1u64 && v.decl.marks[0u64].is_dialog && v.decl.marks[0u64].node.to_u64() == 1u64
-
-    // Shift the cached subtree by inserting a leading sibling node on replay.
-    v.begin()
-    v.col("root", ui.Box {}, |mut v| {
-        v.spacer("lead", .Fixed(4.0), .Fixed(4.0))
-        assert !draw_memo_b2(mut v, 1u64)
-    })
-    v.finish_build()
-    assert v.decl.surfaces.len() == 1u64 && v.decl.surfaces[0u64].slot_id == 42u32
-    assert v.decl.surfaces[0u64].node.to_u64() == 3u64
-    assert v.decl.tris.len() == 1u64 && v.decl.tris[0u64].node.to_u64() == 2u64
-    assert v.decl.marks.len() == 1u64 && v.decl.marks[0u64].is_dialog && v.decl.marks[0u64].node.to_u64() == 2u64
-}
-
 @derive(Copy)
 struct StrokeApp {}
 

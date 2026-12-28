@@ -248,8 +248,8 @@ priv fn reset_pending_buffers(mut c: TextMeasureCache) {
 }
 
 /// Discards any unresolved pending measurement keys, bumping `drop_rev` (and `seq`) only when
-/// at least one queued entry is dropped without resolving so memos captured with `measure_miss`
-/// re-run on the next draw instead of staying stranded on fallback width.
+/// at least one queued entry is dropped without resolving so a draw with a `measure_miss`
+/// re-runs on the next draw instead of staying stranded on fallback width.
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn TextMeasureCache.clear_pending(mut c: TextMeasureCache) {
@@ -458,7 +458,7 @@ fn TextMeasureCache.resolve_pending(mut c: TextMeasureCache) -> u64 needs { Meas
 namespace ui
 
 /// Internal to `pkg/ui`: synchronizes the active `TextMeasureCache` with `HostText.headless()`
-/// before a non-host `Scene.step` / `step_with` / `step_outline_with`.
+/// before a non-host `Scene.step` or `step_with`.
 @budget(max_heap_allocs: 0)
 fn prepare_headless_measure<Msg>(mut w: ui.Scene<Msg>) {
     let text = ui.engine.HostText.headless()

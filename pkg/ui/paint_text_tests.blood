@@ -1,6 +1,6 @@
 /// Contract tests for `View.paint_text` and `Scene.reserve_paint_text`:
 /// validation/rejection, `TextRun` encoding parity, `shift`/`fade_y`/`trim_cap`/`Pin`/`clip_children`,
-/// draw ordering (after `paint_rect`, before children), memo replay offset shifting, and zero node growth.
+/// draw ordering (after `paint_rect`, before children), and zero node growth.
 namespace ui.paint_text_tests
 
 @derive(Copy)
@@ -16,7 +16,7 @@ priv fn step_encode<Msg: std.Clone + std.Storable>(
 ) -> ui.engine.FrameBuffers {
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     let app = EmptyApp {}
-    let _ = w.step_outline_with(app, mut sh, ui.OutlineText {}, draw)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, draw)
     let fb = ui.engine.FrameBuffers.new()
     fb.ensure_for(w.slab.v.decl, w.slab.shown)
     ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, ui.tokens.Theme.Dark, mut fb)
@@ -66,8 +66,6 @@ test "View.paint_text rejects outside group, after child, and invalid inputs" {
 
 test "View.paint_text encodes TextRun fields, polarity, shift, pin, and draw order" {
     let w = ui.Scene.new<u64>(160.0, 40.0)
-    assert w.sidecars.paint_texts == 16u64
-
     let fb = step_encode(mut w, |_s, mut v| {
         let dark_bg = v.style(ui.Style { bg: .Some(black()), clip_children: true })
         v.stack("row", ui.Box { style: dark_bg, w: .Fixed { pt: 160.0 }, h: .Fixed { pt: 40.0 } }, |mut v| {
@@ -120,7 +118,7 @@ test "View.paint_text encodes TextRun fields, polarity, shift, pin, and draw ord
     assert r1.face == ui.FACE_REGULAR
 }
 
-test "View.paint_text handles 1000 dense runs with 1 retained node and memo replay shifts byte_off" {
+test "View.paint_text handles 1000 dense runs with 1 retained node" {
     let w = ui.Scene.new<u64>(400.0, 200.0)
     let fb = step_encode(mut w, |_s, mut v| {
         v.stack("grid", ui.Box { w: .Fixed { pt: 400.0 }, h: .Fixed { pt: 200.0 } }, |mut v| {
@@ -135,39 +133,6 @@ test "View.paint_text handles 1000 dense runs with 1 retained node and memo repl
     assert w.slab.v.decl.len() == 1u64
     assert w.slab.v.decl.styles.len() <= 2u64
     assert fb.runs.len() == 1000u64
-
-    // Memo capture + replay shifts both node index and byte_off when prefix text grows.
-    let wm = ui.Scene.new<u64>(400.0, 200.0)
-    let _ = step_encode(mut wm, |_s, mut v| {
-        v.col("root", ui.Box { w: .Fixed { pt: 400.0 }, h: .Fixed { pt: 200.0 } }, |mut v| {
-            let st = v.style(ui.Style { font: mono14() })
-            v.text("pfx", "short", st)
-            if v.begin_memo("row", 1u64) is .Some(m) {
-                v.stack("inner", ui.Box { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 20.0 } }, |mut v| {
-                    let _ = v.paint_text("memo-hello", ui.PaintText {
-                        at: ui.Rect.new(2.0, 2.0, 100.0, 16.0)
-                        color: white()
-                        font: mono14()
-                    })
-                })
-                v.end_memo(move m)
-            }
-        })
-    })
-    wm.invalidate()
-    let fbm = step_encode(mut wm, |_s, mut v| {
-        v.col("root", ui.Box { w: .Fixed { pt: 400.0 }, h: .Fixed { pt: 200.0 } }, |mut v| {
-            let st = v.style(ui.Style { font: mono14() })
-            v.text("pfx", "much-longer-prefix-shifting-bytes", st)
-            v.text("extra", "extra-node-shifting-index", st)
-            if v.begin_memo("row", 1u64) is .Some(m) {
-                v.end_memo(move m)
-                assert false // must hit memo cache
-            }
-        })
-    })
-    assert fbm.runs.len() == 3u64
-    assert run_text(wm.slab.v.decl.bytes.view_of(), fbm.runs[2u64]) == "memo-hello"
 
     // Light backdrop resolves RUN_ON_LIGHT; off-clip mark is culled.
     let wl = ui.Scene.new<u64>(200.0, 100.0)

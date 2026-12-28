@@ -34,7 +34,7 @@ pub fn TestText.default_fractional() -> ui.TestText {
     ui.TestText.fractional(ui.FRACTIONAL_ADVANCE_PT, ui.FRACTIONAL_LINE_H_PT)
 }
 
-/// Returns the underlying `ui.OutlineText` metrics (for callers using `Scene.step_outline`).
+/// Returns the underlying `ui.OutlineText` metrics.
 pub fn TestText.as_outline(t: ui.TestText) -> ui.OutlineText { t.outline }
 
 impl ui.engine.TextSystem for ui.TestText {

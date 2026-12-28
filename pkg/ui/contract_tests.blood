@@ -1,5 +1,5 @@
 /// Headless Do-NOT-Break regression contracts for `pkg/ui` (zero-alloc warm rebuild+paint,
-/// headless/Retina2x surfaces, motion tokens/prefs, typography slots, keyed memo, VList,
+/// headless/Retina2x surfaces, motion tokens/prefs, typography slots, VList,
 /// overlay input blocking / SurfaceMode defaults, and deterministic HostEvent routing).
 namespace ui.contract_tests
 
@@ -177,59 +177,11 @@ struct MemoApp { stamp: u64 = 1u64 }
 
 priv fn memo_app_draw(s: MemoApp, mut v: ui.View<u64>) {
     v.col("root", ui.Box { gap: 4.0 }, |mut v| {
-        if v.begin_memo("panel", s.stamp) is .Some(m) {
-            v.col("inner", ui.Box { gap: 4.0 }, |mut v| {
-                v.text("h", if s.stamp == 1u64 { "One" } else { "Two" }, ui.StyleId.none())
-                v.button_box("b", "Act", .Fixed(60.0), .Fixed(24.0), ui.StyleId.none(), s.stamp)
-            })
-            v.end_memo(move m)
-        }
+        v.col("inner", ui.Box { gap: 4.0 }, |mut v| {
+            v.text("h", if s.stamp == 1u64 { "One" } else { "Two" }, ui.StyleId.none())
+            v.button_box("b", "Act", .Fixed(60.0), .Fixed(24.0), ui.StyleId.none(), s.stamp)
+        })
     })
-}
-
-fn record_memo_probe(mut v: ui.View<u64>, stamp: u64) -> bool {
-    if v.begin_memo("panel", stamp) is .Some(m) {
-        v.text("t", "Cached", ui.StyleId.none())
-        v.end_memo(move m)
-        return true
-    }
-    false
-}
-
-test "contract: keyed begin_memo/end_memo replays with 0 warm allocs and preserves geometry" {
-    let pv = ui.View.new<u64>(16, 200.0, 120.0)
-    assert record_memo_probe(mut pv, 1u64)
-    pv.finish_build()
-    pv.begin()
-    assert !record_memo_probe(mut pv, 1u64)
-    assert pv.decl.len() == 1u64
-    pv.begin()
-    assert record_memo_probe(mut pv, 2u64)
-
-    let sh = ui.FakeShell {}
-    let text = ui.OutlineText {}
-    let app = MemoApp { stamp: 1u64 }
-    let w = ui.Scene.open<u64>(32, 240.0, 120.0)
-    w.prefer(.Instant)
-    let _ = w.step_with(app, mut sh, text, memo_app_draw)
-    let count0 = w.slab.v.decl.len()
-    let btn_id = ui.key("root").child("inner").child("b")
-    let .Some(bi0_id) = w.slab.v.decl.find(btn_id) else { assert false; return }
-    let bi0 = bi0_id.to_u64()
-    let rect0 = w.slab.shown.presented[bi0]
-
-    w.invalidate()
-    let _ = w.step_with(app, mut sh, text, memo_app_draw)
-    let before = std.perf.heap_allocs()
-    for _i in 0..4u64 {
-        w.invalidate()
-        let _ = w.step_with(app, mut sh, text, memo_app_draw)
-    }
-    assert std.perf.heap_allocs() == before
-    assert w.slab.v.decl.len() == count0
-    let .Some(bi1_id) = w.slab.v.decl.find(btn_id) else { assert false; return }
-    let bi1 = bi1_id.to_u64()
-    assert w.slab.shown.presented[bi1] == rect0
 }
 
 test "contract: VList.from and shown return bounded visible windows without overflowing" {

@@ -2108,7 +2108,7 @@ test "sync_keys fails closed on a duplicate KeyBind.id with a mismatched owner" 
     assert mem.shortcuts.len() == 1u64 && mem.shortcuts[0].key == keep_id.bits
 }
 
-// ---- Regressions: confirmed key receipt, duplicate ids, full-viewport drawers, on_key memo ----
+// ---- Regressions: confirmed key receipt, duplicate ids, full-viewport drawers ----
 
 test "confirmed key routing ignores unstepped resize and dropped frames" {
     let sh = ui.Window.headless(.Dark)
@@ -2329,78 +2329,6 @@ test "full-viewport drawer Escape dismisses from inside the panel and blocks roo
     wb.input_with(mut bapp, .Key { key: .Escape }, full_drawer_app_draw, full_drawer_app_on)
     let _ = wb.step_with(bapp, mut sh, text, full_drawer_app_draw)
     assert bapp.closes == 1u64 && bapp.cmd_k == 0u64
-}
-
-enum MemoKeyMsg { Hit }
-
-struct MemoKeyApp {
-    swap: bool = false
-    hits: u64 = 0
-}
-
-priv fn memo_key_app_draw(s: MemoKeyApp, mut v: ui.View<MemoKeyMsg>) {
-    v.col("root", ui.Box {}, |mut v| {
-        if !s.swap {
-            v.button("first", "First", MemoKeyMsg.Hit)
-            v.button("second", "Second", MemoKeyMsg.Hit)
-        } else {
-            v.button("second", "Second", MemoKeyMsg.Hit)
-            v.button("first", "First", MemoKeyMsg.Hit)
-        }
-        if v.begin_memo("m", 1u64) is .Some(mg) {
-            v.on_key(.Right, ui.Mods {}, MemoKeyMsg.Hit)
-            v.end_memo(move mg)
-        }
-    })
-}
-
-priv fn memo_key_app_on(mut s: MemoKeyApp, move msg: MemoKeyMsg, move cmds: ui.Cmds<MemoKeyMsg>) -> ui.Cmds<MemoKeyMsg> {
-    match msg {
-        MemoKeyMsg.Hit => { s.hits += 1u64 }
-    }
-    cmds
-}
-
-test "View.on_key inside begin_memo targeting a prior node invalidates memo recording when node order swaps" {
-    let sh = ui.Window.headless(.Dark)
-    let text = ui.OutlineText {}
-    let w = ui.Scene.open<MemoKeyMsg>(64, 320.0, 200.0)
-    w.prefer(.Instant)
-    let app = MemoKeyApp {}
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    let first = ui.key("root").child("first")
-    let second = ui.key("root").child("second")
-
-    // swap = false: the memo follows "second", so it owns the focused Right binding.
-    w.input_with(mut app, .Focus { id: second }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    assert w.eph.focus == second
-    w.input_with(mut app, .Key { key: .Right }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    assert app.hits == 1u64
-    w.input_with(mut app, .Focus { id: first }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    w.input_with(mut app, .Key { key: .Right }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    assert app.hits == 1u64
-
-    // swap = true under the same memo stamp: the binding must follow the reordered "first" node.
-    app.swap = true
-    w.staged = false
-    w.pending = w.pending.join(ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg })
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    w.input_with(mut app, .Focus { id: first }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    assert w.eph.focus == first
-    w.input_with(mut app, .Key { key: .Right }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    assert app.hits == 2u64
-    w.input_with(mut app, .Focus { id: second }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    assert w.eph.focus == second
-    w.input_with(mut app, .Key { key: .Right }, memo_key_app_draw, memo_key_app_on)
-    let _ = w.step_with(app, mut sh, text, memo_key_app_draw)
-    assert app.hits == 2u64
 }
 
 enum DeferredOccludeMsg {

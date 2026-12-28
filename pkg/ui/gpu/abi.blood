@@ -412,36 +412,6 @@ pub fn max_clip_radius(r: [f32; 4]) -> f32 {
     if m0 > m1 { m0 } else { m1 }
 }
 
-/// Scales `[tl, tr, br, bl]` down proportionally so adjacent corner sums never exceed `w` or `h`.
-@budget(max_heap_allocs: 0)
-pub fn normalize_clip_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
-    if !(w > 0.0 && h > 0.0) || !std.f32.is_finite(w) || !std.f32.is_finite(h) {
-        return [0.0, 0.0, 0.0, 0.0]
-    }
-    let tl = ui.nonneg_f32(r[0u64])
-    let tr = ui.nonneg_f32(r[1u64])
-    let br = ui.nonneg_f32(r[2u64])
-    let bl = ui.nonneg_f32(r[3u64])
-    let k: f32 = 1.0
-    if tl + tr > w {
-        let s = w / (tl + tr)
-        if s < k { k = s }
-    }
-    if bl + br > w {
-        let s = w / (bl + br)
-        if s < k { k = s }
-    }
-    if tl + bl > h {
-        let s = h / (tl + bl)
-        if s < k { k = s }
-    }
-    if tr + br > h {
-        let s = h / (tr + br)
-        if s < k { k = s }
-    }
-    [tl * k, tr * k, br * k, bl * k]
-}
-
 namespace ui.engine
 
 /// One instanced Gouraud-shaded triangle as `mac/shaders.metal.inc` reads it: 64 bytes, 16-aligned,
@@ -697,8 +667,6 @@ pub struct FrameBuffers {
     /// Bit 0: base, bit 1: overlay. Written alongside instances.
     glyph_layers: u8 = 0
     /// CPU-only bindings into this encoding, never part of the GPU ABI.
-    priv live_targets: Vec<ui.engine.LiveTarget> = []
-    priv live_valid: bool = false
     /// `clips`' O(1) interner (`clip_index.blood`), sized by `ensure_for`.
     priv clip_index: ui.engine.ClipIndex = ui.engine.ClipIndex {}
 }
@@ -732,15 +700,12 @@ pub fn FrameBuffers.empty() -> ui.engine.FrameBuffers {
         clips: Vec.with_capacity<ui.engine.ClipRect>(0u64)
         text: Vec.with_capacity<u8>(0u64)
         glyph_layers: 0u8
-        live_targets: Vec.with_capacity<ui.engine.LiveTarget>(0u64)
-        live_valid: false
         clip_index: ui.engine.ClipIndex {}
     }
 }
 
 @budget(max_heap_allocs: 0)
 pub fn FrameBuffers.clear(mut fb: ui.engine.FrameBuffers) {
-    fb.retire_live()
     fb.quads.clear()
     fb.tris.clear()
     fb.icons.clear()

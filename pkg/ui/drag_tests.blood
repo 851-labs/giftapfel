@@ -21,8 +21,6 @@ priv struct DragApp {
     mounted: bool = true
     disabled: bool = false
     ignore_move: bool = false
-    use_memo: bool = false
-    memo_stamp: u64 = 1u64
     fail_scope_before: bool = false
     use_scope: bool = false
     unmount_on_move: bool = false
@@ -46,39 +44,18 @@ priv fn drag_draw(s: DragApp, mut v: ui.View<Msg>) {
     v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }, |mut v| {
         let st = v.style(ui.Style { bg: .Some(ui.Theme.dark().surface) })
         if s.mounted {
-            if s.use_memo {
-                match v.begin_memo("m1", s.memo_stamp) {
-                    .Some(mg) => {
-                    v.rect("handle", ui.Box { w: .Fixed(100.0), h: .Fixed(40.0), style: st })
-                    v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-                        if s.ignore_move && ev.kind is .Move { .None }
-                        else { .Some(.Drag { tag: 1u8, ev }) }
-                    })
-                    v.end_memo(move mg)
-                    }
-                    .None => ()
-                }
-                match v.begin_memo("m2", 7u64) {
-                    .Some(mg2) => {
-                    v.rect("sibling", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: st })
-                    v.end_memo(move mg2)
-                    }
-                    .None => ()
-                }
-            } else {
-                v.button_box("btn", "DragBtn", .Fixed(100.0), .Fixed(40.0), st, .Click)
-                if s.disabled { v.describe(ui.DISABLED, "") }
-                v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-                    if s.ignore_move && ev.kind is .Move { .None }
-                    else { .Some(.Drag { tag: 1u8, ev }) }
-                })
+            v.button_box("btn", "DragBtn", .Fixed(100.0), .Fixed(40.0), st, .Click)
+            if s.disabled { v.describe(ui.DISABLED, "") }
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                if s.ignore_move && ev.kind is .Move { .None }
+                else { .Some(.Drag { tag: 1u8, ev }) }
+            })
 
-                v.rect("knob", ui.Box { w: .Fixed(80.0), h: .Fixed(20.0), style: st })
-                v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
-                    .Some(.Drag { tag: 2u8, ev })
-                })
-                if s.disabled { v.describe(ui.DISABLED, "") }
-            }
+            v.rect("knob", ui.Box { w: .Fixed(80.0), h: .Fixed(20.0), style: st })
+            v.on_drag(|ev: ui.DragEvent| -> Option<Msg> {
+                .Some(.Drag { tag: 2u8, ev })
+            })
+            if s.disabled { v.describe(ui.DISABLED, "") }
         }
         if s.use_scope {
             try {
@@ -185,7 +162,7 @@ test "on_drag works on plain rect without on_click, fires Cancel, and handles no
     assert near(app.events[5].x, 35.0) && near(app.events[5].y, 48.0)
 }
 
-test "on_drag honors disabled, unmount/disable mid-drag, View.scope rollback, and begin_memo" {
+test "on_drag honors disabled, unmount/disable mid-drag, and View.scope rollback" {
     let w = ui.Scene.open<Msg>(64u64, 300.0, 200.0)
     w.prefer(.Instant)
     let sh = ui.Window.headless(.Dark)
@@ -232,28 +209,16 @@ test "on_drag honors disabled, unmount/disable mid-drag, View.scope rollback, an
     assert app_s.scoped_events.len() == 2u64
     assert app_s.scoped_events[0].kind is .Start && app_s.scoped_events[1].kind is .End
 
-    // begin_memo replays with 0 allocs and still delivers drag events; returning None leaves sibling memo intact.
+    // A handler that answers `.None` to a move keeps the drag going.
     let wm = ui.Scene.open<Msg>(64u64, 300.0, 200.0)
     wm.prefer(.Instant)
-    let app_m = DragApp { use_memo: true, ignore_move: true }
-    let _ = wm.step_with(app_m, mut sh, text, drag_draw)
+    let app_m = DragApp { ignore_move: true }
     let _ = wm.step_with(app_m, mut sh, text, drag_draw)
     wm.input_with(mut app_m, .Down { x: 10.0, y: 10.0 }, drag_draw, drag_on)
-    assert wm.is_dragging() && app_m.events.len() == 1u64 && app_m.events[0].kind is .Start
-    // After Down's refresh_live, the live MemoBook is staged in draft; Move returning None preserves
-    // the staged draft and MemoBook in draft without advancing draw, bumping entries, or leaking entries into slab.v.
-    let memo_draw = wm.draft.memo.draw
-    let memo_len = wm.draft.memo.entries.len()
-    let memo_serial = wm.draft.memo.serial
-    assert memo_len == 2u64
     wm.input_with(mut app_m, .Move { x: 15.0, y: 10.0 }, drag_draw, drag_on)
-    assert wm.is_dragging() && app_m.events.len() == 1u64
-    assert wm.staged && wm.draft.memo.entries.len() == memo_len && wm.draft.memo.draw == memo_draw
-    assert wm.draft.memo.serial == memo_serial && wm.slab.v.memo.entries.len() == 0u64
+    assert wm.is_dragging() && app_m.events.len() == 1u64 && app_m.events[0].kind is .Start
     wm.input_with(mut app_m, .Up { x: 20.0, y: 10.0 }, drag_draw, drag_on)
     assert !wm.is_dragging() && app_m.events.len() == 2u64 && app_m.events[1].kind is .End
-    let _ = wm.step_with(app_m, mut sh, text, drag_draw)
-    assert wm.slab.shown.find(ui.key("root").child("sibling")) is .Some(_)
 }
 
 test "on_drag is ignored on empty View, Scroll, and text_field, and cleans up on unwinding *_with draw" {

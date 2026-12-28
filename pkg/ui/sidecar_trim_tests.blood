@@ -32,14 +32,12 @@ priv fn warm_plain_rebuild(mut w: ui.Scene<PlainMsg>, mut app: PlainApp, mut sh:
     assert k == ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
 }
 
-test "10k-node Scene open and reserve keep Tracks at 64, MemoBook empty, and lazy sidecars at 0" {
+test "10k-node Scene open and reserve keep Tracks at 64 and lazy sidecars at 0" {
     let w = ui.Scene.open<Pair16>(10_000u64, 1280.0, 720.0)
     assert w.slab.shown.ghost_cap == 10_000u64
     assert w.motion.items_cap == ui.engine.INITIAL_TRACK_CAP
     assert w.motion.items_cap == 64u64
     assert w.motion.keyed.slots.len() == 128u64
-    assert w.slab.v.memo.entries.len() == 0u64 && w.slab.v.memo.entries_cap == 0u64
-    assert w.draft.memo.entries.len() == 0u64 && w.draft.memo.entries_cap == 0u64
     assert w.sidecars.strokes == 0u64 && w.sidecars.canvases == 0u64
     assert w.sidecars.tris == 0u64 && w.sidecars.paints == 0u64
 
@@ -72,26 +70,13 @@ test "10k-node Scene open and reserve keep Tracks at 64, MemoBook empty, and laz
     w.slab.shown.tris.push(ui.engine.tri_zero())
     assert std.perf.heap_allocs() > a8
 
-    // Growing via Scene.reserve(10_000) keeps Tracks decoupled, MemoBook empty, and lazy sidecars at 0.
+    // Growing via Scene.reserve(10_000) keeps Tracks decoupled and lazy sidecars at 0.
     let g = ui.Scene.open<Pair16>(16u64, 1280.0, 720.0)
     g.reserve(10_000u64)
     assert g.slab.shown.ghost_cap == 10_000u64
     assert g.motion.items_cap == 64u64 && g.motion.keyed.slots.len() == 128u64
-    assert g.slab.v.memo.entries_cap == 0u64 && g.draft.memo.entries_cap == 0u64
     assert g.sidecars.strokes == 0u64 && g.sidecars.canvases == 0u64
     assert g.sidecars.tris == 0u64 && g.sidecars.paints == 0u64
-    // First begin_memo on both views after reserve(10_000) allocates the exact same count as a fresh empty View.
-    let fresh_v = ui.View.new<Pair16>(16u64, 1280.0, 720.0)
-    let fb0 = std.perf.heap_allocs()
-    if fresh_v.begin_memo("probe", 1u64) is .Some(fg) { fresh_v.end_memo(move fg) }
-    let fresh_allocs = std.perf.heap_allocs() - fb0
-    assert fresh_allocs >= 3u64
-    let m0 = std.perf.heap_allocs()
-    if g.slab.v.begin_memo("probe", 1u64) is .Some(mg) { g.slab.v.end_memo(move mg) }
-    assert std.perf.heap_allocs() - m0 == fresh_allocs
-    let m1 = std.perf.heap_allocs()
-    if g.draft.begin_memo("probe", 1u64) is .Some(dg) { g.draft.end_memo(move dg) }
-    assert std.perf.heap_allocs() - m1 == fresh_allocs
     let g0 = std.perf.heap_allocs()
     g.draft.decl.strokes.push(ui.engine.stroke_zero())
     assert std.perf.heap_allocs() > g0

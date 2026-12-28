@@ -2,7 +2,7 @@
 /// and `View.measure_text`): headless fallback, same-frame host resolution before presentation,
 /// warm-hit zero allocations, fontset/handle invalidation, invalid host replies, `RunDriver`
 /// retry before present, adaptive chaining and pass-cap termination, bounded eviction, `col_rev`
-/// memo isolation and `abort_memo`, `View.scope` propagation and abort, staged draft handling,
+/// `View.scope` propagation and abort, staged draft handling,
 /// and `hover_trail` survival across retry passes.
 namespace ui.engine
 
@@ -265,12 +265,12 @@ priv struct MemoApp {
 priv fn memo_app_draw(s: MemoApp, mut v: ui.View<Msg>) {
     let f = ui.Font.body()
     v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }, |mut v| {
-        v.col_rev("hot", 1u64, ui.Box {}, |mut v| {
+        v.col("hot", ui.Box {}, |mut v| {
             bump_counter(s.hot_box)
             let w = v.measure_text("alpha", f)
             v.col("a_box", ui.Box { w: .Fixed(w), h: .Fixed(10.0) }, |mut _v| {})
         })
-        v.col_rev("cold", 1u64, ui.Box {}, |mut v| {
+        v.col("cold", ui.Box {}, |mut v| {
             bump_counter(s.cold_box)
             v.col("c_box", ui.Box { w: .Fixed(20.0), h: .Fixed(10.0) }, |mut _v| {})
         })
@@ -327,13 +327,6 @@ priv fn headless_measure_zero_alloc(mut v: ui.View<Msg>, long_s: str) -> (f32, f
     let b = v.measure_text("hello", f)
     let c = v.measure_text(long_s, f)
     (a, b, c)
-}
-
-priv fn draw_memo_fail(mut v: ui.View<u64>) fails { ScopeFailErr } {
-    v.col_rev("fallible", 1u64, ui.Box {}, |mut v| {
-        v.col("inner", ui.Box { w: .Fixed(1.0), h: .Fixed(1.0) }, |mut _v| {})
-        fail ScopeFailErr {}
-    })
 }
 
 priv fn draw_scope_fail(mut v: ui.View<Msg>) fails { ScopeFailErr } {
@@ -605,62 +598,6 @@ test "cache evicts stale cross-frame entries without thrashing current-frame sat
     }
 }
 
-test "col_rev memo isolates measured subtrees, survives sibling fill_rev, invalidates on fontset, and restores on abort_memo" {
-    let cfg_box = std.hot.box_new<MockHostCfg>(MockHostCfg { per_byte: 10.0 })
-    defer std.hot.box_drop<MockHostCfg>(cfg_box)
-    let hot_box = std.hot.box_new<u64>(0u64)
-    defer std.hot.box_drop<u64>(hot_box)
-    let cold_box = std.hot.box_new<u64>(0u64)
-    defer std.hot.box_drop<u64>(cold_box)
-    let w = ui.Scene.open<Msg>(64u64, 300.0, 200.0)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let ht0 = ui.engine.HostText { handle: 11u64, fallback_adv: 7.8, fontset_rev: 0u64 }
-
-    provide { ui.WindowHost, MockMeasureHost(cfg_box) } {
-        // Frame 0: "hot" misses then re-runs; "cold" runs once.
-        let _ = w.step_host_text_measured_with(MemoApp { hot_box, cold_box, measure_sibling: false, rev: 0u64 }, mut sh, ht0, memo_app_draw)
-        assert read_counter(hot_box) == 2u64 && read_counter(cold_box) == 1u64 && w.slab.v.reads_measure
-        assert near(node_width(w, ui.key("root").child("hot").child("a_box")), 50.0, 0.001)
-
-        // Frame 1: sibling measures a new string (bumping fill_rev); exact "hot" AND "cold" stay cached.
-        w.invalidate()
-        let _ = w.step_host_text_measured_with(MemoApp { hot_box, cold_box, measure_sibling: true, rev: 1u64 }, mut sh, ht0, memo_app_draw)
-        assert read_counter(hot_box) == 2u64 && read_counter(cold_box) == 1u64 && w.slab.v.reads_measure
-
-        // Frame 2: sibling stops measuring; rebuild still keeps both cached AND propagates reads_measure from "hot".
-        w.invalidate()
-        let _ = w.step_host_text_measured_with(MemoApp { hot_box, cold_box, measure_sibling: false, rev: 2u64 }, mut sh, ht0, memo_app_draw)
-        assert read_counter(hot_box) == 2u64 && read_counter(cold_box) == 1u64 && w.slab.v.reads_measure
-
-        // Frame 3: bump fontset_rev -> "hot" invalidates and re-measures (2 + 2 = 4), "cold" stays at 1.
-        set_cfg_per_byte(cfg_box, 16.0)
-        let ht1 = ui.engine.HostText { handle: 11u64, fallback_adv: 7.8, fontset_rev: 1u64 }
-        let _ = w.step_host_text_measured_with(MemoApp { hot_box, cold_box, measure_sibling: false, rev: 2u64 }, mut sh, ht1, memo_app_draw)
-        assert read_counter(hot_box) == 4u64 && read_counter(cold_box) == 1u64
-        assert near(node_width(w, ui.key("root").child("hot").child("a_box")), 80.0, 0.001)
-    }
-
-    // abort_memo restores outer reads_measure and measure_miss on failure.
-    let vm = ui.View.new<u64>(16u64, 200.0, 100.0)
-    vm.sync_measure_host(ht0)
-    vm.begin()
-    let _ = vm.measure_text("outer_miss", ui.Font.body())
-    assert vm.reads_measure && vm.has_pending_measure()
-    let caught = try {
-        draw_memo_fail(mut vm)?
-        false
-    } catch {
-        ScopeFailErr {} => true
-    }
-    assert caught && vm.reads_measure && vm.has_pending_measure()
-    provide { MockMeasureHost(cfg_box) } {
-        assert vm.resolve_pending_measure() == 1u64
-    }
-    // measure_stale() is true with empty pending only when measure_miss was restored across abort_memo.
-    assert !vm.has_pending_measure() && vm.measure_stale()
-}
-
 test "View.scope shares warm cache, propagates reads_measure/miss on commit and abort, and shares measure_text/measure_bytes" {
     let cfg_box = std.hot.box_new<MockHostCfg>(MockHostCfg { per_byte: 9.0 })
     defer std.hot.box_drop<MockHostCfg>(cfg_box)
@@ -801,67 +738,6 @@ test "staged dispatch draft reuses warm cache, rejects stale missed draft, and h
     }
 }
 
-@derive(Copy, Eq)
-priv enum SendMemoMsg {
-    SetGammaAndSendB
-    NoopB
-}
-
-priv struct SendMemoApp {
-    label: str = "init"
-    rev: u64 = 1u64
-    memo_runs_box: u64
-}
-
-priv fn send_memo_app_draw(s: SendMemoApp, mut v: ui.View<SendMemoMsg>) {
-    v.col("root", ui.Box { w: .Fixed(300.0), h: .Fixed(100.0) }, |mut v| {
-        v.col_rev("m", s.rev, ui.Box {}, |mut v| {
-            bump_counter(s.memo_runs_box)
-            let w = v.measure_text(s.label, ui.Font.body())
-            v.col("chip", ui.Box { w: .Fixed(w), h: .Fixed(10.0) }, |mut _v| {})
-        })
-    })
-}
-
-priv fn send_memo_app_on(mut s: SendMemoApp, move msg: SendMemoMsg, move cmds: ui.Cmds<SendMemoMsg>) -> ui.Cmds<SendMemoMsg> {
-    match msg {
-        .SetGammaAndSendB => {
-            s.label = "gamma"
-            s.rev = s.rev + 1u64
-            cmds.send(.NoopB)
-        }
-        .NoopB => ()
-    }
-    cmds
-}
-
-@derive(Copy)
-priv struct BulkMemoApp {
-    memo_runs_box: u64
-    cold_runs_box: u64
-    count: u64 = 800u64
-}
-
-priv fn bulk_memo_app_draw(s: BulkMemoApp, mut v: ui.View<Msg>) {
-    v.col("root", ui.Box { w: .Fixed(2000.0), h: .Fixed(100.0) }, |mut v| {
-        v.col_rev("bulk", 1u64, ui.Box {}, |mut v| {
-            bump_counter(s.memo_runs_box)
-            let f = ui.Font.body()
-            let last_w: f32 = 0.0
-            for i in 0u64..s.count {
-                let key = "k_${i}"
-                let w = v.measure_text(key, f)
-                if i + 1u64 == s.count { last_w = w }
-            }
-            v.col("last", ui.Box { w: .Fixed(last_w), h: .Fixed(10.0) }, |mut _v| {})
-        })
-        v.col_rev("cold", 1u64, ui.Box {}, |mut v| {
-            bump_counter(s.cold_runs_box)
-            v.col("c", ui.Box { w: .Fixed(12.0), h: .Fixed(10.0) }, |mut _v| {})
-        })
-    })
-}
-
 priv enum FieldSpecMsg {
     SetNote { value: str }
     TriggerSpeculative
@@ -903,86 +779,6 @@ priv fn find_field_binding(fields: Vec<ui.engine.FieldBinding>, id: ui.Id) -> Op
         if f.id == id { return .Some(f) }
     }
     .None
-}
-
-test "Cmds.send two-draft chain bumps drop_rev so col_rev memo misses and resolves gamma on next step" {
-    let cfg_box = std.hot.box_new<MockHostCfg>(MockHostCfg { per_byte: 10.0 })
-    defer std.hot.box_drop<MockHostCfg>(cfg_box)
-    let memo_runs = std.hot.box_new<u64>(0u64)
-    defer std.hot.box_drop<u64>(memo_runs)
-    let w = ui.Scene.open<SendMemoMsg>(64u64, 300.0, 100.0)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let ht = ui.engine.HostText { handle: 21u64, fallback_adv: 7.8, fontset_rev: 0u64 }
-    let app = SendMemoApp { memo_runs_box: memo_runs }
-
-    provide { ui.WindowHost, MockMeasureHost(cfg_box) } {
-        // Settle frame 0 on "init" (40.0).
-        let _ = w.step_host_text_measured_with(app, mut sh, ht, send_memo_app_draw)
-        assert read_cfg(cfg_box).calls == 1u64 && read_counter(memo_runs) == 2u64
-        let chip_id = ui.key("root").child("m").child("chip")
-        let .Some(ix0) = w.slab.shown.find(chip_id) else { assert false; return }
-        assert near(w.slab.shown.presented[ix0].w, 40.0, 0.001)
-
-        // Dispatch A -> draft 1 misses "gamma", then Cmds.send(B) runs draft 2 which clears pending
-        // (bumping drop_rev), forcing memo "m" to miss and re-queue "gamma".
-        ui.dispatch_with(mut w, mut app, .SetGammaAndSendB, send_memo_app_draw, send_memo_app_on)
-        assert w.staged && read_counter(memo_runs) == 4u64 && read_cfg(cfg_box).calls == 1u64
-
-        // Next step resolves "gamma" and commits exact 50.0 (not fallback 39.0).
-        let _ = w.step_host_text_measured_with(app, mut sh, ht, send_memo_app_draw)
-        assert read_cfg(cfg_box).calls == 2u64
-        let .Some(ix1) = w.slab.shown.find(chip_id) else { assert false; return }
-        assert near(w.slab.shown.presented[ix1].w, 50.0, 0.001)
-        let runs_after = read_counter(memo_runs)
-
-        // Subsequent rebuild stays cached with 0 extra host calls and 0 memo re-runs.
-        w.invalidate()
-        let _ = w.step_host_text_measured_with(app, mut sh, ht, send_memo_app_draw)
-        assert read_counter(memo_runs) == runs_after && read_cfg(cfg_box).calls == 2u64
-    }
-}
-
-test "col_rev with 6176 unique labels settles after pass cap and resolves remaining 32 on next invalidate via drop_rev" {
-    let cfg_box = std.hot.box_new<MockHostCfg>(MockHostCfg { per_byte: 10.0 })
-    defer std.hot.box_drop<MockHostCfg>(cfg_box)
-    let memo_runs = std.hot.box_new<u64>(0u64)
-    defer std.hot.box_drop<u64>(memo_runs)
-    let cold_runs = std.hot.box_new<u64>(0u64)
-    defer std.hot.box_drop<u64>(cold_runs)
-    let w = ui.Scene.open<Msg>(64u64, 2000.0, 100.0)
-    w.prefer(.Instant)
-    let sh = ui.FakeShell {}
-    let ht = ui.engine.HostText { handle: 22u64, fallback_adv: 7.8, fontset_rev: 0u64 }
-    let app = BulkMemoApp { memo_runs_box: memo_runs, cold_runs_box: cold_runs, count: 6176u64 }
-    let last_id = ui.key("root").child("bulk").child("last")
-
-    provide { ui.WindowHost, MockMeasureHost(cfg_box) } {
-        // Frame 0: 4 passes resolve 3 * 2048 = 6144 labels; remaining 32 stay fallback (6 * 7.8 = 46.8)
-        // and are dropped on pass cap (bumping drop_rev without spinning).
-        let _ = w.step_host_text_measured_with(app, mut sh, ht, bulk_memo_app_draw)
-        assert sh.presented == 1u64
-        assert read_counter(memo_runs) == 4u64 && read_counter(cold_runs) == 1u64
-        assert read_cfg(cfg_box).calls == 6144u64
-        assert near(node_width(w, last_id), 46.8, 0.001)
-
-        // Idle step must NOT spin even though drop_rev bumped.
-        let ki = w.step_host_text_measured_with(app, mut sh, ht, bulk_memo_app_draw)
-        assert ki is ui.engine.FrameKind.Idle && read_counter(memo_runs) == 4u64 && read_cfg(cfg_box).calls == 6144u64
-
-        // Explicit invalidate re-runs the memo because drop_rev bumped, resolving the last 32 ("k_6175" = 60.0).
-        w.invalidate()
-        let _ = w.step_host_text_measured_with(app, mut sh, ht, bulk_memo_app_draw)
-        assert sh.presented == 2u64
-        assert read_cfg(cfg_box).calls == 6176u64 && read_counter(cold_runs) == 1u64
-        assert near(node_width(w, last_id), 60.0, 0.001)
-        let runs_done = read_counter(memo_runs)
-
-        // Next invalidate hits the now-exact memo with 0 re-runs and 0 extra host calls.
-        w.invalidate()
-        let _ = w.step_host_text_measured_with(app, mut sh, ht, bulk_memo_app_draw)
-        assert read_counter(memo_runs) == runs_done && read_cfg(cfg_box).calls == 6176u64 && read_counter(cold_runs) == 1u64
-    }
 }
 
 test "hostless dispatch commits fallback declaration synchronously and resolves misses on next host step" {

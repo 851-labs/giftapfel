@@ -370,7 +370,7 @@ namespace ui
 /// when interleaving after earlier sibling nodes.
 pub fn View.tri<Msg>(mut v: ui.View<Msg>, tri: ui.engine.TriInst) {
     let .Some(node) = ui.engine.enclosing_node(v) else { return }
-    v.memo_edit(node.to_u64())
+    v.edited()
     v.decl.tris.push(ui.engine.TriAt { node, tri, clip: ui.Rect.zero() })
 }
 
@@ -381,7 +381,7 @@ pub fn View.tri<Msg>(mut v: ui.View<Msg>, tri: ui.engine.TriInst) {
 pub fn View.tris<Msg>(mut v: ui.View<Msg>, tris: [ui.engine.TriInst]) {
     if tris.len == 0u64 { return }
     let .Some(node) = ui.engine.enclosing_node(v) else { return }
-    v.memo_edit(node.to_u64())
+    v.edited()
     for i in 0..tris.len {
         v.decl.tris.push(ui.engine.TriAt { node, tri: tris[i], clip: ui.Rect.zero() })
     }
@@ -397,5 +397,5 @@ pub fn View.describe_dialog<Msg>(mut v: ui.View<Msg>) {
         value_at: 0u32
         value_len: 0u32
     })
-    v.memo_edit(node.to_u64())
+    v.edited()
 }

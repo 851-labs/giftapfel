@@ -132,10 +132,9 @@ pub fn Window.adopt(handle: u64, theme: ui.tokens.Theme, mode: ui.SurfaceMode) -
     sh
 }
 
-/// Retires in-flight live-frame bindings and drops the thread-pinned live-relayout box.
+/// Drops the thread-pinned live-relayout box.
 @budget(max_heap_allocs: 0)
 priv fn retire_live_state(mut sh: ui.Window) {
-    sh.core.fb.retire_live()
     if sh.live_box != 0u64 {
         std.hot.box_drop<Vec<LiveRelayoutBox>>(sh.live_box)
         sh.live_box = 0u64
@@ -143,7 +142,7 @@ priv fn retire_live_state(mut sh: ui.Window) {
 }
 
 /// Detaches this window from its live host without closing it, returning the handle for a later
-/// `Window.adopt` (or `0` when headless). Retires in-flight frame buffers and drops the
+/// `Window.adopt` (or `0` when headless). Drops the
 /// live-relayout box; `fontset_rev` and per-window staging restart on adopt.
 @budget(max_heap_allocs: 0)
 pub fn Window.detach(move sh: ui.Window) -> u64 {

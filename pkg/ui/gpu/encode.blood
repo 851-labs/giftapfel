@@ -329,7 +329,6 @@ pub fn FrameBuffers.ensure_for(mut fb: FrameBuffers, decl: ui.engine.Decl, shown
         if i < shown.style.len() && has_gradient_shadow(shown.style[i]) { grad_shadows += 1 }
     }
     ui.engine.grow_vec(mut fb.quads, shown.id.len() + grad_borders + grad_shadows + decl.paints.len() + shown.field_paints.len() + 1)
-    ui.engine.grow_vec(mut fb.live_targets, decl.live_boxes.len())
     let gt_from = shown.ghost_texts_from.to_u64()
     let gi_from = shown.ghost_icons_from.to_u64()
     let gb_from = shown.ghost_bytes_from.to_u64()
@@ -1440,41 +1439,15 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
     }
 }
 
-// Ordinary rows and live backgrounds each advance once, even when a group
-// owns both a live binding and many rectangles.
 @derive(Copy)
 priv struct EncodeAt {
-    priv row: u64 = 0, priv binding: u64 = 0, priv slide: u64 = 0, priv field_slide: u64 = 0,
+    priv row: u64 = 0, priv slide: u64 = 0, priv field_slide: u64 = 0,
 }
 
 @budget(max_heap_allocs: 0)
 priv fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
     gctx: GhostTextCtx, end: u64, mut cur: EncodeAt, mut bands: DrawBands, mut fb: FrameBuffers,
     mut trace: ui.BandTrace) {
-    if fb.live_valid {
-        for j in cur.binding..decl.live_boxes.len() {
-            let item = decl.live_boxes[j]
-            let i = item.node.to_u64()
-            if i >= end { break }
-            if cur.row < i {
-                encode_rows(decl, shown, theme, gctx, cur.row, i,
-                    mut cur.slide, mut cur.field_slide, mut bands, mut fb, mut trace)
-            }
-            let at = shown.presented[i]
-            emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb, mut trace)
-            bands.up = shown.is_raised(i)
-            let q0 = fb.quads.len()
-            if at.w > 0.0 && at.h > 0.0 && emit_surface(shown, theme, i, false, true, at, safe_clip(shown.clip[i]), shown.clip_radii_at(i), shown.alpha[i], mut bands, mut fb, paint_state(shown.state[i], shown.focus_visible)) {
-                record_live(mut fb, item, shown)
-            }
-            if ui.trace_active(trace) && i < decl.len() {
-                let cur_b = band_current(bands, shown.style[i].overlay)
-                ui.trace_quad_from(mut trace, i, fb.quads, q0, cur_b)
-            }
-            cur.row = i + 1
-            cur.binding = j + 1
-        }
-    }
     if cur.row < end {
         encode_rows(decl, shown, theme, gctx, cur.row, end,
             mut cur.slide, mut cur.field_slide, mut bands, mut fb, mut trace)
@@ -1545,7 +1518,6 @@ priv fn encode_gpu_traced(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: u
         ov_stroke_cur: ov_s_start
         clip_n
     }
-    fb.live_valid = shown.rotation_end == 0u64 && live_bindings_ok(decl, shown)
     let pi: u64 = 0
     let fi: u64 = 0
     let ti: u64 = 0

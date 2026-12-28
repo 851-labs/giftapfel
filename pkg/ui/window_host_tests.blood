@@ -1504,12 +1504,11 @@ test "ShellCore.close_host and Window.close enforce close-guard contract, idempo
             assert sh.core.close_host()
             assert !sh.is_open() && !sh.core.close_host() && sh.core.host_handle() == 0u64
             assert sh.live_box == 0u64
-            sh.core.fb.live_valid = true
             sh.a11y_dirty = true
             sh.overlay_hits_dirty = true
             sh.cursor = ui.PointerCursor.Pointer
             sh.close()
-            assert sh.live_box == 0u64 && !sh.core.fb.live_valid && !sh.a11y_dirty && !sh.overlay_hits_dirty && sh.cursor is ui.PointerCursor.Default
+            assert sh.live_box == 0u64 && !sh.a11y_dirty && !sh.overlay_hits_dirty && sh.cursor is ui.PointerCursor.Default
         } else {
             sh.close()
             assert sh.live_box == 0u64
@@ -1517,14 +1516,13 @@ test "ShellCore.close_host and Window.close enforce close-guard contract, idempo
 
         // Direct Window.close clears live state, staged a11y, overlay latch, and cursor; a second close is idempotent.
         let sh2 = ui.Window.open(120.0, 80.0, "close-host-check", .Dark, ui.SurfaceMode.Headless {})
-        sh2.core.fb.live_valid = true
         sh2.a11y_dirty = true
         sh2.overlay_hits_dirty = true
         sh2.cursor = ui.PointerCursor.Pointer
         if sh2.is_open() { assert sh2.live_box == 0u64 }
         for _ in 0u64..2u64 {
             sh2.close()
-            assert !sh2.is_open() && sh2.live_box == 0u64 && !sh2.core.fb.live_valid && !sh2.a11y_dirty && !sh2.overlay_hits_dirty && sh2.cursor is ui.PointerCursor.Default
+            assert !sh2.is_open() && sh2.live_box == 0u64 && !sh2.a11y_dirty && !sh2.overlay_hits_dirty && sh2.cursor is ui.PointerCursor.Default
         }
     }
 }

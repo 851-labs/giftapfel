@@ -314,21 +314,6 @@ fn Ephemera.tracks_input(e: Ephemera, target: InputTarget) -> bool {
     e.input_hover == .Some(target) || e.input_ancestors.contains(target)
 }
 
-/// Clears transient `View.on_input` capture, hover, focus-tracking, multi-click, and `held_field_tap` state.
-@budget(max_heap_allocs: 0)
-pub fn Ephemera.clear_input_state(mut e: ui.engine.Ephemera) {
-    e.input_grip = .None
-    e.input_hover = .None
-    e.input_ancestors.clear()
-    e.input_focused = .None
-    e.input_focused_rect = ui.Rect.zero()
-    e.input_clicks.reset()
-    if e.held_field_tap is .Some(_) {
-        e.held_field_tap = .None
-        if e.pointer is .Touches { .. } { e.pointer = .Away }
-    }
-}
-
 @budget(max_heap_allocs: 0)
 pub fn Ephemera.focus_to(mut e: ui.engine.Ephemera, id: ui.Id) -> bool {
     let moved = e.focus != id || e.pointer_focus

@@ -1,6 +1,6 @@
 /// Tests for plain-function and closure-taking UI entry points (`ui.run`, `Window.run_with`,
 /// `Window.poll_inputs_with`, `Window.route_event_with`, `Scene.step_with`,
-/// `Scene.step_host_with`, `Scene.step_outline_with`, `Scene.input_with`,
+/// `Scene.step_host_with`, `Scene.input_with`,
 /// `Scene.input_serial_with`, `Scene.dispatch_pick_with`, `Scene.edit_field_with`,
 /// `ui.dispatch_with`, and `Tape.run_with`), including parity with `ui.App<Msg>`,
 /// non-`Copy` state/messages, field editing, event routing, ambient `needs` in `draw`,
@@ -212,8 +212,8 @@ test "Scene.step_with matches Scene.step across layout, state, and a11y" {
     let shb = ui.FakeShell {}
     let text = ui.OutlineText {}
 
-    let _ = wa.step_outline_with(sa, mut sha, text, draw_counter)
-    let _ = wb.step_outline(sb, mut shb, text)
+    let _ = wa.step_with(sa, mut sha, text, draw_counter)
+    let _ = wb.step(sb, mut shb, text)
     assert wa.a11y_count() == wb.a11y_count()
     assert wa.slab.shown.id.len() == wb.slab.shown.id.len()
     for i in 0u64..wa.slab.shown.id.len() {
@@ -223,8 +223,8 @@ test "Scene.step_with matches Scene.step across layout, state, and a11y" {
 
     wa.input_with(mut sa, ui.Input.Key { key: .Char { ch: 114u32 } }, draw_counter, on_counter)
     wb.input(mut sb, ui.Input.Key { key: .Char { ch: 114u32 } })
-    let _ = wa.step_outline_with(sa, mut sha, text, draw_counter)
-    let _ = wb.step_outline(sb, mut shb, text)
+    let _ = wa.step_with(sa, mut sha, text, draw_counter)
+    let _ = wb.step(sb, mut shb, text)
     assert sa.revealed && sb.inner.revealed
     assert wa.eph.focus == wb.eph.focus
     assert wa.a11y_count() == wb.a11y_count()
@@ -576,14 +576,14 @@ priv fn step_with_fallible(
     })
 }
 
-priv fn step_outline_fallible(
+priv fn step_fallible(
     mut w: ui.Scene<Msg>,
     st: Counter,
     mut sh: ui.FakeShell,
     text: ui.OutlineText,
     should_fail: bool,
 ) -> ui.engine.FrameKind fails { DrawBoom } {
-    w.step_outline_with(st, mut sh, text, |_s: Counter, mut v: ui.View<Msg>| {
+    w.step_with(st, mut sh, text, |_s: Counter, mut v: ui.View<Msg>| {
         maybe_draw_boom(should_fail)?
         v.text("ok", "after", ui.StyleId.none())
     })
@@ -657,7 +657,7 @@ test "Scene.step_with restores scene, viewport, and pending rebuild after draw f
     assert w.slab.shown.find(ui.key("root")) is .Some(_)
 }
 
-test "Scene.step_host_with and step_outline_with end host memo and restore rebuild on draw failure" {
+test "a draw that fails leaves its rebuild waiting, and the kept measurements closed" {
     let st = Counter {}
     let sh = ui.FakeShell {}
     let text = ui.OutlineText {}
@@ -666,17 +666,17 @@ test "Scene.step_host_with and step_outline_with end host memo and restore rebui
     wo.prefer(.Instant)
     let caught_o = false
     try {
-        let _ = step_outline_fallible(mut wo, st, mut sh, text, true)?
+        let _ = step_fallible(mut wo, st, mut sh, text, true)?
     } catch {
         DrawBoom {} => { caught_o = true }
     }
     assert caught_o
-    assert !wo.slab.laid.memo.active
+    assert wo.slab.laid.memo.next == wo.slab.laid.memo.limit
     assert !wo.staged
     assert wo.pending is ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Open }
-    let ko = wo.step_outline_with(st, mut sh, text, draw_counter)
+    let ko = wo.step_with(st, mut sh, text, draw_counter)
     assert ko is ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Open }
-    assert !wo.slab.laid.memo.active
+    assert wo.slab.laid.memo.next == wo.slab.laid.memo.limit
 
     provide { ui.WindowHost } {
         let hsh = ui.Window.headless(.Dark)
@@ -689,12 +689,12 @@ test "Scene.step_host_with and step_outline_with end host memo and restore rebui
             DrawBoom {} => { caught_h = true }
         }
         assert caught_h
-        assert !wh.slab.laid.memo.active
+        assert wh.slab.laid.memo.next == wh.slab.laid.memo.limit
         assert !wh.staged
         assert wh.pending is ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Open }
         let kh = wh.step_host_with(st, mut hsh, draw_counter)
         assert kh is ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Open }
-        assert !wh.slab.laid.memo.active
+        assert wh.slab.laid.memo.next == wh.slab.laid.memo.limit
     }
 }
 
@@ -904,7 +904,7 @@ test "route_event_step_with, input_with, and edit_field_with restore host, point
             DrawBoom {} => { caught_rt = true }
         }
         assert caught_rt
-        assert !w.slab.laid.memo.active
+        assert w.slab.laid.memo.next == w.slab.laid.memo.limit
         assert !w.routing.preserve_pointer
         assert !w.routing.pointer_frozen
         assert w.routing.pointer_frame.block is .None

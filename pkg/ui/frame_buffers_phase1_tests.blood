@@ -70,11 +70,9 @@ priv fn txc_empty_smoke() {
     assert fb.runs.len() == 0u64 && fb.glyphs.len() == 0u64 && fb.strokes.len() == 0u64
     assert fb.images.len() == 0u64 && fb.clips.len() == 0u64
     assert fb.glyph_layers == 0u8
-    assert !fb.apply_live([])
     fb.clear()
     assert fb.quads.len() == 0u64 && fb.runs.len() == 0u64 && fb.clips.len() == 0u64
     assert fb.glyph_layers == 0u8
-    assert !fb.apply_live([])
 }
 
 test "txc FrameBuffers.empty reserves nothing, clears to a no-op, and ensure_for encodes like new" {

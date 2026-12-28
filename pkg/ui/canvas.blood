@@ -542,8 +542,6 @@ pub struct Rec {
     clip_ix: u32 = ui.engine.NO_CLIP
     alpha: f32 = 1.0
     overlay: bool = false
-    /// Set by [[View.canvas_static]] / [[View.canvas_static_styled]] to opt non-drifting, timeless canvases into [[View.memo]] capture/replay.
-    pure: bool = false
     dropped: u32 = 0u32
 }
 

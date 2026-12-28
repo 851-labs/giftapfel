@@ -100,7 +100,6 @@ fn Scene.beside_panel<Msg>(w: Scene<Msg>, focus: ui.Id) -> bool {
 /// Where `id` was in the last frame. `.None` in the first draw that asks: the next one, a frame
 /// later, knows. Drawing runs again whenever the place changes, so ask only while something needs it.
 pub fn View.place_of<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> Option<ui.Place> {
-    v.stop_memo()
     if !v.decl.asks.contains(id) { v.decl.asks.push(id) }
     for p in v.decl.places { if p.id == id { return .Some(p.at) } }
     .None
@@ -110,7 +109,6 @@ pub fn View.place_of<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> Option<ui.Place> {
 /// `draw` hasn't run yet. `at` is the place `draw` used. Declare the node after `id`.
 pub fn View.pin_to<Msg>(mut v: ui.View<Msg>, id: ui.Id, at: ui.Place) {
     let .Some(node) = last_scoped_node(v) else { return }
-    v.stop_memo()
     v.decl.pins.push(ui.engine.Pin { node, to: id, x: at.rect.x, y: at.rect.y })
 }
 
@@ -119,7 +117,6 @@ pub fn View.pin_to<Msg>(mut v: ui.View<Msg>, id: ui.Id, at: ui.Place) {
 /// on `anchor` doesn't count: a button that opened a panel closes it too.
 pub fn View.watch_outside<Msg>(mut v: ui.View<Msg>, anchor: ui.Id) {
     let .Some(node) = last_scoped_node(v) else { return }
-    v.stop_memo()
     v.decl.outside.push(ui.engine.Outside { panel: v.decl.id[node.to_u64()], anchor })
 }
 
