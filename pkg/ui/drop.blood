@@ -417,7 +417,7 @@ priv fn drop_field<Msg>(w: ui.Scene<Msg>, x: f32, y: f32, below: u32, other: Opt
     let best: Option<FieldBinding> = .None
     for f in w.slab.v.fields {
         if f.node >= below || (other is .Some(o) && f.node <= o.node) { continue }
-        if !(f.kind is .SingleLine) || f.read_only || !(f.input_owner is .Scene) { continue }
+        if f.read_only { continue }
         let .Some(r) = w.rect_of(f.id) else { continue }
         if !clip_to(w.slab.shown.clip[f.node.to_u64()], r).contains(x, y) || w.routing.displayed.is_occluded(f.id) { continue }
         best = .Some(f)

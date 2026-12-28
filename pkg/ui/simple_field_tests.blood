@@ -84,7 +84,6 @@ priv fn make_paste_req(id: ui.Id, text_rev: u64, anchor: u64, caret: u64, text: 
                 epoch: 0u64
                 action: 0u32
             }
-            kind: .SingleLine
             text_rev
         }
         change: ui.FieldChange {
@@ -104,7 +103,6 @@ priv fn make_select_req(id: ui.Id, text_rev: u64, anchor: u64, caret: u64) -> ui
                 epoch: 0u64
                 action: 0u32
             }
-            kind: .SingleLine
             text_rev
         }
         change: ui.FieldChange {

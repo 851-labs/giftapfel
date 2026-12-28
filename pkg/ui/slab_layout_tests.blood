@@ -383,21 +383,6 @@ test "layout sanitizes NaN/negative gaps and insets, +Inf grid Fr weights, and e
 
 
 @derive(Copy)
-pub struct CellText {}
-
-impl ui.engine.TextSystem for CellText {
-    fn line(t: CellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0 }
-    }
-    fn wrap(t: CellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0 }
-    }
-    fn empty(t: CellText, font: ui.Font) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: 0.0, h: 1.0, base: 1.0 }
-    }
-}
-
-@derive(Copy)
 pub struct ButtonPadApp {}
 
 priv fn button_pad_app_draw(s: ButtonPadApp, mut v: ui.View<Msg>) {
@@ -408,17 +393,9 @@ priv fn button_pad_app_draw(s: ButtonPadApp, mut v: ui.View<Msg>) {
     })
 }
 
-test "button padding is medium-aware: 1x0 cells on terminal text, 8x4 pt on outline text, overridable via Style.pad" {
+test "a button keeps 8 by 4 points around its label, or what Style.pad says" {
     let app = ButtonPadApp {}
     let shell = ui.FakeShell {}
-
-    let tw = ui.Scene.open<Msg>(16, 40.0, 10.0)
-    let _ = tw.step_with(app, mut shell, CellText {}, button_pad_app_draw)
-    // "Go" (2 cells) + 1 cell left/right, 0 top/bottom => 4x1 cells (not 18x9).
-    assert tw.slab.laid.target[1].w == 4.0 && tw.slab.laid.target[1].h == 1.0 && tw.slab.laid.base[1] == 1.0
-    // Explicit Style.pad overrides medium default: 2 + 4 = 6 wide, 1 + 2 = 3 tall.
-    assert tw.slab.laid.target[2].w == 6.0 && tw.slab.laid.target[2].h == 3.0 && tw.slab.laid.base[2] == 2.0
-    assert tw.slab.laid.probes[1] == 1u8 && tw.slab.laid.probes[2] == 1u8
 
     let pw = ui.Scene.open<Msg>(16, 200.0, 100.0)
     let _ = pw.step_with(app, mut shell, ui.OutlineText {}, button_pad_app_draw)
@@ -611,19 +588,6 @@ test "multiline View.text with explicit newlines sizes to widest line and full h
     assert laid.target[4].h == 40.0 && laid.probes[4] == 1u8
 }
 
-test "empty labels and buttons in CellText use 1-row cell metrics and cell padding without probing" {
-    let v = ui.View.new<Msg>(8, 80.0, 24.0)
-    v.col("root", ui.Box {}, |mut v| {
-        v.text("empty_lbl", "", ui.StyleId.none())
-        v.button("empty_btn", "", Msg.Go)
-    })
-    let laid = ui.engine.Laid.new(8)
-    ui.engine.place(v.decl, 80.0, 24.0, CellText {}, mut laid)
-    assert laid.all_probes() == 0
-    assert laid.nat[1].w == 0.0 && laid.nat[1].h == 1.0 && laid.base[1] == 1.0
-    assert laid.nat[2].w == 2.0 && laid.nat[2].h == 1.0 && laid.base[2] == 1.0
-}
-
 test "grid Fr columns shrink to zero instead of snapping back to natural width when leftover space is zero" {
     for vw in [100.0f32, 80.0] {
         let v = ui.View.new<Msg>(8, vw, 100.0)
@@ -732,32 +696,6 @@ test "sticky VList parks realized anchor header above clip top without altering 
 }
 
 @derive(Copy)
-pub struct CapCellText {}
-
-impl ui.engine.TextSystem for CapCellText {
-    fn line(t: CapCellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0, cap: 0.8 }
-    }
-    fn wrap(t: CapCellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0, cap: 0.8 }
-    }
-    fn empty(t: CapCellText, font: ui.Font) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: 0.0, h: 1.0, base: 1.0, cap: 0.8 }
-    }
-}
-
-@derive(Copy)
-pub struct CapCellApp {}
-
-priv fn cap_cell_app_draw(s: CapCellApp, mut v: ui.View<Msg>) {
-    v.row("root", ui.Box { h: .Hug, gap: 1.0, align: ui.Align.Baseline }, |mut v| {
-        v.text("lbl", "Hi", ui.StyleId.none())
-        let cap_st = v.style(ui.Style { text_trim: ui.TextTrim.Cap })
-        v.button_styled("go", "Go", cap_st, Msg.Go)
-    })
-}
-
-@derive(Copy)
 pub struct CapBaselineApp {}
 
 priv fn cap_baseline_app_draw(s: CapBaselineApp, mut v: ui.View<Msg>) {
@@ -778,16 +716,6 @@ priv fn cap_baseline_app_draw(s: CapBaselineApp, mut v: ui.View<Msg>) {
             })
         })
     })
-}
-
-test "TextTrim.Cap keeps cell-medium buttons at 1-cell baseline without point padding" {
-    let shell = ui.FakeShell {}
-    let w1 = ui.Scene.open<Msg>(16, 40.0, 10.0)
-    let _ = w1.step_with(CapCellApp {}, mut shell, CellText {}, cap_cell_app_draw)
-    assert w1.slab.laid.nat[0].h == 1.0 && w1.slab.laid.base[0] == 1.0 && w1.slab.laid.base[2] == 1.0 && w1.slab.laid.target[1].y == 0.0 && w1.slab.laid.target[2].y == 0.0
-    let w2 = ui.Scene.open<Msg>(16, 40.0, 10.0)
-    let _ = w2.step_with(CapCellApp {}, mut shell, CapCellText {}, cap_cell_app_draw)
-    assert w2.slab.laid.nat[0].h == 1.0 && w2.slab.laid.base[0] == 1.0 && w2.slab.laid.base[2] == 1.0 && w2.slab.laid.target[1].y == 0.0 && w2.slab.laid.target[2].y == 0.0
 }
 
 test "TextTrim.Cap Align.Baseline rows align Fixed and Fill labels and buttons on resolved height" {
@@ -1817,99 +1745,10 @@ test "resolved_base for bordered Scroll and List matches grow_h inset_span" {
     assert ui.engine.resolved_base(v.decl, laid, sc_ix, 8.0) == 14.0
 }
 
-@derive(Copy)
-priv enum CellRectMsg { Go, Edit }
-
-priv fn cell_rect_edit(move _c: ui.FieldChange) -> CellRectMsg { CellRectMsg.Edit }
-
-priv struct CellRectApp {
-    f: ui.TextField
-    point: bool = false
-}
-
-priv fn cell_rect_app_draw(s: CellRectApp, mut v: ui.View<CellRectMsg>) {
-    let fw: f32 = if s.point { 120.0 } else { 10.0 }
-    let fh: f32 = if s.point { 30.0 } else { 1.0 }
-    let mw: f32 = if s.point { 120.0 } else { 10.0 }
-    let mh: f32 = if s.point { 40.0 } else { 3.0 }
-    let custom_st = v.style(ui.Style { pad: ui.Insets.xy(2.0, 1.0) })
-    v.col("root", ui.Box {}, |mut v| {
-        v.button("btn", "Go", CellRectMsg.Go)
-        v.button_styled("custom", "Cust", custom_st, CellRectMsg.Go)
-        v.text_field("field", "F", s.f, ui.FieldSpec { w: .Fixed(fw), h: .Fixed(fh), style: ui.StyleId.none() }, cell_rect_edit)
-        v.button_box("multi", "hello", .Fixed(mw), .Fixed(mh), ui.StyleId.none(), CellRectMsg.Go)
-        let mi = v.decl.len() - 1
-        v.decl.msg[mi] = Option<u32>.None
-        v.decl.marks.push(ui.engine.Mark { node: mi.to_u32(), multiline_field: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
-    })
-}
-
-priv fn cell_rect_app_on(mut _s: CellRectApp, move _m: CellRectMsg, move cmds: ui.Cmds<CellRectMsg>) -> ui.Cmds<CellRectMsg> {
-    cmds
-}
-
-test "button and editor text rects use cell padding in cell medium and point padding otherwise" {
-    // Public helpers keep point-medium defaults and honor explicit padding.
+test "the label of a button lies inside its insets" {
     let box = ui.Rect.new(10.0, 20.0, 40.0, 30.0)
     assert ui.engine.button_text_rect(box, ui.Insets.unset()) == ui.Rect.new(18.0, 24.0, 24.0, 22.0)
-    assert ui.engine.editor_text_rect(box, ui.Insets.unset()) == ui.Rect.new(18.0, 29.0, 24.0, 12.0)
-    let explicit = ui.Insets.xy(2.0, 1.0)
-    assert ui.engine.button_text_rect(box, explicit) == ui.Rect.new(12.0, 21.0, 36.0, 28.0)
-    assert ui.engine.editor_text_rect(box, explicit) == ui.Rect.new(12.0, 21.0, 36.0, 28.0)
-
-    let app = CellRectApp { f: ui.TextField { value: "abcd" }, point: false }
-    let w = ui.Scene.open<CellRectMsg>(32, 80.0, 24.0)
-    w.prefer(.Instant)
-    let sh = ui.Window.headless(.Dark)
-    let _ = w.step_with(app, mut sh, CellText {}, cell_rect_app_draw)
-    assert w.slab.laid.is_cell_medium()
-
-    let root = ui.key("root")
-    let btn_ix = node_ix(w.slab.v.decl, root.child("btn"))
-    let cust_ix = node_ix(w.slab.v.decl, root.child("custom"))
-    let field_id = root.child("field")
-    let fld_ix = node_ix(w.slab.v.decl, field_id)
-    let ml_ix = node_ix(w.slab.v.decl, root.child("multi"))
-    let btn_at = w.slab.shown.presented[btn_ix]
-    let cust_at = w.slab.shown.presented[cust_ix]
-    let fld_at = w.slab.shown.presented[fld_ix]
-    let ml_at = w.slab.shown.presented[ml_ix]
-    assert btn_at.w == 4.0 && btn_at.h == 1.0
-
-    assert find_run_rect(sh.core.fb, w.slab.v.decl, btn_ix) == .Some([btn_at.x + 1.0, btn_at.y, 2.0, 1.0])
-    assert find_run_rect(sh.core.fb, w.slab.v.decl, cust_ix) == .Some([cust_at.x + 2.0, cust_at.y + 1.0, 4.0, 1.0])
-    assert find_run_rect(sh.core.fb, w.slab.v.decl, fld_ix) == .Some([fld_at.x + 1.0, fld_at.y, 8.0, 1.0])
-    assert find_run_rect(sh.core.fb, w.slab.v.decl, ml_ix) == .Some([ml_at.x + 1.0, ml_at.y, 8.0, 3.0])
-
-    assert w.routing.displayed.fields.len() == 1u64
-    assert w.routing.displayed.fields[0u64].text_rect == ui.Rect.new(fld_at.x + 1.0, fld_at.y, 8.0, 1.0)
-
-    // Pointer click and caret chrome use the 1x0 cell text rect (byte 2 -> local x = 1 + 2 = 3, y = 0).
-    w.input_with(mut app, ui.Input.Down { x: fld_at.x + 3.0, y: fld_at.y + 0.5 }, cell_rect_app_draw, cell_rect_app_on)
-    w.input_with(mut app, ui.Input.Up { x: fld_at.x + 3.0, y: fld_at.y + 0.5 }, cell_rect_app_draw, cell_rect_app_on)
-    assert (w.eph.caret ?? ui.engine.Caret { field: field_id, at: 999u32 }).at == 2u32
-    let _ = w.step_with(app, mut sh, CellText {}, cell_rect_app_draw)
-    assert w.slab.shown.field_paints.len() == 1u64
-    assert w.slab.shown.field_paints[0u64].mark.at.x == 3.0
-    assert w.slab.shown.field_paints[0u64].mark.at.y == 0.0
-    assert w.slab.shown.field_paints[0u64].mark.at.h == 1.0
-
-    // Switching the same scene back to point-medium clears cell_medium on Shown and restores 8x4 / 8x9 padding.
-    app.point = true
-    w.input_with(mut app, ui.Input.Resize { width: 300.0, height: 200.0 }, cell_rect_app_draw, cell_rect_app_on)
-    w.invalidate()
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, cell_rect_app_draw)
-    assert !w.slab.laid.is_cell_medium()
-    let p_btn_ix = node_ix(w.slab.v.decl, root.child("btn"))
-    let p_fld_ix = node_ix(w.slab.v.decl, field_id)
-    let p_ml_ix = node_ix(w.slab.v.decl, root.child("multi"))
-    let p_btn = w.slab.shown.presented[p_btn_ix]
-    let p_fld = w.slab.shown.presented[p_fld_ix]
-    let p_ml = w.slab.shown.presented[p_ml_ix]
-    assert find_run_rect(sh.core.fb, w.slab.v.decl, p_btn_ix) == .Some([p_btn.x + 8.0, p_btn.y + 4.0, 14.0, 16.0])
-    assert find_run_rect(sh.core.fb, w.slab.v.decl, p_fld_ix) == .Some([p_fld.x + 8.0, p_fld.y + 4.0, 104.0, 22.0])
-    assert find_run_rect(sh.core.fb, w.slab.v.decl, p_ml_ix) == .Some([p_ml.x + 8.0, p_ml.y + 9.0, 104.0, 22.0])
-    assert w.routing.displayed.fields[0u64].text_rect == ui.Rect.new(p_fld.x + 8.0, p_fld.y + 4.0, 104.0, 22.0)
+    assert ui.engine.button_text_rect(box, ui.Insets.xy(2.0, 1.0)) == ui.Rect.new(12.0, 21.0, 36.0, 28.0)
 }
 
 @derive(Copy)

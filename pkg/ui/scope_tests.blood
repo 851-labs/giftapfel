@@ -1186,7 +1186,6 @@ test "View.scope restores consumed FieldRequest when body or wrap fails" {
             epoch: 0u64
             action: 0u32
         }
-        kind: .SingleLine
         text_rev: vs.simple_fields.entries[0].state.rev
         stop_count: 1u32
     }

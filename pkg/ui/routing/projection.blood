@@ -246,10 +246,8 @@ priv fn snapshot_fade_content(decl: ui.engine.Decl, i: u64, mut icon_ix: u64, mu
         let flags: u8 = 0u8
         let is_field = false
         if is_btn {
-            let (is_ml, is_any) = field_flags(decl, i)
-            is_field = is_any
-            if is_any { flags |= FADE_TEXT_FIELD }
-            if is_ml { flags |= FADE_TEXT_MULTILINE }
+            is_field = is_field_node(decl, i)
+            if is_field { flags |= FADE_TEXT_FIELD }
         }
         // Keep a zero-byte snapshot for empty editable fields so `keep_ghosts` retains font,
         // flags, and backdrop polarity if `prev.field_text` (IME preedit) is active on exit.
@@ -371,7 +369,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     else { motion.revive_returning(decl, prev) }
     shown.clear()
     shown.at_ns = t_ns
-    shown.cell_medium = laid.is_cell_medium()
     let show_focus = focus_is_visible(decl, eph)
     shown.focus_visible = show_focus
     if n > 0u64 { shown.style.reserve(n) }
@@ -951,7 +948,7 @@ fn focus_is_visible(decl: Decl, eph: Ephemera) -> bool {
     if i >= decl.len() || !(decl.kind[i] is .Button) { return false }
     if has_any_disabled(decl) && is_disabled_node(decl, i) { return false }
     if node_has_read_only_mark(decl, i) { return false }
-    field_flags(decl, i).1
+    is_field_node(decl, i)
 }
 
 /// Updates `shown.state` focus bits, `focus_visible`, `focus_anchor` (via `ring_visible`),

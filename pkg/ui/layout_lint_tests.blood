@@ -2,36 +2,6 @@
 namespace ui.layout_lint_tests
 
 @derive(Copy)
-struct CellText {}
-
-impl ui.engine.TextSystem for CellText {
-    fn line(t: CellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0 }
-    }
-    fn wrap(t: CellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0 }
-    }
-    fn empty(t: CellText, font: ui.Font) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: 0.0, h: 1.0, base: 1.0 }
-    }
-}
-
-@derive(Copy)
-struct CapCellText {}
-
-impl ui.engine.TextSystem for CapCellText {
-    fn line(t: CapCellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0, cap: 0.8 }
-    }
-    fn wrap(t: CapCellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0, cap: 0.8 }
-    }
-    fn empty(t: CapCellText, font: ui.Font) -> ui.engine.GlyphMetrics {
-        ui.engine.GlyphMetrics { w: 0.0, h: 1.0, base: 1.0, cap: 0.8 }
-    }
-}
-
-@derive(Copy)
 struct WrapApp { box_w: f32 }
 
 priv fn wrap_app_draw(s: WrapApp, mut v: ui.View<u64>) {

@@ -710,7 +710,7 @@ pub fn Decl.intern_style(mut d: Decl, node: u32, s: ui.Style) -> u32 {
 
 namespace ui
 
-/// A width and height in the medium's unit (points in `pkg/ui`, cells in `pkg/terminal`).
+/// A width and height in the medium's unit (points).
 @derive(Eq, Show, Copy)
 pub struct Size { w: f32, h: f32 }
 
@@ -1093,7 +1093,6 @@ pub struct Laid {
     priv cap: Vec<f32>
     priv line_h: Vec<f32>
     priv memo: HostMemo
-    priv cell_medium: bool = false
 }
 
 pub fn Laid.new(cap: u64) -> ui.engine.Laid {
@@ -1107,14 +1106,7 @@ pub fn Laid.new(cap: u64) -> ui.engine.Laid {
         cap: Vec.with_capacity<f32>(cap)
         line_h: Vec.with_capacity<f32>(cap)
         track_w: Vec.with_capacity<f32>(sub_cap(cap, 16u64, cap))
-        cell_medium: false
     }
-}
-
-/// True when the layout's text system reports cell-based (terminal) metrics at body font size.
-@budget(max_heap_allocs: 0)
-pub fn Laid.is_cell_medium(l: ui.engine.Laid) -> bool {
-    l.cell_medium
 }
 
 /// The most times layout measured any one node.
@@ -1140,7 +1132,6 @@ pub const FOCUS: u8 = 4u8
 
 /// Bit flags on `FadeText.flags`.
 pub const FADE_TEXT_FIELD: u8 = 1u8
-pub const FADE_TEXT_MULTILINE: u8 = 2u8
 pub const FADE_TEXT_BACKDROP: u8 = 4u8
 
 /// True when a `fade_exit` node of kind `k` may spawn an exit ghost.
@@ -1290,8 +1281,6 @@ pub struct Shown {
     scrolling: bool = false
     drifting: ui.engine.Drifting = .Not
     bounds_settled: bool = false
-    /// True when the committed layout used cell-based (terminal) metrics.
-    priv cell_medium: bool = false
     /// Reserved simultaneous ghost capacity (`cap` live + `cap` ghosts = `2 * cap` rows).
     ghost_cap: u64
 }
@@ -1388,7 +1377,6 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.scrolling = false
     s.drifting = .Not
     s.bounds_settled = false
-    s.cell_medium = false
     s.exiting_from = 0u32
     s.fade_exit_count = 0u64
 }

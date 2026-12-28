@@ -36,7 +36,7 @@ fn field_scroll(view: Option<FieldView>, caret: f32, line_w: f32, room: f32, mar
 fn displayed_spot<Msg>(w: ui.Scene<Msg>, f: FieldBinding, x: f32) -> Option<(LineSpot, f32)> {
     if w.eph.aimed is .Some(a) && a.field == f.id && a.x == x { return .Some((a.spot, a.slide)) }
     let route = w.pointer_field_route(f.id)?
-    if !(route.kind is .SingleLine) || route.text_rev != f.text_rev { return .None }
+    if route.text_rev != f.text_rev { return .None }
     let df = w.pointer_displayed_field(route.target)?
     let slide = 0.0 - df.slide_dx
     let stops: [ui.authority.GlyphStop] = if w.routing.pointer_frozen { w.routing.pointer_routes.stops.view_of() } else { w.latch.routes().stops.view_of() }
@@ -72,7 +72,7 @@ fn press_field<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, x: f32, y: f32, had: Option
     let composing = w.eph.preedit is .Some(p) && p.field == id
     let placed = place_field_hit(mut w, id, x, had)
     let .Some(f) = current_field(w, id) else { return placed }
-    if !(f.kind is .SingleLine) || f.read_only { return placed }
+    if f.read_only { return placed }
     let .Some((spot, slide)) = displayed_spot(w, f, x) else { return placed }
     let clicks = w.eph.field_clicks.record(field_owner(w, id), 0u64, .Left, x, y, w.eph.input_ns)
     let at = spot.at.to_u64()
@@ -111,7 +111,7 @@ priv fn line_place<Msg>(w: ui.Scene<Msg>, f: FieldBinding) -> Option<(ui.Rect, f
     let i = f.node.to_u64()
     if i >= w.slab.shown.presented.len() || i >= w.slab.shown.style.len() { return .None }
     let st = w.slab.shown.style[i]
-    let tr = button_text_rect_in(w.slab.shown.presented[i], st.pad, w.slab.laid.is_cell_medium())
+    let tr = button_text_rect(w.slab.shown.presented[i], st.pad)
     let line_w = field_line_width(f, w.slab.v.field_stops.view_of())?
     .Some((tr, tr.x + field_align_offset(field_text_align(st, w.slab.v.decl.font[i]), tr.w, line_w, false)))
 }
@@ -207,7 +207,7 @@ fn menu_in_field<Msg>(mut w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
     let .Some(picked) = w.pick(.Control, x, y) else { return false }
     let id = ui.Id { bits: picked.target.owner.key }
     let .Some(f) = current_field(w, id) else { return false }
-    if !(f.kind is .SingleLine) || f.read_only || !(f.input_owner is .Scene) { return false }
+    if f.read_only { return false }
     let had: Option<ui.FieldSelection> = if w.eph.focus == id { prior_field_sel(w, id) } else { .None }
     ui.clear_pending_focus(mut w)
     let _ = w.eph.press_to(ui.Id.none())

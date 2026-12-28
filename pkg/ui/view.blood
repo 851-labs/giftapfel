@@ -1324,7 +1324,7 @@ pub fn View.on_click<Msg>(mut v: ui.View<Msg>, move msg: Msg) {
     let .Some(node) = last_scoped_node(v) else { return }
     let ix = node.to_u64()
     if v.decl.kind[ix] is ui.engine.Kind.Scroll { return }
-    if v.decl.kind[ix] is ui.engine.Kind.Button && v.decl.msg[ix] is .None && ui.engine.field_flags(v.decl, ix).1 {
+    if v.decl.kind[ix] is ui.engine.Kind.Button && v.decl.msg[ix] is .None && ui.engine.is_field_node(v.decl, ix) {
         return
     }
     match v.decl.msg[ix] {
@@ -1559,21 +1559,11 @@ pub struct FieldBinding {
     text_rev: u64
     first_stop: u32
     stop_count: u32
-    kind: ui.authority.FieldKind
     value_len: u32 = 0
     read_only: bool = false
-    pub input_owner: FieldBinding.InputOwner = .Scene
     editor: Option<EditorTarget> = .None
     /// `ImeCursor.active` while it has the keyboard.
     active: u32 = ui.IME_ON
-}
-
-/// Whether a declared field is edited by `Scene` (`View.field` / `View.text_field`) or by a
-/// native platform editor (`View.platform_field`).
-@derive(Copy, Eq, Show)
-pub enum FieldBinding.InputOwner {
-    Scene
-    Platform
 }
 
 pub struct FieldRequest {
@@ -1678,7 +1668,7 @@ pub fn mark_draggable_last<Msg>(mut v: ui.View<Msg>) -> bool {
     let ix = node.to_u64()
     let k = v.decl.kind[ix]
     if k is ui.engine.Kind.Scroll { return false }
-    if k is ui.engine.Kind.Button && v.decl.msg[ix] is .None && ui.engine.field_flags(v.decl, ix).1 {
+    if k is ui.engine.Kind.Button && v.decl.msg[ix] is .None && ui.engine.is_field_node(v.decl, ix) {
         return false
     }
     if !has_node_mark(v.decl, ix, .Draggable) {
@@ -2118,27 +2108,18 @@ fn View.sync_simple_field_owners<Msg>(mut v: View<Msg>, a: ui.authority.ControlR
 priv fn declare_text_field<Msg>(
     mut v: View<Msg>, key: str, label: str, w: Sizing, h: Sizing, font: Font, style_slot: u32, f: ui.TextField
 ) {
-    declare_field_styled(mut v, key, label, w, h, font, style_slot, f.value, f.selection, f.rev, .SingleLine, f.read_only)
+    declare_field_styled(mut v, key, label, w, h, font, style_slot, f.value, f.selection, f.rev, f.read_only)
     v.fields[v.fields.len() - 1].active = f.ime_active()
 }
 
 priv fn declare_field_styled<Msg>(mut v: View<Msg>, key: str, label: str, w: Sizing, h: Sizing, font: Font, style_slot: u32, text: str,
-    selection: ui.FieldSelection, rev: u64, kind: ui.authority.FieldKind, read_only: bool) {
-    declare_field_with_hint(
-        mut v, key, label, label, w, h, font, style_slot, text, selection, rev, kind, read_only,
-        .Scene,
-    )
-}
-
-priv fn declare_field_with_hint<Msg>(mut v: View<Msg>, key: str, label: str, hint: str, w: Sizing, h: Sizing, font: Font, style_slot: u32, text: str,
-    selection: ui.FieldSelection, rev: u64, kind: ui.authority.FieldKind, read_only: bool,
-    input_owner: ui.engine.FieldBinding.InputOwner) {
+    selection: ui.FieldSelection, rev: u64, read_only: bool) {
     v.decl.has_routes = true
     let id = scope_id(v).child(key)
     // An empty editable field displays its hint; read-only empties stay blank.
     // Branch directly around `put_id_styled` so a >23-byte heap `str` is borrowed instead of copied into a local.
     let node = if text.len == 0 && !read_only {
-        put_id_styled(mut v, id, .Button, w, h, 0.0, .None, hint, font, style_slot)
+        put_id_styled(mut v, id, .Button, w, h, 0.0, .None, label, font, style_slot)
     } else {
         put_id_styled(mut v, id, .Button, w, h, 0.0, .None, text, font, style_slot)
     }
@@ -2146,18 +2127,18 @@ priv fn declare_field_with_hint<Msg>(mut v: View<Msg>, key: str, label: str, hin
     std.buf.push_str(mut v.decl.bytes.items, label)
     let value_len = text.len.to_u32()
     v.decl.marks.push(ui.engine.Mark {
-        node, multiline_field: kind is .MultiLine, field_label: .Some((at, label.len().to_u32()))
+        node, field_label: .Some((at, label.len().to_u32()))
         flags: if read_only { READ_ONLY } else { 0u8 }
         value_at: v.decl.text_at[node.to_u64()], value_len
     })
     // A probe measures too, so there never is a field whose letters nobody knows the places of.
     let first_stop = v.field_stops.len()
-    if kind is .SingleLine && value_len > 0u32 {
+    if value_len > 0u32 {
         v.reads_measure = true
         if v.measure.line_stops(text, font, mut v.field_stops) { v.measure_miss = true }
     }
     v.fields.push(ui.engine.FieldBinding {
-        node, id, selection, text_rev: rev, kind, value_len, read_only, input_owner,
+        node, id, selection, text_rev: rev, value_len, read_only,
         first_stop: first_stop.to_u32(), stop_count: (v.field_stops.len() - first_stop).to_u32(),
     })
 }
@@ -2183,21 +2164,6 @@ priv fn resolve_field_slot_font(d: ui.engine.Decl, spec: ui.FieldSpec) -> (u32, 
         .None => if slot.to_u64() < d.styles.len() { d.styles[slot.to_u64()].font } else { Font.body() }
     }
     (slot, font)
-}
-
-/// Declare a field whose platform editor owns input and selection.
-/// The scene still paints its text while it is not focused.
-pub fn View.platform_field<Msg>(mut v: View<Msg>, key: str, label: str, value: str,
-    selection: ui.FieldSelection, rev: u64, multiline: bool, spec: ui.FieldSpec) {
-    v.platform_field_with_hint(key, label, label, value, selection, rev, multiline, spec)
-}
-
-/// Keep the accessible field name separate from its empty-state example.
-pub fn View.platform_field_with_hint<Msg>(mut v: View<Msg>, key: str, label: str, hint: str, value: str,
-    selection: ui.FieldSelection, rev: u64, multiline: bool, spec: ui.FieldSpec) {
-    let (slot, font) = resolve_field_slot_font(v.decl, spec)
-    declare_field_with_hint(mut v, key, label, hint, spec.w, spec.h, font, slot, value, selection, rev,
-        if multiline { .MultiLine } else { .SingleLine }, false, .Platform)
 }
 
 priv fn text_field_declare<Msg>(mut v: View<Msg>, key: str, label: str, f: ui.TextField, spec: ui.FieldSpec) -> Option<ui.FieldChange> {
@@ -2230,7 +2196,7 @@ priv fn take_field_change<Msg>(mut v: View<Msg>, f: ui.TextField) -> Option<ui.F
         if request.route.target.owner.key == v.last_id().bits {
             v.probe_target_seen = true
             if !f.read_only
-                && request.route.kind is .SingleLine && f.accepts(request.route.text_rev, request.change) {
+                && f.accepts(request.route.text_rev, request.change) {
                 let pending = move v.request
                 v.request = .None
                 if pending is .Some(item) { return .Some(move item.change) }
@@ -2673,7 +2639,7 @@ pub fn View.system_symbol_styled<Msg>(mut v: ui.View<Msg>, key: str, symbol: str
 /// Sends `msg` when `key` is pressed with exactly `mods` held. Key order is matching `View.on_key`
 /// on the focused node, then `View.on_input` (unless it returns `.Pass`), then an
 /// admitted, unoccluded, focused scene-edited single-line field's typing and editing keys (not
-/// behind a full-viewport modal, and excluding `View.platform_field`), then `View.key`, then the
+/// behind a full-viewport modal), then `View.key`, then the
 /// remaining toolkit defaults (`Tab` focus traversal, `Enter` or `Space` button activation,
 /// `Escape` selection collapse, and caret keys on non-editable text). Claimed field keys are
 /// unmodified or shifted `Space` and non-function-key `Char`, `ui.edit_key` move, delete,
@@ -2760,7 +2726,6 @@ pub struct Mark {
     level: u8 = 0
     /// Its place from 1, and how many there are.
     place: Option<(u32, u32)> = Option.None
-    multiline_field: bool = false
     field_label: Option<(u32, u32)> = Option.None
     decorative: bool = false
     draggable: bool = false

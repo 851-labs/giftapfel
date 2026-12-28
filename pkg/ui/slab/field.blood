@@ -49,7 +49,7 @@ fn compose_preedit(decl: ui.engine.Decl, fields: [ui.engine.FieldBinding], eph: 
     let len = field_span_avail(marked, 0u32, pre.len)
     if len == 0u32 { return }
     for f in fields {
-        if f.id != pre.field || !(f.kind is .SingleLine) || f.node.to_u64() >= decl.len() { continue }
+        if f.id != pre.field || f.node.to_u64() >= decl.len() { continue }
         let (anchor, head, focused) = field_ends(f, eph)
         if !focused { return }
         let bytes: [u8] = decl.bytes.view_of()
@@ -252,7 +252,7 @@ fn roll_field_drop<Msg>(mut w: ui.Scene<Msg>) {
     let .Some(f) = current_field(w, d.field) else { return }
     let i = f.node.to_u64()
     if i >= w.slab.shown.presented.len() || i >= w.slab.shown.style.len() { return }
-    let tr = button_text_rect_in(w.slab.shown.presented[i], w.slab.shown.style[i].pad, w.slab.laid.is_cell_medium())
+    let tr = button_text_rect(w.slab.shown.presented[i], w.slab.shown.style[i].pad)
     let .Some(line_w) = field_line_width(f, w.slab.v.field_stops.view_of()) else { return }
     let most = std.num.max<f32>(line_w - field_room(tr), 0.0)
     let edge = std.num.min<f32>(DROP_EDGE, tr.w * 0.2)
@@ -285,10 +285,9 @@ pub fn refresh_field_chrome(decl: ui.engine.Decl, fields: [ui.engine.FieldBindin
         let i = f.node.to_u64()
         if i >= shown.presented.len() || i >= decl.len() || i >= shown.style.len() { continue }
         let at = shown.presented[i]
-        if !(f.kind is .SingleLine) { continue }
         let st = shown.style[i]
         let caret_color = field_caret_color(decl, shown.style.view_of(), i)
-        let tr = button_text_rect_in(at, st.pad, laid.is_cell_medium())
+        let tr = button_text_rect(at, st.pad)
         let value_len = f.value_len
         let text_at = decl.text_at[i]
         let bytes: [u8] = decl.bytes.view_of()
@@ -439,7 +438,7 @@ fn current_span<Msg>(w: ui.Scene<Msg>, field: ui.Id) -> Option<(u32, u32)> {
 fn focused_single_field<Msg>(w: ui.Scene<Msg>) -> Option<FieldBinding> {
     let .Some(caret) = w.eph.caret else { return .None }
     let .Some(f) = current_field(w, caret.field) else { return .None }
-    if f.kind is .SingleLine && !f.read_only { .Some(f) } else { .None }
+    if !f.read_only { .Some(f) } else { .None }
 }
 
 @budget(max_heap_allocs: 0)
@@ -505,7 +504,7 @@ priv fn deferred_selection_step<Msg>(scene: ui.Scene<Msg>) -> DeferredSelectionS
     if id.is_none() || deferred.owner.key != id.bits { return .Discard }
     if field_busy_local(scene, id) { return .Keep }
     let .Some(field) = current_field(scene, id) else { return .Discard }
-    if !(field.kind is .SingleLine) || field.read_only { return .Discard }
+    if field.read_only { return .Discard }
     if field_owner(scene, id) != deferred.owner || field.text_rev != deferred.text_rev {
         return .Discard
     }
@@ -555,7 +554,6 @@ fn reconcile_field_selection<Msg>(mut w: ui.Scene<Msg>) -> bool {
     let id = w.eph.focus
     if id.is_none() { return false }
     let .Some(f) = current_field(w, id) else { return false }
-    if !(f.kind is .SingleLine) { return false }
     if f.read_only {
         let changed = false
         if w.eph.caret is .Some(c) && c.field == id { w.eph.caret = .None; changed = true }
@@ -649,7 +647,7 @@ fn field_change_at<Msg>(w: ui.Scene<Msg>,
 fn mirror_direct_field_selection<Msg>(mut w: ui.Scene<Msg>, field: ui.Id, owner_before: ui.authority.Owner) {
     if w.eph.focus != field || field_owner(w, field) != owner_before { return }
     let .Some(fresh) = current_field(w, field) else { return }
-    if !(fresh.kind is .SingleLine) || fresh.read_only { return }
+    if fresh.read_only { return }
     let next = DeclaredSelection {
         owner: owner_before
         text_rev: fresh.text_rev
@@ -671,7 +669,7 @@ fn finish_field_change<Msg>(mut w: ui.Scene<Msg>, field: ui.Id, operation: ui.Fi
     owner_before: ui.authority.Owner, prev_decl: Option<DeclaredSelection>) {
     if w.eph.focus != field || field_owner(w, field) != owner_before { return }
     if current_field(w, field) is .Some(fresh) {
-        if !(fresh.kind is .SingleLine) || fresh.read_only { return }
+        if fresh.read_only { return }
         let next = DeclaredSelection {
             owner: owner_before
             text_rev: fresh.text_rev
@@ -817,7 +815,6 @@ pub fn host_clipboard_write(host: u64, text: str) -> bool needs { ui.WindowHost 
 fn host_write_selection<Msg>(mut w: ui.Scene<Msg>, host: u64, id: ui.Id) -> ui.HostClip needs { ui.WindowHost } {
     let _ = flush_deferred_selection(mut w)
     let .Some(r) = w.field_route(id) else { return .Rejected }
-    if !(r.kind is .SingleLine) { return .Rejected }
     let .Some(sel_text) = field_selection_text(w, id) else { return .Rejected }
     if !host_clipboard_write(host, sel_text) { return .Rejected }
     w.clipboard = move sel_text
@@ -988,7 +985,7 @@ fn field_commit<Msg>(mut w: ui.Scene<Msg>, text: str, composed: bool) -> CommitP
 @budget(max_heap_allocs: 0)
 fn place_field_focus<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, entry: FieldEntry) -> bool {
     let .Some(f) = current_field(w, id) else { return false }
-    if !(f.kind is .SingleLine) || f.read_only { return false }
+    if f.read_only { return false }
     let owner = field_owner(w, id)
     w.eph.focus_owner = .Some(owner)
     ack_declared_selection(mut w, owner, f)
@@ -1023,7 +1020,6 @@ priv fn clamp_field_offset(bytes: [u8], at: u32, len: u32, pos: u64) -> u32 {
 fn prior_field_sel<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<ui.FieldSelection> {
     if id.is_none() { return .None }
     let f = current_field(w, id)?
-    if !(f.kind is .SingleLine) { return .None }
     let raw = input_selection(w, id, f)
     let .Some(span) = current_span(w, id) else { return .Some(f.selection) }
     let bytes: [u8] = if w.staged { w.draft.decl.bytes.view_of() } else { w.slab.v.decl.bytes.view_of() }
@@ -1039,7 +1035,7 @@ fn prior_field_sel<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<ui.FieldSelection
 @budget(max_heap_allocs: 0)
 fn place_field_hit<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, x: f32, keep: Option<ui.FieldSelection>) -> bool {
     let .Some(f) = current_field(w, id) else { return false }
-    if !(f.kind is .SingleLine) || f.read_only { return false }
+    if f.read_only { return false }
     let owner = field_owner(w, id)
     let acquiring = match w.eph.declared_selection {
         .Some(d) => d.owner != owner

@@ -6,54 +6,20 @@
 /// cache hits need neither call. `Laid.probes` counts calls to the text system.
 namespace ui.engine
 
-/// Horizontal and vertical room a button keeps around its label in point-based media.
+/// Horizontal and vertical room a button keeps around its label.
 pub const BUTTON_PAD_X: f32 = 8.0
 pub const BUTTON_PAD_Y: f32 = 4.0
-/// Vertical chrome inset for a multiline editor field (16 pt body line + 2 * 9 pt = 34 pt single-line floor).
-pub const FIELD_PAD_Y: f32 = 9.0
-
-/// Horizontal and vertical room a button keeps around its label in cell-based (terminal) media.
-pub const CELL_BUTTON_PAD_X: f32 = 1.0
-pub const CELL_BUTTON_PAD_Y: f32 = 0.0
-
 @budget(max_heap_allocs: 0)
-priv fn is_cell_medium(ink: ui.engine.GlyphMetrics, font: ui.Font) -> bool {
-    let sc = font.effective_scale()
-    (ink.h > 0.0 && ink.h <= 1.0 && ink.base == ink.h) || (sc > 0.0 && ink.h > 0.0 && ink.h / sc <= 2.0)
+priv fn button_pad(style_pad: ui.Insets) -> ui.Insets {
+    if style_pad.specified { style_pad } else { ui.Insets.xy(BUTTON_PAD_X, BUTTON_PAD_Y) }
 }
 
+/// Whether node `i` is a text field.
 @budget(max_heap_allocs: 0)
-priv fn button_pad(style_pad: ui.Insets, ink: ui.engine.GlyphMetrics, font: ui.Font) -> ui.Insets {
-    if style_pad.specified { style_pad }
-    else if is_cell_medium(ink, font) { ui.Insets.xy(CELL_BUTTON_PAD_X, CELL_BUTTON_PAD_Y) }
-    else { ui.Insets.xy(BUTTON_PAD_X, BUTTON_PAD_Y) }
-}
-
-@budget(max_heap_allocs: 0)
-priv fn editor_pad(style_pad: ui.Insets, ink: ui.engine.GlyphMetrics, font: ui.Font) -> ui.Insets {
-    if style_pad.specified { style_pad }
-    else if is_cell_medium(ink, font) { ui.Insets.xy(CELL_BUTTON_PAD_X, CELL_BUTTON_PAD_Y) }
-    else { ui.Insets.xy(BUTTON_PAD_X, FIELD_PAD_Y) }
-}
-
-/// Returns `(multiline, any_field)` for node `i` in a single pass over `decl.marks`.
-@budget(max_heap_allocs: 0)
-fn field_flags(decl: ui.engine.Decl, i: u64) -> (bool, bool) {
-    if !decl.has_routes || decl.marks.len() == 0u64 || decl.msg[i] is .Some(_) { return (false, false) }
-    let any = false
-    for mk in decl.marks {
-        if mk.node.to_u64() == i {
-            if mk.multiline_field { return (true, true) }
-            if mk.field_label is .Some(_) { any = true }
-        }
-    }
-    (false, any)
-}
-
-@budget(max_heap_allocs: 0)
-pub fn is_multiline_field(decl: ui.engine.Decl, i: u64) -> bool {
-    let (is_ml, _) = field_flags(decl, i)
-    is_ml
+fn is_field_node(decl: ui.engine.Decl, i: u64) -> bool {
+    if !decl.has_routes || decl.msg[i] is .Some(_) { return false }
+    for mk in decl.marks { if mk.node.to_u64() == i && mk.field_label is .Some(_) { return true } }
+    false
 }
 
 /// First baseline below the top of node `j` at height `h`, matching painted text runs.
@@ -72,12 +38,12 @@ priv fn resolved_base_at(decl: ui.engine.Decl, heights: Vec<ui.Sizing>, laid: ui
         let pad = pad_of(decl, j)
         let text_trim = decl.styles[decl.style[j].to_u64()].text_trim
         let is_btn = kind is ui.engine.Kind.Button
-        let tr = if is_btn { button_text_rect_in(ui.Rect.new(0.0, 0.0, 0.0, h), pad, laid.cell_medium) }
+        let tr = if is_btn { button_text_rect(ui.Rect.new(0.0, 0.0, 0.0, h), pad) }
             else { ui.Rect.new(0.0, ui.nonneg_f32(pad.top), 0.0, ui.nonneg_f32(h - pad_y(pad))) }
         if cap > 0.0 { return tr.y + (tr.h + cap) * 0.5 }
         let size_pt = decl.font[j].effective_pt()
-        let (is_ml, is_field) = if is_btn { field_flags(decl, j) } else { (false, false) }
-        let single = (is_field && !is_ml)
+        let is_field = is_btn && is_field_node(decl, j)
+        let single = is_field
             || (size_pt > 0.0 && tr.h <= size_pt * ui.engine.RUN_WRAP_HEIGHT_RATIO)
             || (text_trim == .Cap && !is_field)
         return if single { laid.base[j] + (tr.h - lh) * 0.5 } else { laid.base[j] }
@@ -151,38 +117,12 @@ priv fn span_has_newline(decl: ui.engine.Decl, i: u64) -> bool {
     false
 }
 
-@budget(max_heap_allocs: 0)
-priv fn text_rect_with_default(at: ui.Rect, pad: ui.Insets, def_x: f32, def_y: f32) -> ui.Rect {
-    if !pad.specified { return at.inset_xy(def_x, def_y) }
-    ui.Rect.new(at.x + ui.nonneg_f32(pad.left), at.y + ui.nonneg_f32(pad.top),
-        ui.nonneg_f32(at.w - pad_x(pad)), ui.nonneg_f32(at.h - pad_y(pad)))
-}
-
-/// Medium-aware inner label rect for a button or single-line field (matching `button_pad`).
-@budget(max_heap_allocs: 0)
-fn button_text_rect_in(at: ui.Rect, pad: ui.Insets, cell: bool) -> ui.Rect {
-    if cell { text_rect_with_default(at, pad, CELL_BUTTON_PAD_X, CELL_BUTTON_PAD_Y) }
-    else { text_rect_with_default(at, pad, BUTTON_PAD_X, BUTTON_PAD_Y) }
-}
-
-/// Medium-aware inner content rect for a multiline editor (matching `editor_pad`).
-@budget(max_heap_allocs: 0)
-fn editor_text_rect_in(at: ui.Rect, pad: ui.Insets, cell: bool) -> ui.Rect {
-    if cell { text_rect_with_default(at, pad, CELL_BUTTON_PAD_X, CELL_BUTTON_PAD_Y) }
-    else { text_rect_with_default(at, pad, BUTTON_PAD_X, FIELD_PAD_Y) }
-}
-
-/// Match the custom label insets used by button measurement. A trailing accessory
-/// can share the press target without covering the end of a long label.
+/// The rect of the label in a button or a text field, inside its insets.
 @budget(max_heap_allocs: 0)
 pub fn button_text_rect(at: ui.Rect, pad: ui.Insets) -> ui.Rect {
-    button_text_rect_in(at, pad, false)
-}
-
-/// Match the custom content insets used by multiline editor measurement (`FIELD_PAD_Y = 9.0`).
-@budget(max_heap_allocs: 0)
-pub fn editor_text_rect(at: ui.Rect, pad: ui.Insets) -> ui.Rect {
-    editor_text_rect_in(at, pad, false)
+    if !pad.specified { return at.inset_xy(BUTTON_PAD_X, BUTTON_PAD_Y) }
+    ui.Rect.new(at.x + ui.nonneg_f32(pad.left), at.y + ui.nonneg_f32(pad.top),
+        ui.nonneg_f32(at.w - pad_x(pad)), ui.nonneg_f32(at.h - pad_y(pad)))
 }
 
 @inline(always)
@@ -568,7 +508,7 @@ priv fn fit_w<T: ui.engine.TextSystem>(decl: ui.engine.Decl, widths: Vec<ui.Sizi
             laid.nat[i].h = nat_h
             let cap = if text_trim == ui.TextTrim.Cap && ink.cap > 0.0 { ink.cap } else { 0.0 }
             laid.cap[i] = cap
-            laid.line_h[i] = if cap == 0.0 && !multi && !is_cell_medium(ink, decl.font[i]) { ink.h } else { 0.0 }
+            laid.line_h[i] = if cap == 0.0 && !multi { ink.h } else { 0.0 }
             laid.base[i] = ui.nonneg_f32(pad.top) + if cap > 0.0 { (ui.nonneg_f32(nat_h - pad_y(pad)) + cap) * 0.5 } else { ink.base }
             ink.w + px
         }
@@ -576,16 +516,15 @@ priv fn fit_w<T: ui.engine.TextSystem>(decl: ui.engine.Decl, widths: Vec<ui.Sizi
             let ink = line_ink(decl, i, t, mut laid)
             laid.line[i] = ink.w
             let text_trim = decl.styles[decl.style[i].to_u64()].text_trim
-            let (is_ml, is_field) = field_flags(decl, i)
-            let cell = is_cell_medium(ink, decl.font[i])
-            let bp = if is_ml { editor_pad(pad, ink, decl.font[i]) } else { button_pad(pad, ink, decl.font[i]) }
+            let is_field = is_field_node(decl, i)
+            let bp = button_pad(pad)
             let pt = ui.nonneg_f32(bp.top)
             let pb = ui.nonneg_f32(bp.bottom)
             let nat_h = clamp_h(decl, i, fixed_or(heights[i], ink.h + pt + pb))
             laid.nat[i].h = nat_h
-            let cap = if text_trim == ui.TextTrim.Cap && ink.cap > 0.0 && !cell && !is_field { ink.cap } else { 0.0 }
+            let cap = if text_trim == ui.TextTrim.Cap && ink.cap > 0.0 && !is_field { ink.cap } else { 0.0 }
             laid.cap[i] = cap
-            laid.line_h[i] = if cap == 0.0 && !is_ml && !cell { ink.h } else { 0.0 }
+            laid.line_h[i] = if cap == 0.0 { ink.h } else { 0.0 }
             laid.base[i] = pt + if cap > 0.0 { (ui.nonneg_f32(nat_h - pt - pb) + cap) * 0.5 } else { ink.base }
             ink.w + ui.nonneg_f32(bp.left) + ui.nonneg_f32(bp.right)
         }
@@ -849,17 +788,7 @@ priv fn grow_w<T: ui.engine.TextSystem>(decl: ui.engine.Decl, widths: Vec<ui.Siz
             let room = if unnarrowed && px > 0.0 { more(inner_w, widest(decl, i, laid)) } else { inner_w }
             stretch_w(decl, widths, i, x0, room, ui.Align.Start, mut laid)
         }
-        ui.engine.Kind.Button => {
-            if !(heights[i] is ui.Sizing.Fixed { pt: _ }) && decl.text_len[i] != 0u32 && is_multiline_field(decl, i) {
-                let ep = editor_pad(pad, ui.engine.GlyphMetrics { w: laid.line[i], h: laid.nat[i].h, base: laid.base[i] }, decl.font[i])
-                let text_w = ui.nonneg_f32(r.w - pad_x(ep))
-                if (!unnarrowed && text_w < laid.line[i]) || span_has_newline(decl, i) {
-                    let ink = probe(decl, i, t, mut laid, Option<f32>.Some { value: text_w })
-                    laid.nat[i].h = clamp_h(decl, i, fixed_or(heights[i], ink.h + pad_y(ep)))
-                }
-            }
-        }
-        ui.engine.Kind.Spacer | ui.engine.Kind.Icon | ui.engine.Kind.Surface { slot: _ } => ()
+        ui.engine.Kind.Button | ui.engine.Kind.Spacer | ui.engine.Kind.Icon | ui.engine.Kind.Surface { slot: _ } => ()
     }
     // Reflect direct children before descending. Each child's own direction controls
     // its contents, including an LTR island in an RTL row.
@@ -1245,7 +1174,6 @@ fn init_axes(decl: Decl, mut laid: Laid) {
     laid.cap.clear()
     laid.line_h.clear()
     laid.track_w.clear()
-    laid.cell_medium = false
     for i in 0..n {
         laid.nat.push(ui.Size { w: 0.0, h: 0.0 })
         laid.target.push(ui.Rect.zero())
@@ -1258,21 +1186,12 @@ fn init_axes(decl: Decl, mut laid: Laid) {
     for c in 0..decl.tracks.len() { laid.track_w.push(0.0) }
 }
 
-/// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
-/// Reports whether the active text system uses cell-based (terminal) metrics at body font size.
-@budget(max_heap_allocs: 0)
-fn detect_cell_medium<T: TextSystem>(t: T) -> bool needs { HostTextOps } {
-    let body = ui.Font.body()
-    is_cell_medium(text_empty(t, body), body)
-}
-
 fn place_axes<T: TextSystem>(decl: Decl, widths: Vec<ui.Sizing>, heights: Vec<ui.Sizing>,
     vw: f32, vh: f32, t: T, mut laid: Laid) needs { HostTextOps } {
     let n = decl.len()
     init_axes(decl, mut laid)
     for k in 0..n { fit_w(decl, widths, heights, n - 1 - k, t, mut laid) }
     if n > 0 {
-        laid.cell_medium = detect_cell_medium(t)
         laid.target[0] = ui.Rect.new(0.0, 0.0, ui.nonneg_f32(vw), ui.nonneg_f32(vh))
         for i in 0..n { grow_w(decl, widths, heights, i, t, mut laid) }
         for k in 0..n { fit_h(decl, heights, n - 1 - k, mut laid) }

@@ -636,7 +636,6 @@ priv fn make_field_binding(node: u32, id: ui.Id, editor: Option<ui.engine.Editor
         text_rev: 1u64
         first_stop: 0u32
         stop_count: 0u32
-        kind: ui.authority.FieldKind.SingleLine
         value_len: 0u32
         read_only: false
         editor

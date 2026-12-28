@@ -104,9 +104,6 @@ pub struct Region {
     r_bl: f32 = 0.0
 }
 
-@derive(Copy, Eq)
-pub enum FieldKind { SingleLine, MultiLine }
-
 /// A caret place `x` in a line, and the edges `lo` and `hi` of the letter after it. In text of two
 /// directions the letter need not begin at `x`. The last stop has no letter.
 @derive(Copy)
@@ -117,7 +114,6 @@ pub struct GlyphStop { byte: u64, x: f32, lo: f32 = 0.0, hi: f32 = 0.0 }
 @derive(Copy, Eq)
 pub struct FieldRoute {
     target: Target
-    kind: FieldKind
     text_rev: u64
     first_stop: u32 = 0
     stop_count: u32 = 0

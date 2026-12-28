@@ -41,7 +41,7 @@ fn control(key: u64) -> Target {
 fn projection(rev: u64, width: f32, target: Target) -> RouteTable {
     let frame = RouteTable { stamp: Stamp { window: 7, rev } }
     frame.rows.push(Region { x: 0.0, y: 0.0, w: width, h: 10.0, target: .Some(target) })
-    frame.fields.push(FieldRoute { target, kind: .SingleLine, text_rev: rev + 40, stop_count: 1 })
+    frame.fields.push(FieldRoute { target, text_rev: rev + 40, stop_count: 1 })
     frame.stops.push(GlyphStop { byte: 5, x: width })
     frame
 }
@@ -336,11 +336,11 @@ test "prepare refuses foreign windows, stale revisions, mismatched fields and in
     assert !l.prepare(mut foreign)
     let mismatched = projection(5, 9.0, target)
     mismatched.fields.clear()
-    mismatched.fields.push(FieldRoute { target: control(99), kind: .SingleLine, text_rev: 1, stop_count: 1 })
+    mismatched.fields.push(FieldRoute { target: control(99), text_rev: 1, stop_count: 1 })
     assert !l.prepare(mut mismatched)
     let span = projection(6, 9.0, target)
     span.fields.clear()
-    span.fields.push(FieldRoute { target, kind: .MultiLine, text_rev: 1, first_stop: 1, stop_count: 2 })
+    span.fields.push(FieldRoute { target, text_rev: 1, first_stop: 1, stop_count: 2 })
     assert !l.prepare(mut span)
     let off_window = projection(7, 9.0, target)
     off_window.rows.clear()
@@ -351,7 +351,7 @@ test "prepare refuses foreign windows, stale revisions, mismatched fields and in
     assert l.routes().stops.len() == 1
     assert pick(l.routes(), .Control, 45.0, 5.0) == .Some(Pick { stamp: s1.stamp, target })
     assert lookup(l.routes(), 10) == .Some(Pick { stamp: s1.stamp, target })
-    assert field_route(l.routes(), Pick { stamp: s1.stamp, target }) is .Some(FieldRoute { kind: .SingleLine, .. })
+    assert field_route(l.routes(), Pick { stamp: s1.stamp, target }) is .Some(FieldRoute { .. })
 }
 
 test "dropped and reordered confirmations never change the visible frame" {
@@ -485,7 +485,7 @@ test "a displaced preparation returns cleared, window-matched storage that is re
     assert second.rows.len() == 0u64
     first.stamp = Stamp { window: 7, rev: 3 }
     first.rows.push(Region { x: 0.0, y: 0.0, w: 20.0, h: 10.0, target: .Some(target) })
-    first.fields.push(FieldRoute { target, kind: .MultiLine, text_rev: 9, stop_count: 1 })
+    first.fields.push(FieldRoute { target, text_rev: 9, stop_count: 1 })
     first.stops.push(GlyphStop { byte: 2, x: 4.0 })
     assert l.prepare(mut first)
     let s3 = Submission { stamp: Stamp { window: 7, rev: 3 }, device_gen: 6, fence: 40 }
@@ -493,7 +493,7 @@ test "a displaced preparation returns cleared, window-matched storage that is re
     assert l.confirm(s3, .Displayed)
     assert l.routes().stamp == s3.stamp
     let p = Pick { stamp: s3.stamp, target }
-    assert field_route(l.routes(), p) is .Some(FieldRoute { kind: .MultiLine, text_rev: 9, .. })
+    assert field_route(l.routes(), p) is .Some(FieldRoute { text_rev: 9, .. })
     assert field_route(l.routes(), Pick { stamp: Stamp { window: 7, rev: 2 }, ..p }) is .None
     assert field_route(l.routes(), Pick { target: Target { epoch: 4, ..target }, ..p }) is .None
 }
@@ -915,7 +915,6 @@ priv fn exercise_authority_latch_zero_alloc(
     assert !latch.prepare(mut invalid_frame)
     invalid_frame.fields[0] = FieldRoute {
         target: back_target
-        kind: .SingleLine
         text_rev: 1
         first_stop: 0
         stop_count: 2
@@ -971,14 +970,12 @@ test "authority latch entry points perform zero heap allocations" {
     // Reverse field order relative to rows so frame_ok takes its field_projected fallback scan.
     first_frame.fields.push(FieldRoute {
         target: front_target
-        kind: .SingleLine
         text_rev: 1
         first_stop: 0
         stop_count: 1
     })
     first_frame.fields.push(FieldRoute {
         target: back_target
-        kind: .MultiLine
         text_rev: 2
         first_stop: 1
         stop_count: 1
@@ -990,7 +987,6 @@ test "authority latch entry points perform zero heap allocations" {
     let invalid_frame = projection(4, 20.0, back_target)
     invalid_frame.fields[0] = FieldRoute {
         target: control(99)
-        kind: .SingleLine
         text_rev: 1
         stop_count: 1
     }
@@ -1112,10 +1108,10 @@ test "authority picking and admission entry points perform zero heap allocations
         x: 0.0, y: 0.0, w: 0.0, h: 10.0, lane: .Control, target: .Some(front_right.target)
     })
     frame.fields.push(FieldRoute {
-        target: back_right.target, kind: .SingleLine, text_rev: 1, stop_count: 1
+        target: back_right.target, text_rev: 1, stop_count: 1
     })
     frame.fields.push(FieldRoute {
-        target: front_right.target, kind: .MultiLine, text_rev: 2, first_stop: 1, stop_count: 1
+        target: front_right.target, text_rev: 2, first_stop: 1, stop_count: 1
     })
     frame.stops.push(GlyphStop { byte: 0, x: 0.0 })
     frame.stops.push(GlyphStop { byte: 3, x: 12.0 })

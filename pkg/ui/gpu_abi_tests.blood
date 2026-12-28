@@ -605,11 +605,6 @@ priv fn trim_app_draw(s: TrimApp, mut v: ui.View<TrimMsg>) {
         v.text_box("wrap_narrow", "A very long heading that would otherwise wrap onto two lines", .Fixed(40.0), .Hug, ui.StyleId.none())
         v.text_box("cap_tall", "A very long heading that overflows single line", .Fixed(40.0), .Fixed(100.0), cap_st)
         v.text_field("single", "S", s.f, ui.FieldSpec { w: .Fixed(120.0), h: .Fixed(28.0), style: cap_st }, trim_edit)
-        v.button_box("multi", "hello multiline", .Fixed(120.0), .Fixed(60.0), cap_st, TrimMsg.Noop)
-        let mi = v.decl.len() - 1
-        // Multiline editors leave `decl.msg` unset (matching `View.editor_in` / `is_multiline_field`).
-        v.decl.msg[mi] = Option<u32>.None
-        v.decl.marks.push(ui.engine.Mark { node: mi.to_u32(), multiline_field: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
         v.row("brow", ui.Box { h: .Hug, gap: 4.0, align: ui.Align.Baseline }, |mut v| {
             v.text("b_plain", "Hg", ui.StyleId.none())
             v.text("b_cap", "Hg", cap_st)
@@ -617,7 +612,7 @@ priv fn trim_app_draw(s: TrimApp, mut v: ui.View<TrimMsg>) {
     })
 }
 
-test "TextTrim.Cap omits RUN_TRIM_CAP on single-line and multiline fields, skips wrap" {
+test "TextTrim.Cap omits RUN_TRIM_CAP on fields and skips the wrap" {
     let app = TrimApp { f: ui.TextField {} }
     app.f.set("hello")
     let w = ui.Scene.open<TrimMsg>(32, 200.0, 400.0)
@@ -629,8 +624,6 @@ test "TextTrim.Cap omits RUN_TRIM_CAP on single-line and multiline fields, skips
     let cap_i = (w.slab.v.decl.find(root.child("cap_narrow")) ?? 0u32).to_u64()
     let wrap_i = (w.slab.v.decl.find(root.child("wrap_narrow")) ?? 0u32).to_u64()
     let tall_i = (w.slab.v.decl.find(root.child("cap_tall")) ?? 0u32).to_u64()
-    let multi_i = (w.slab.v.decl.find(root.child("multi")) ?? 0u32).to_u64()
-    assert ui.engine.is_multiline_field(w.slab.v.decl, multi_i)
     let brow = root.child("brow")
     let bp_i = (w.slab.v.decl.find(brow.child("b_plain")) ?? 0u32).to_u64()
     let bc_i = (w.slab.v.decl.find(brow.child("b_cap")) ?? 0u32).to_u64()
@@ -644,7 +637,6 @@ test "TextTrim.Cap omits RUN_TRIM_CAP on single-line and multiline fields, skips
     ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, ui.tokens.Theme.Dark, mut sh.core.fb)
     let seen_cap = 0u64
     let seen_single_trim = false
-    let seen_multi_trim = false
     let bytes: [u8] = w.slab.v.decl.bytes.view_of()
     for r in sh.core.fb.runs {
         let lo = r.byte_off.to_u64()
@@ -654,11 +646,9 @@ test "TextTrim.Cap omits RUN_TRIM_CAP on single-line and multiline fields, skips
         if hi <= bytes.len {
             let txt = std.text.from_utf8_lossy(bytes[lo..hi])
             if txt == "hello" && has_trim { seen_single_trim = true }
-            if txt == "hello multiline" && has_trim { seen_multi_trim = true }
         }
     }
-    assert seen_cap == 3u64 && !seen_single_trim && !seen_multi_trim
-
+    assert seen_cap == 3u64 && !seen_single_trim
 }
 
 test "wrapping ClipIndex.reset at u32 MAX clears slots and restarts generation at 1" {
@@ -1380,8 +1370,6 @@ priv fn tall_field_draw(s: TallFieldApp, mut v: ui.View<TallFieldMsg>) {
         v.field("dbl", "Dbl", "DblVal", dbl_spec, { move _t => .Edit })
         v.spacer("dbl_gap", .Fixed(10.0), .Fixed(40.0))
         v.text_box("plain", "PlainTall", .Fixed(160.0), .Fixed(80.0), ui.StyleId.none())
-        let ml_spec = ui.FieldSpec { w: .Fixed(160.0), h: .Fixed(80.0) }
-        v.platform_field("multi", "Multi", "MultiTall", sel, 0u64, true, ml_spec)
         if s.open {
             let fade_st = v.style(ui.Style { fade_exit: true })
             let card_box = ui.Box { style: fade_st, w: .Fixed(340.0), h: .Fixed(340.0), gap: 4.0 }
@@ -1391,7 +1379,6 @@ priv fn tall_field_draw(s: TallFieldApp, mut v: ui.View<TallFieldMsg>) {
                 v.field("ghost_half", "GH", "GhostHalf", half_spec, { move _t => .Edit })
                 v.field("ghost_dbl", "GD", "GhostDbl", dbl_spec, { move _t => .Edit })
                 v.spacer("gd_gap", .Fixed(10.0), .Fixed(40.0))
-                v.platform_field("ghost_ml", "GM", "GhostMulti", sel, 0u64, true, ml_spec)
             }
         }
     }
@@ -1533,17 +1520,12 @@ test "tall single-line field stays centered, unwrapped, and baseline-aligned" {
     let dbl_rc = std.simd.f32x4.to_array(dbl.rect)
     assert (dbl_rc[3u64] - body_pt * 2.0 * 2.0).abs() < 0.001
 
-    // Non-field tall text and multiline fields keep the wrapped path.
+    // Tall text outside of fields keeps the wrapped path.
     let .Some(plain) = find_run_by_text(bytes, runs, "PlainTall") else { assert false; return }
     let plain_rc = std.simd.f32x4.to_array(plain.rect)
     let plain_pt = plain.size_milli.to_f32() / 16.0
     assert ui.engine.text_run_is_wrapped(plain.align, plain_pt, plain_rc[3u64])
-    let .Some(multi) = find_run_by_text(bytes, runs, "MultiTall") else { assert false; return }
-    let multi_rc = std.simd.f32x4.to_array(multi.rect)
-    let multi_pt = multi.size_milli.to_f32() / 16.0
-    assert ui.engine.text_run_is_wrapped(multi.align, multi_pt, multi_rc[3u64])
-
-    // Capture ghost rects before exit, then verify single-line (1x/0.5x/2x) and multiline ghosts.
+    // Capture ghost rects before exit, then verify single-line (1x/0.5x/2x) ghosts.
     let .Some(ghost_tr) = shown_field_text_rect(w.slab.shown, card.child("ghost")) else {
         assert false; return
     }
@@ -1579,11 +1561,6 @@ test "tall single-line field stays centered, unwrapped, and baseline-aligned" {
     let .Some(gd) = find_run_by_text(gbuf, gruns, "GhostDbl") else { assert false; return }
     assert_centered_single_line_run(sh.core.fb, gd, gd_tr, body_pt, 2.0)
     assert (std.simd.f32x4.to_array(gd.rect)[3u64] - body_pt * 2.0 * 2.0).abs() < 0.001
-
-    let .Some(gml) = find_run_by_text(gbuf, gruns, "GhostMulti") else { assert false; return }
-    let gml_rc = std.simd.f32x4.to_array(gml.rect)
-    let gml_pt = gml.size_milli.to_f32() / 16.0
-    assert ui.engine.text_run_is_wrapped(gml.align, gml_pt, gml_rc[3u64])
 }
 
 namespace ui.engine

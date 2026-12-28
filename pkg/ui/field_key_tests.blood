@@ -252,13 +252,6 @@ priv fn draw_harness(state: Harness, mut v: ui.View<Message>) {
             v.text_field("locked", "Locked", state.locked_field, simple_spec) { move change =>
                 .TextChanged { change: move change }
             }
-            let platform_selection = ui.FieldSelection { anchor: 2u64, caret: 2u64 }
-            v.platform_field(
-                "platform_single", "Native", "hi", platform_selection, 0u64, false, simple_spec,
-            )
-            v.platform_field(
-                "platform_multi", "Notes", "hi", platform_selection, 0u64, true, simple_spec,
-            )
             v.col("nested", ui.Box {}) { mut v =>
                 v.key(.Char { ch: 'i' }, ui.Mods {}, .Fired { shortcut: .NestedI })
                 v.scope("child", wrap_child) { mut v =>
@@ -350,14 +343,6 @@ priv fn done_button_id() -> ui.Id {
 
 priv fn modal_field_id() -> ui.Id {
     ui.key("root").child("modal").child("input")
-}
-
-priv fn platform_single_id() -> ui.Id {
-    ui.key("root").child("body").child("platform_single")
-}
-
-priv fn platform_multi_id() -> ui.Id {
-    ui.key("root").child("body").child("platform_multi")
 }
 
 priv fn assert_fired(actual: [Shortcut], expected: [Shortcut]) {
@@ -993,38 +978,6 @@ priv fn draw_modal_scroll_harness(state: Harness, mut v: ui.View<Message>) {
             }
         }
     }
-}
-
-test "single-line and multiline View.platform_field yield to View.key" {
-    let shell = ui.Window.headless(.Dark)
-    let state = Harness {}
-    let scene = open_scene(state, mut shell)
-    let plain = ui.Mods {}
-    let command = ui.Mods { cmd: true }
-
-    let single = platform_single_id()
-    focus_node(mut scene, mut state, mut shell, single)
-    assert scene.eph.focus == single
-    assert scene.field_route(single) is .Some
-    assert caret_offset(scene, single) == .Some(2u32)
-    send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, plain)
-    send_key(mut scene, mut state, mut shell, .Space, plain)
-    send_key(mut scene, mut state, mut shell, .Backspace, plain)
-    send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, command)
-    send_key(mut scene, mut state, mut shell, .Char { ch: 'v' }, command)
-    let expected_single: [Shortcut; 5] = [.LetterA, .Space, .Backspace, .SelectAll, .Paste]
-    assert_fired(state.fired.view_of(), expected_single)
-    state.fired.clear()
-
-    let multi = platform_multi_id()
-    focus_node(mut scene, mut state, mut shell, multi)
-    assert scene.eph.focus == multi
-    let _ = scene.eph.caret_to(multi, 1u32)
-    send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, plain)
-    send_key(mut scene, mut state, mut shell, .Backspace, plain)
-    send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, command)
-    let expected_multi: [Shortcut; 3] = [.LetterA, .Backspace, .SelectAll]
-    assert_fired(state.fired.view_of(), expected_multi)
 }
 
 test "an overflowing base field behind a full-viewport modal yields to modal View.key" {

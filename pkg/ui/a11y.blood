@@ -1243,7 +1243,6 @@ fn mark_signature(decl: Decl) -> u64 {
     for mark in decl.marks {
         let bits: u64 = (if mark.is_switch { 1u64 } else { 0u64 })
             | (if mark.is_dialog { 2u64 } else { 0u64 })
-            | (if mark.multiline_field { 4u64 } else { 0u64 })
             | (if mark.decorative { 8u64 } else { 0u64 })
             | (if mark.field_label is .Some(_) { 16u64 } else { 0u64 })
             | (if mark.draggable { 32u64 } else { 0u64 })

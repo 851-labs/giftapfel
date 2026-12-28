@@ -242,7 +242,7 @@ priv fn decl_fade_need(d: ui.engine.Decl) -> (u64, u64, u64) {
             let tl = d.text_len[i].to_u64()
             let k = d.kind[i]
             if k is ui.engine.Kind.Text | ui.engine.Kind.Button {
-                let keep_empty = tl == 0u64 && k is ui.engine.Kind.Button && field_flags(d, i).1
+                let keep_empty = tl == 0u64 && k is ui.engine.Kind.Button && is_field_node(d, i)
                 if tl > 0u64 || keep_empty {
                     texts += 1u64
                     bytes = ui.sat_add_u64(bytes, tl)

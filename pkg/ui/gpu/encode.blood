@@ -345,8 +345,6 @@ pub fn FrameBuffers.ensure_for(mut fb: FrameBuffers, decl: ui.engine.Decl, shown
     ui.engine.grow_vec(mut fb.tris, std.num.max<u64>(decl.tris.len(), shown.tris.len()))
     ui.engine.grow_vec(mut fb.images, decl.images.len())
     ui.engine.grow_vec(mut fb.strokes, std.num.max<u64>(decl.strokes.len(), shown.live.len()))
-    let ml_fields: u64 = 0
-    for mk in decl.marks { if mk.multiline_field { ml_fields += 1 } }
     let ghost_field_clips: u64 = 0
     if ghost_runs > 0 {
         for gi in gt_from..shown.fade_texts.len() {
@@ -355,7 +353,7 @@ pub fn FrameBuffers.ensure_for(mut fb: FrameBuffers, decl: ui.engine.Decl, shown
         }
     }
     let pt_clip_bound = std.num.min<u64>(decl.paint_texts.len(), shown.id.len())
-    ui.engine.grow_vec(mut fb.clips, std.num.min<u64>(shown.clips.len() + rounded_clips + ax_run_clips + shown.field_slides.len() + ml_fields + ghost_field_clips + decl.paints.len() + shown.field_paints.len() + pt_clip_bound, ui.engine.MAX_CLIPS))
+    ui.engine.grow_vec(mut fb.clips, std.num.min<u64>(shown.clips.len() + rounded_clips + ax_run_clips + shown.field_slides.len() + ghost_field_clips + decl.paints.len() + shown.field_paints.len() + pt_clip_bound, ui.engine.MAX_CLIPS))
     fb.clip_index.ensure()
 }
 
@@ -1223,11 +1221,6 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
         let live = i < n
         let k = shown.kind[i]
         let is_btn = k is ui.engine.Kind.Button
-        let (is_ml_field_live, _) = if live && is_btn && decl.msg[i] is .None {
-            ui.engine.field_flags(decl, i)
-        } else {
-            (false, false)
-        }
         let has_surface = !(k is ui.engine.Kind.Text | ui.engine.Kind.Spacer | ui.engine.Kind.Icon | ui.engine.Kind.Surface { slot: _ })
         let has_preedit = live && shown.field_preedit_node.to_u64() == i && shown.field_text.len() > 0u64
         let ghost_ft = FadeText {}
@@ -1275,16 +1268,8 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             // A non-positive, NaN or infinite point size draws zero pixels, never 6 pt text.
             let size_pt = f.effective_pt()
             if !(size_pt > 0.0) || !std.f32.is_finite(size_pt) { continue }
-            let is_ml_field = if live {
-                is_ml_field_live
-            } else {
-                is_btn && (ghost_ft.flags & FADE_TEXT_MULTILINE) != 0u8
-            }
             let pad = shown.style[i].pad
-            let tr = if is_btn {
-                if is_ml_field { editor_text_rect_in(at, pad, shown.cell_medium) }
-                else { button_text_rect_in(at, pad, shown.cell_medium) }
-            } else { inset_rect(at, pad) }
+            let tr = if is_btn { button_text_rect(at, pad) } else { inset_rect(at, pad) }
             // Cull on the node rect with a glyph-sized pad: a compact padded
             // button can leave a zero-height text rect, and descenders overhang.
             if !touches_clip(if is_btn { at } else { tr }, clip, 16.0 * f.effective_scale()) { continue }
@@ -1310,11 +1295,11 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
                 if wide_field { run_tr = ui.Rect { w: ghost_ft.min_w, ..tr } }
             }
             let was_field = !live && (ghost_ft.flags & FADE_TEXT_FIELD) != 0u8
-            if (has_field || was_field) && !is_ml_field {
+            if has_field || was_field {
                 run_tr = single_line_field_text_band(run_tr, size_pt, zoom, zoom_y)
             }
             // A field's text is clipped to its own rounded box, then to its text rect.
-            let (run_clip, run_r) = if has_field || is_ml_field || was_field {
+            let (run_clip, run_r) = if has_field || was_field {
                 let (own, own_r) = ui.engine.clip_rounded_to(clip, clip_r, at, resolve_clip_corners(shown.style[i], at))
                 ui.engine.clip_rounded_to(own, own_r, tr, ui.engine.ClipCorners {})
             } else { (clip, clip_r) }
@@ -1327,9 +1312,8 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
                 lin_y(theme_palette(theme).bg)
             }
             let pol_bit: u8 = if ink_lin < bg_lin { ui.engine.RUN_ON_LIGHT } else { ui.engine.RUN_ON_DARK }
-            // RUN_TRIM_CAP is single-line non-field text only: multiline editors keep wrapping, and
-            // single-line fields keep advance-width centering so caret/selection/IME stay aligned.
-            let trim_bit: u8 = if !has_field && !is_ml_field && !was_field && shown.style[i].text_trim is ui.TextTrim.Cap { ui.engine.RUN_TRIM_CAP } else { 0u8 }
+            // RUN_TRIM_CAP is text outside of fields only: fields keep advance-width centering so caret/selection/IME stay aligned.
+            let trim_bit: u8 = if !has_field && !was_field && shown.style[i].text_trim is ui.TextTrim.Cap { ui.engine.RUN_TRIM_CAP } else { 0u8 }
             let align: u8 = base_align | trim_bit | pol_bit | (if overlay { 128u8 } else { 0u8 })
             let run_at: u32 = if live {
                 if has_preedit { decl.bytes.len().to_u32() } else { decl.text_at[i] }
@@ -1346,10 +1330,7 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             let gone = at.x != rest[0u64] || at.y != rest[1u64]
             let lie_tr = if gone {
                 let still = ui.Rect { x: rest[0u64], y: rest[1u64], w: at.w, h: at.h }
-                let box = if is_btn {
-                    if is_ml_field { editor_text_rect_in(still, pad, shown.cell_medium) }
-                    else { button_text_rect_in(still, pad, shown.cell_medium) }
-                } else { inset_rect(still, pad) }
+                let box = if is_btn { button_text_rect(still, pad) } else { inset_rect(still, pad) }
                 ui.Rect { x: box.x, y: box.y + (run_tr.y - tr.y), w: run_tr.w, h: run_tr.h }
             } else { run_tr }
             let run = ui.engine.text_run(lie_tr, run_clip, run_at, run_len, size_pt, face, align, rgba[0u64], rgba[1u64], rgba[2u64], rgba[3u64])

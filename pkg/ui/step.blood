@@ -483,9 +483,8 @@ priv fn members_fingerprint(m: ui.engine.Membership, fields: [ui.engine.FieldBin
         h = std.hash.mix64(h ^ sc.key ^ (sc.gen << 17))
     }
     for f in fields {
-        let fk: u64 = if f.kind is .SingleLine { 1u64 } else { 2u64 }
-        let fr: u64 = if f.read_only { 4u64 } else { 0u64 }
-        h = std.hash.mix64(h ^ f.id.bits ^ ((fk | fr) << 56))
+        let fr: u64 = if f.read_only { 1u64 } else { 0u64 }
+        h = std.hash.mix64(h ^ f.id.bits ^ (fr << 56))
     }
     h
 }
@@ -3783,7 +3782,6 @@ pub fn Scene.dispatch_pick_with<A, Msg: std.Clone + std.Storable>(
 fn begin_edit_field<Msg>(mut w: Scene<Msg>, id: ui.Id, change: ui.FieldChange) -> bool {
     w.hover_only_paint = false
     let .Some(route) = w.field_route(id) else { return false }
-    if !(route.kind is .SingleLine) { return false }
     begin_request(mut w, ui.engine.FieldRequest { route, change: change.clone() })
     true
 }
@@ -4004,16 +4002,14 @@ priv fn is_function_key_scalar(scalar: u32) -> bool {
 namespace ui.engine
 
 /// Reports whether an admitted, unoccluded, focused scene-edited single-line field (not behind a
-/// displayed full-viewport modal, and excluding `View.platform_field`) claims `(key, mods)` ahead
+/// displayed full-viewport modal) claims `(key, mods)` ahead
 /// of window and scope `View.key` shortcuts (after focus-owned `View.on_key` and
 /// `View.on_input`). Mirrors `own_key` and `own_edit`, leaving `Tab`, `Enter`, `Escape`, and
 /// empty-selection copy/cut to `View.key`.
 priv fn focused_field_claims_key<Msg>(scene: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let .Some(field) = focused_single_field(scene) else { return false }
-    if !(field.input_owner is .Scene) { return false }
     if scene.routing.displayed.is_occluded(field.id) { return false }
     let .Some(route) = scene.field_route(field.id) else { return false }
-    if !(route.kind is .SingleLine) { return false }
     let layer = displayed_field_layer(scene.routing.displayed, route.target)
     if ui.is_behind_modal(scene.routing.displayed.top_modal, layer) { return false }
     match ui.edit_key(key, mods) {
@@ -4084,17 +4080,15 @@ priv fn stale_confirmed_caret<Msg>(w: ui.Scene<Msg>) -> Option<ui.Id> {
 
 priv fn needs_field_refresh<Msg>(w: ui.Scene<Msg>) -> bool {
     let .Some(field) = stale_confirmed_caret(w) else { return false }
-    w.field_route(field) is .Some(route) && route.kind is .SingleLine
+    w.field_route(field) is .Some
 }
 
 priv fn needs_key_refresh<Msg>(w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let .Some(field) = stale_confirmed_caret(w) else { return false }
     if bound_early_key_slot(w, key, mods) is .Some || bound_owned_key_slot(w, key, mods) is .Some { return false }
     let edit = ui.edit_key(key, mods)
-    if w.field_route(field) is .Some(route) {
-        if route.kind is .SingleLine {
-            return !(edit is .Pass) || ui.engine.plain_field_key(key, mods)
-        }
+    if w.field_route(field) is .Some {
+        return !(edit is .Pass) || ui.engine.plain_field_key(key, mods)
     } else if w.authority.right(field.bits) is .Some {
         return false
     }

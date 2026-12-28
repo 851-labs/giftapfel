@@ -1202,7 +1202,7 @@ test "a11y pack_bytes returns (0, 0) without mutating dst on empty, OOB, and u32
     assert text_hash(src, 1u32, 2u32) == want
 }
 
-test "a11y mark_signature tracks role flags, decorative, multiline_field, and field_label" {
+test "a11y mark_signature tracks role flags, decorative, and field_label" {
     let decl = Decl.new(4u64)
     // "NameMail" at 0..4 and 4..8.
     decl.bytes.push(78u8); decl.bytes.push(97u8); decl.bytes.push(109u8); decl.bytes.push(101u8)
@@ -1219,17 +1219,13 @@ test "a11y mark_signature tracks role flags, decorative, multiline_field, and fi
     let s_dlg = mark_signature(decl)
     decl.marks[0u64].is_dialog = false
 
-    decl.marks[0u64].multiline_field = true
-    let s_ml = mark_signature(decl)
-    decl.marks[0u64].multiline_field = false
-
     decl.marks[0u64].decorative = true
     let s_dec = mark_signature(decl)
     decl.marks[0u64].decorative = false
 
     assert mark_signature(decl) == base
-    assert s_sw != base && s_dlg != base && s_ml != base && s_dec != base
-    assert s_sw != s_dlg && s_sw != s_ml && s_sw != s_dec && s_dlg != s_ml && s_dlg != s_dec && s_ml != s_dec
+    assert s_sw != base && s_dlg != base && s_dec != base
+    assert s_sw != s_dlg && s_sw != s_dec && s_dlg != s_dec
 
     // Empty Some((0, 0)) differs from None because field_label presence selects Role.TextField.
     decl.marks[0u64].field_label = .Some((0u32, 0u32))
