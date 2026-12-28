@@ -663,10 +663,10 @@ static void show_words(UiControlBox *box) {
         break;
     }
     case UI_CONTROL_COLOR: {
-        NSColorWell *w = (NSColorWell *)c;
+        NSColorWell *well = (NSColorWell *)c;
         uint32_t bits = (uint32_t)value;
         // The Colors window has finer colors than these, which stay as long as they are the same here.
-        if (bits_of(w.color) != bits) w.color = pane_tint(bits) ?: [pane_tint(bits | 0xFFu) colorWithAlphaComponent:0];
+        if (bits_of(well.color) != bits) well.color = pane_tint(bits) ?: [pane_tint(bits | 0xFFu) colorWithAlphaComponent:0];
         break;
     }
     case UI_CONTROL_SEARCH: {
