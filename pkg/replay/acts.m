@@ -15,6 +15,9 @@
 #include <stdbool.h>
 
 @interface UiActor : NSObject
+/// The picture that is being taken, and how often it was taken again.
+@property NSTask *taking;
+@property int retakes;
 @property NSArray<NSString *> *acts;
 @property NSUInteger at;
 /// How far a swipe is.
@@ -101,7 +104,36 @@ static NSEventModifierFlags flags_of(NSString *names) {
     [d orderWindow:NSWindowBelow relativeTo:w.windowNumber];
     self.desk = d;
 }
+/// The window goes on meanwhile: a held control or a fade is what the picture is of.
+- (void)take:(NSString *)file of:(NSWindow *)w {
+    NSTask *t = [[NSTask alloc] init];
+    t.launchPath = @"/usr/sbin/screencapture";
+    t.arguments = @[@"-x", @"-o", [NSString stringWithFormat:@"-l%ld", (long)w.windowNumber], file];
+    [t launch];
+    self.taking = t;
+}
+/// Whether the last picture is done. One that is smaller than the window is taken again: macOS shrinks all windows for
+/// a moment, as in Mission Control, and a picture shows them as they are then.
+- (bool)tookOf:(NSWindow *)w {
+    if (!self.taking) return true;
+    if (self.taking.isRunning) return false;
+    NSString *file = self.taking.arguments.lastObject;
+    self.taking = nil;
+    NSImageRep *got = [NSImageRep imageRepWithContentsOfFile:file];
+    if (!w || (got && got.pixelsWide >= w.frame.size.width * w.backingScaleFactor - 2)) return true;
+    if (++self.retakes > 10) {
+        fprintf(stderr, "%s is %ld pixels wide, less than the window\n", file.UTF8String, (long)got.pixelsWide);
+        return true;
+    }
+    [self take:file of:w];
+    return false;
+}
+- (void)after:(double)pause {
+    NSTimer *t = [NSTimer timerWithTimeInterval:pause target:self selector:@selector(next) userInfo:nil repeats:NO];
+    [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
+}
 - (void)next {
+    if (![self tookOf:[self window]]) { [self after:0.05]; return; }
     if (self.at >= self.acts.count) return;
     NSArray<NSString *> *act = [self.acts[self.at++] componentsSeparatedByString:@":"];
     NSString *does = act[0], *with = act.count > 1 ? act[1] : @"";
@@ -124,11 +156,8 @@ static NSEventModifierFlags flags_of(NSString *names) {
     else if ([does isEqualToString:@"shot"] && self.desk) {
         if (!shoot_both(w, self.desk, with)) fprintf(stderr, "no picture of the window with its desk\n");
     } else if ([does isEqualToString:@"shot"]) {
-        NSTask *t = [[NSTask alloc] init];
-        t.launchPath = @"/usr/sbin/screencapture";
-        t.arguments = @[@"-x", @"-o", [NSString stringWithFormat:@"-l%ld", (long)w.windowNumber], with];
-        // The window goes on meanwhile: a held control or a fade is what the picture is of.
-        [t launch];
+        self.retakes = 0;
+        [self take:with of:w];
         pause = 0.25;
     } else if ([does isEqualToString:@"scroll"]) {
         [self scroll:with.intValue across:0 phase:0 in:w];
@@ -163,8 +192,7 @@ static NSEventModifierFlags flags_of(NSString *names) {
         if ([does isEqualToString:@"drag"]) [self send:NSEventTypeLeftMouseDragged in:w];
         if ([does isEqualToString:@"up"]) { self.down = false; [self send:NSEventTypeLeftMouseUp in:w]; }
     }
-    NSTimer *t = [NSTimer timerWithTimeInterval:pause target:self selector:@selector(next) userInfo:nil repeats:NO];
-    [NSRunLoop.mainRunLoop addTimer:t forMode:NSRunLoopCommonModes];
+    [self after:pause];
 }
 + (void)begin {
     static UiActor *actor;
