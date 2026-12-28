@@ -9,6 +9,8 @@ priv const TO_ANSWER: f32 = 42.0
 priv const TO_ASK: f32 = 46.0
 priv const TO_PILLS: f32 = 11.0
 priv const PILL: f32 = 20.5
+/// As far down as the buttons at the top reach.
+priv const FADE: f32 = 44.0
 
 priv fn bubble_font() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
 priv fn pill_font() -> ui.Font { ui.Font.sized(10.0, ui.FACE_MEDIUM) }
@@ -46,6 +48,10 @@ fn draw_transcript(s: State, mut v: ui.View<Msg>, w: f32) {
                 let turn = t.turns[i / 2]
                 if i % 2 == 0 { draw_ask(mut v, turn, left, col, look) } else { draw_answer(mut v, turn, left, col, top, tall, p) }
             })
+        // What scrolls away fades into the ground behind the buttons. It has no bar and no line.
+        let ground = look.colors.text_background
+        let fade = ui.Gradient { from: ground.with_alpha(0.9), to: ground.with_alpha(0.0), vertical: true }
+        kit.place_styled(mut v, "top", ui.Rect.new(0.0, 0.0, w, FADE), ui.Style { gradient: .Some(fade), blocks_input: false }) { mut _v => }
     }
 }
 

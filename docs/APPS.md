@@ -21,6 +21,8 @@
 | Glass and materials anywhere | `v.native_glass_box`, `v.native_material` |
 | The Mac’s colors and settings | `v.look()`, `v.look().colors` |
 | SF Symbols | `v.system_symbol_styled` |
+| A conversation that stays at its end, and the bubble of a message | `kit.transcript.State`, `kit.transcript.Bubble` |
+| Markdown, and an answer that comes word by word | `kit.markdown.State.new`, `State.answer_of`, `State.write` |
 
 With Keyboard Navigation on, Tab stops at AppKit’s controls as at all others. Space and the arrows are then the control’s, and every other key the app’s.
 

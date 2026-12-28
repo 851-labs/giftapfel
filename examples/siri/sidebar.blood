@@ -31,6 +31,8 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32) {
             draw_row(mut v, t, t.id == s.open, w, look)
         }
     }
+    // Rows fade on their way under the window's buttons.
+    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: 0.0, shown: 0.1 }, giftapfel.EdgeStop { at: 44.0, shown: 1.0 }])
     if found.is_empty() {
         let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
         let words = "No Conversations"

@@ -35,6 +35,7 @@ An example’s app is called after this repository, such as “Giftapfel Finder�
 | `examples/messages` | A copy of the Mac’s Messages window on made-up chats. It sends nothing |
 | `examples/pixelbook` | The window, AppKit’s controls, glass and what the kit draws, on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
 | `examples/mail` | A copy of Mail’s window on made-up letters: mailboxes, a list and threads. It never sends or reads mail |
+| `examples/siri` | A copy of the Mac’s Siri app on made-up conversations, with answers in Markdown and code. It asks nobody and never listens |
 | `examples/music` | A copy of Apple Music’s window on made-up artists, with covers drawn in code. It plays no sound |
 
 ## One private feature of macOS
