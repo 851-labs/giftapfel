@@ -1,0 +1,84 @@
+/// The mailboxes: sections that fold, with the numbers of what wasn't read. Measured on AppKit's source list.
+namespace mail
+
+priv const ROW: f32 = 32.0
+priv const HEADER: f32 = 19.0
+/// Between two sections.
+priv const GAP: f32 = 13.0
+
+const SECTIONS: [str; 4] = ["Favorites", "Smart Mailboxes", "Orchard", "Workshop"]
+
+priv fn places(section: u64) -> Vec<Place> {
+    if section == 0 { return [Place.All(.Inbox), Place.Vips, Place.Flagged, Place.All(.Drafts), Place.All(.Sent)] }
+    if section == 1 { return [Place.Today] }
+    [Place.One { account: section - 2, folder: f } for f in [Folder.Inbox, Folder.Drafts, Folder.Sent, Folder.Junk, Folder.Trash, Folder.Archive]]
+}
+
+/// The inks over a sidebar's blur. AppKit mixes them with the blur: words come out black or white, and the Mac's own
+/// blue stronger than elsewhere.
+@derive(Copy) priv struct Inks { words: ui.Color, quiet: ui.Color, symbol: ui.Color }
+priv fn inks(look: ui.Look) -> Inks {
+    let a = look.colors.accent
+    let blue = a.b > 0.9 && a.r < 0.1
+    let symbol = if !blue { a } else if look.dark { ui.Color.from_rgb(0x009AFF, 1.0) } else { ui.Color.from_rgb(0x006DF8, 1.0) }
+    if look.dark { return Inks { words: ui.Color.from_rgb(0xFFFFFF, 1.0), quiet: ui.Color.from_rgb(0xFFFFFF, 0.4), symbol } }
+    Inks { words: ui.Color.from_rgb(0x000000, 1.0), quiet: ui.Color.from_rgb(0x000000, 0.46), symbol }
+}
+
+fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    v.col("side", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR } }) { mut v =>
+        let id = v.scope_id().child("places")
+        if v.is_scrolled(id) { v.rect("edge", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(look.colors.separator) }) }) }
+        v.scroll("places", ui.Box { h: .Fill, pad: ui.Insets { bottom: 12.0 } }) { mut v =>
+            for i in 0..SECTIONS.len {
+                section(s, i, w, mut v)
+                v.spacer("gap $i", .Fill, .Fixed(GAP))
+            }
+        }
+    }
+}
+
+priv fn section(s: State, i: u64, w: f32, mut v: ui.View<Msg>) {
+    let c = inks(v.look())
+    let key = "section $i"
+    let id = v.scope_id().child(key)
+    let g = v.open_stack(key, ui.Box { h: .Fixed(HEADER) })
+    put(mut v, "name", SECTIONS[i], ui.Rect.new(14.0, 2.5, w - 50.0, 14.0), 11.0, ui.FACE_SEMIBOLD, c.quiet)
+    // As in AppKit, only a header under the pointer or a closed one shows what folds it.
+    if v.hover_within(id) || s.folded[i] {
+        mark(mut v, "fold", if s.folded[i] { "chevron.right" } else { "chevron.down" }, w - 17.5, 9.5, 11.0, ui.SYMBOL_SEMIBOLD, c.quiet)
+    }
+    v.end(move g)
+    v.on_click(.Fold(i))
+    v.describe_role(.Disclosure)
+    v.describe_name(SECTIONS[i])
+    v.describe(if s.folded[i] { ui.COLLAPSED } else { ui.EXPANDED }, "")
+    v.keep_focus()
+    if s.folded[i] { return }
+    for p in places(i) { place_row(s, p, w, mut v) }
+}
+
+priv fn place_row(s: State, p: Place, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let c = inks(look)
+    let on = s.place == p
+    let key = if p is .One { account, .. } { "${p.name()} $account" } else { p.name() }
+    let g = v.open_stack(key, ui.Box { h: .Fixed(ROW), style: v.style(ui.Style { fold: true, animate: true }) })
+    if on {
+        let bg = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if look.dark { 0.14 } else { 0.10 })
+        kit.place_styled(mut v, "fill", ui.Rect.new(10.0, 0.0, w - 20.0, ROW), ui.Style { bg: .Some(bg), radius: 8.0 }) { mut _v => }
+    }
+    mark(mut v, "symbol", p.symbol(), 26.0, 15.0, 17.0, ui.SYMBOL_REGULAR, c.symbol)
+    let n = p.count(s.all, NOW)
+    let count = if n > 0 { "$n" } else { "" }
+    let end = w - 20.0
+    let cw = if n > 0 { width(mut v, count, 13.0, ui.FACE_REGULAR) } else { 0.0 }
+    put_short(mut v, "name", p.name(), ui.Rect.new(42.0, 8.0, end - cw - 50.0, 16.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, c.words)
+    if n > 0 { put(mut v, "count", count, ui.Rect.new(end - cw, 8.0, cw + 1.0, 16.0), 13.0, ui.FACE_REGULAR, c.quiet) }
+    v.end(move g)
+    v.on_click(.Go(p))
+    v.describe_name(if n > 0 { "${p.name()}, $n" } else { p.name() })
+    if on { v.describe(ui.SELECTED, "") }
+    v.keep_focus()
+}

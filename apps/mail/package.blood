@@ -1,0 +1,13 @@
+/// A copy of the window of Mail with made-up letters. It has no network and reads no mail.
+Package {
+    name: "mail"
+    entry: "mail.main"
+    caps: []
+    deps: [
+        Dep { name: "giftapfel" },
+        Dep { name: "kit", allow_ffi: true },
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "replay", allow_ffi: true },
+        Dep { name: "ui", allow_ffi: true },
+    ]
+}

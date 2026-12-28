@@ -1,0 +1,65 @@
+/// The menus that macOS draws.
+namespace mail
+
+const FLAGS: [str; 7] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"]
+
+fn flag_color(c: ui.SystemColors, flag: u8) -> ui.Color {
+    match flag {
+        1 => c.red, 2 => c.orange, 3 => c.yellow, 4 => c.green, 5 => c.blue
+        6 => ui.Color.from_rgb(0xAF52DE, 1.0), _ => ui.Color.from_rgb(0x8E8E93, 1.0)
+    }
+}
+
+priv fn State.has_unread(s: State) -> bool { for i in s.touched() { if s.all[i].unread { break true } } else { false } }
+
+fn State.flag_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    s.flags(mut m)
+    m
+}
+priv fn State.flags(s: State, mut m: ui.Menu<Msg>) {
+    let now: u8 = for i in s.touched() { if s.all[i].flag > 0 { break s.all[i].flag } } else { 0 }
+    for i in 0..FLAGS.len {
+        let flag = (i + 1).to_u8()
+        m.item(FLAGS[i], .Flag(flag))
+        m.symbol("flag.fill")
+        m.checked(flag == now)
+    }
+    m.line()
+    m.item("Clear Flag", .Flag(0))
+    m.symbol("flag.slash")
+    m.enabled(now > 0)
+}
+
+fn State.move_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    folders(mut m)
+    m
+}
+priv fn folders(mut m: ui.Menu<Msg>) {
+    for f in [Folder.Inbox, Folder.Archive, Folder.Junk, Folder.Trash] {
+        m.item(f.name(), .MoveTo(f))
+        m.symbol(f.symbol())
+    }
+}
+
+fn State.row_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    if s.has_unread() {
+        m.item("Mark as Read", .Mark { unread: false })
+        m.symbol("envelope.open")
+    } else {
+        m.item("Mark as Unread", .Mark { unread: true })
+        m.symbol("envelope.badge")
+    }
+    m.menu("Flag") { mut m => s.flags(mut m) }
+    m.line()
+    m.item("Archive", .MoveTo(.Archive))
+    m.symbol("archivebox")
+    m.item("Move to Junk", .MoveTo(.Junk))
+    m.symbol("xmark.bin")
+    m.item("Delete", .MoveTo(.Trash))
+    m.symbol("trash")
+    m.menu("Move to") { mut m => folders(mut m) }
+    m
+}

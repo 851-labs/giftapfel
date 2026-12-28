@@ -1,0 +1,35 @@
+/// The chosen thread: its letters over one another, the newest first.
+namespace mail
+
+fn page_bar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let on = s.picks.count() > 0
+    let one = s.picks.count() == 1
+    // What doesn't fit goes, from the end: the menus of a row have it too.
+    let rest = w - 8.0 - 112.0 - 8.0 - 112.0 - 8.0 - 8.0
+    v.row("row", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        giftapfel.glass_group(mut v, "away", [
+            giftapfel.GlassItem { symbol: "archivebox", label: "Archive", enabled: on, msg: Msg.MoveTo(.Archive) }
+            giftapfel.GlassItem { symbol: "trash", label: "Delete", enabled: on, msg: Msg.MoveTo(.Trash) }
+            giftapfel.GlassItem { symbol: "xmark.bin", label: "Move to Junk", enabled: on, msg: Msg.MoveTo(.Junk) }
+        ])
+        giftapfel.glass_group(mut v, "answer", [
+            giftapfel.GlassItem { symbol: "arrowshape.turn.up.left", label: "Reply", enabled: one, msg: Msg.Nothing }
+            giftapfel.GlassItem { symbol: "arrowshape.turn.up.left.2", label: "Reply All", enabled: one, msg: Msg.Nothing }
+            giftapfel.GlassItem { symbol: "arrowshape.turn.up.right", label: "Forward", enabled: one, msg: Msg.Nothing }
+        ])
+        if rest > 130.0 { giftapfel.glass_group(mut v, "flag", [giftapfel.GlassItem { symbol: "flag", label: "Flag", enabled: on, msg: Msg.FlagMenu }]) }
+        if rest > 176.0 { giftapfel.glass_group(mut v, "move", [giftapfel.GlassItem { symbol: "folder", label: "Move to", enabled: on, msg: Msg.MoveMenu }]) }
+        v.space()
+    }
+}
+
+fn page(s: State, w: f32, mut v: ui.View<Msg>) {
+    let c = v.look().colors
+    let n = s.picks.count()
+    let .Some(row) = s.shown() else {
+        v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.text("words", if n == 0 { "No Message Selected" } else { "$n Messages Selected" }, words(mut v, 22.0, ui.FACE_REGULAR, c.tertiary_label))
+        }
+        return
+    }
+}

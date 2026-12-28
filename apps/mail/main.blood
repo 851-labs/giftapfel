@@ -1,0 +1,42 @@
+/// A copy of Mail's window on made-up letters: mailboxes, a list, and what is chosen in it. ./b mail
+namespace mail
+
+struct State {
+    columns: giftapfel.Columns
+    people: Vec<Person>
+    all: Vec<Letter>
+    place: Place = .All(.Inbox)
+    /// Which sections of the sidebar are closed.
+    folded: [bool; 4] = [false, false, false, false]
+    filter: Filter = Filter { kind: .Some(.Primary) }
+    rows: Vec<Thread> = []
+    picks: kit.list.Picks
+    /// Letters of the shown thread that are open, by their id, and those whose quote is.
+    open: Vec<u64> = []
+    quotes: Vec<u64> = []
+    /// The list has had the keyboard once.
+    began: bool = false
+}
+
+fn State.first() -> State {
+    let side = giftapfel.PaneSize { usual: 220.0, min: 180.0, max: 340.0 }
+    let list = giftapfel.PaneSize { usual: 340.0, min: 260.0, max: 520.0 }
+    let s = State { columns: giftapfel.Columns.new(giftapfel.Panes { side }, list), people: people(), all: letters(), picks: kit.list.Picks.new(true) }
+    s.fill(false)
+    s.picks.only(0)
+    s.show_newest()
+    s
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters") }
+    if !s.began { v.tell(.Began(rows_id(v))) }
+    giftapfel.columns(mut v, s.columns, frame, Msg.Columns
+        { mut v, w => sidebar(s, w, mut v) }, { mut v, w => rows(s, w, mut v) }, { mut v, w => page(s, w, mut v) }
+        { mut v, lead, w => list_bar(s, lead, w, mut v) }, { mut v, w => page_bar(s, w, mut v) })
+}
+
+pub fn main() -> u8 {
+    let size = giftapfel.WindowSize { w: 1180.0, h: 760.0, least_w: 760.0, least_h: 420.0 }
+    provide { ui.WindowHost } { giftapfel.run("Mail", size, State.first(), draw, on) }
+}

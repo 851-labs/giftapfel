@@ -1,0 +1,101 @@
+/// What happens to the letters: choosing, moving, marking.
+namespace mail
+
+/// Which rows a step of the keyboard goes to.
+@derive(Copy, Eq) enum Step { Up, Down, First, Last }
+
+enum Msg {
+    Columns(giftapfel.ColumnsMsg), Began(ui.Id)
+    Go(Place), Fold(u64)
+    /// A press on a row, with the list that gets the keyboard.
+    Press { row: u64, mods: ui.Mods, list: ui.Id }, Step { to: Step, more: bool, list: ui.Id }, All
+    Unread, Only(Option<Kind>), Search(str)
+    MoveTo(Folder), Mark { unread: bool }, Flag(u8)
+    RowMenu(u64), FlagMenu, MoveMenu
+    Open(u64), Quote(u64)
+    Nothing
+}
+
+fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        .Columns(m) => s.columns.on(m, c.now())
+        .Began(list) => { s.began = true; c.focus(list) }
+        .Go(place) => if s.place != place { s.place = place; s.filter = Filter { kind: if place.sorts() { .Some(.Primary) } else { .None } }; s.picks.clear(); s.fill(false); s.show_newest() }
+        .Fold(i) => s.folded[i] = !s.folded[i]
+        .Press { row, mods, list } => { s.picks.press(row, mods); s.read(); c.focus(list) }
+        .Step { to, more, list } => {
+            if s.rows.is_empty() { return move c }
+            let last = s.rows.len() - 1
+            let at = s.picks.at() ?? 0
+            let row = match to {
+                .Up => if s.picks.count() == 0 { last } else { std.num.max(at, 1) - 1 }
+                .Down => if s.picks.count() == 0 { 0 } else { std.num.min(at + 1, last) }
+                .First => 0, .Last => last
+            }
+            if more { s.picks.stretch(row) } else { s.picks.only(row) }
+            s.read()
+            c.scroll(list.child("row").index(s.rows[row].id), .Reveal, false)
+        }
+        .All => if !s.rows.is_empty() { s.picks.all(s.rows.len(), 0) }
+        .Unread => { s.filter.unread = !s.filter.unread; s.fill(false); s.show_newest() }
+        .Only(kind) => { s.filter.kind = kind; s.fill(false); s.show_newest() }
+        .Search(words) => { s.filter.words = move words; s.fill(false); s.show_newest() }
+        .MoveTo(folder) => s.move_to(folder)
+        .Mark { unread } => { let t = s.touched(); for i in t { s.all[i].unread = unread } }
+        .Flag(color) => { let t = s.touched(); for i in t { s.all[i].flag = color } }
+        .RowMenu(row) => { if !s.picks.has(row) { s.picks.only(row); s.read() }; c.context_menu(s.row_menu()) }
+        .FlagMenu => c.pull_down(s.flag_menu())
+        .MoveMenu => c.pull_down(s.move_menu())
+        .Open(id) => turn(mut s.open, id)
+        .Quote(id) => turn(mut s.quotes, id)
+        .Nothing => {}
+    }
+    c
+}
+
+/// Puts it in, or takes it out.
+priv fn turn(mut all: Vec<u64>, id: u64) {
+    if all.contains(id) { all.retain { x => x != id } } else { all.push(id) }
+}
+
+/// Makes the rows anew and keeps what is chosen. With `moves_on` the next row is chosen when all of them left.
+fn State.fill(mut s: State, moves_on: bool) {
+    let old: Vec<u64> = [r.id for r in s.rows]
+    s.rows = threads(s.all, s.people, s.place, s.filter, NOW)
+    chosen_again(mut s.picks, old, s.rows, moves_on)
+}
+
+/// The only chosen thread.
+fn State.shown(s: State) -> Option<u64> { if s.picks.count() == 1 { s.picks.first() } else { .None } }
+
+/// Opens the newest letter of the chosen thread, and those that weren't read.
+fn State.show_newest(mut s: State) {
+    s.quotes = []
+    s.open = []
+    let .Some(row) = s.shown() else { return }
+    let n: u64 = 0
+    let ids: Vec<u64> = []
+    for i in s.rows[row].letters { if n == 0 || s.all[i].unread { ids.push(s.all[i].id) }; n += 1 }
+    s.open = move ids
+}
+/// A thread that is chosen alone is read. It stays in the list, also in one of unread letters.
+priv fn State.read(mut s: State) {
+    s.show_newest()
+    let .Some(row) = s.shown() else { return }
+    let ids = s.rows[row].letters.clone()
+    for i in ids { s.all[i].unread = false }
+}
+
+/// The letters of the chosen threads.
+fn State.touched(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for row in s.picks.rows() { for i in s.rows[row].letters { out.push(i) } }
+    out
+}
+priv fn State.move_to(mut s: State, folder: Folder) {
+    let t = s.touched()
+    // An answer that was sent stays in Sent, unless it is thrown away with the thread.
+    for i in t { if !(s.all[i].folder is .Sent) || folder is .Trash { s.all[i].folder = folder } }
+    s.fill(true)
+    s.read()
+}

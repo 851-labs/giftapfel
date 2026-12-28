@@ -1,0 +1,24 @@
+/// The text and the marks that all panes share.
+namespace mail
+
+fn put(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, size: f32, face: u8, ink: ui.Color) {
+    kit.place_text(mut v, key, text, r, ui.Font.sized(size, face), ink)
+}
+/// One line, with an ellipsis when it doesn't fit.
+fn put_short(mut v: ui.View<Msg>, key: str, text: str, r: ui.Rect, size: f32, face: u8, ink: ui.Color) {
+    let short = kit.shorten(mut v, text, ui.Font.sized(size, face), r.w, .End)
+    // The last letter may lean out of its measure.
+    put(mut v, key, short, ui.Rect.new(r.x, r.y, r.w + 2.0, r.h), size, face, ink)
+}
+/// A symbol with its middle at `x` and `y`.
+fn mark(mut v: ui.View<Msg>, key: str, symbol: str, x: f32, y: f32, size: f32, weight: u8, ink: ui.Color) {
+    let side = (size * 2.0).round()
+    kit.place(mut v, key, ui.Rect.new(x - side / 2.0, y - side / 2.0, side, side)) { mut v =>
+        v.system_symbol_styled("symbol", symbol, side, size, weight, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
+        v.decorative()
+    }
+}
+fn words(mut v: ui.View<Msg>, size: f32, face: u8, ink: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) })
+}
+fn width(mut v: ui.View<Msg>, text: str, size: f32, face: u8) -> f32 { v.measure_text(text, ui.Font.sized(size, face)).ceil() }
