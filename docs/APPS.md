@@ -15,7 +15,6 @@
 | A row on a toolbar, its title | `giftapfel.bar_row`, `giftapfel.bar_title` |
 | Glass buttons, groups and boxes | `giftapfel.glass_button`, `glass_group`, `glass_box` |
 | AppKit’s controls | `v.native_segments`, `native_switch`, `native_checkbox`, `native_radio`, `native_slider`, `native_popup`, `native_pulldown`, `native_button`, `native_stepper`, `native_progress`, `native_spinner` |
-| A blur that fades out, for things that float over a page | `giftapfel.soft_blur` |
 | Glass and materials anywhere | `v.native_glass_box`, `v.native_material` |
 | The Mac’s colors and settings | `v.look()`, `v.look().colors` |
 | SF Symbols | `v.system_symbol_styled` |
