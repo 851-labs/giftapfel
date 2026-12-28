@@ -1,0 +1,36 @@
+namespace messages
+
+priv fn at(from: u64, minute: i64) -> Head { Head { from, at: minute } }
+
+test "only the last bubble of a run has a tail" {
+    let (a, b, c) = (at(1, 0), at(1, 1), at(ME, 2))
+    let first = line_of(.None, a, .Some(b))
+    let second = line_of(.Some(a), b, .Some(c))
+    assert first.first && !first.last && !first.tail
+    assert !second.first && second.last && second.tail
+    assert line_of(.Some(b), c, .None).tail
+}
+
+test "bubbles of a run stand closer than those of two people" {
+    assert line_of(.Some(at(1, 0)), at(1, 1), .None).gap == GAP_RUN
+    assert line_of(.Some(at(1, 0)), at(2, 1), .None).gap == GAP_TURN
+}
+
+test "a few minutes end a run without a time, and leave a wider space" {
+    let l = line_of(.Some(at(1, 0)), at(1, BREAK), .None)
+    assert !l.stamp && l.first && l.gap == GAP_BREAK
+    assert line_of(.None, at(1, 0), .Some(at(1, BREAK))).tail
+}
+
+test "the time comes over the first message and after an hour" {
+    assert line_of(.None, at(1, 0), .None).stamp
+    assert !line_of(.Some(at(1, 0)), at(2, PAUSE - 1), .None).stamp
+    let late = line_of(.Some(at(1, 0)), at(1, PAUSE), .None)
+    assert late.stamp && late.first && late.gap == 0.0
+}
+
+test "up to three emoji alone are large and have no tail" {
+    assert is_large("🎉") && is_large("❤️") && is_large("👍🏽👍🏽👍🏽") && is_large("👩‍🚀")
+    assert !is_large("🎉🎉🎉🎉") && !is_large("yes 🎉") && !is_large("") && !is_large("12")
+    assert !line_of(.None, Head { from: 1, at: 0, large: true }, .None).tail
+}

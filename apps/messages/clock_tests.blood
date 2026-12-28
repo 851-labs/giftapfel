@@ -1,0 +1,27 @@
+namespace messages
+
+test "a time of a day is written with twelve hours" {
+    assert hour_words(0) == "12:00 AM"
+    assert hour_words(OPENED) == "9:41 AM"
+    assert hour_words(12 * HOUR + 5) == "12:05 PM"
+    assert hour_words(-1) == "11:59 PM"
+}
+
+test "a day begins at midnight, also before today" {
+    assert day_of(0) == 0 && day_of(DAY - 1) == 0
+    assert day_of(-1) == -1 && day_of(-DAY) == -1 && day_of(-DAY - 1) == -2
+}
+
+test "the sidebar says the hour, the day or the date, as each gets older" {
+    assert row_words(OPENED) == "9:41 AM"
+    assert row_words(-10) == "Yesterday"
+    assert row_words(-3 * DAY + 10) == "Monday"
+    assert row_words(-11 * DAY) == "5/31/26"
+    assert row_words(-200 * DAY) == "11/23/25"
+}
+
+test "a separator says the day in bold and then the hour" {
+    assert stamp_words(OPENED) == ("Today", " 9:41 AM")
+    assert stamp_words(-2 * DAY + 13 * HOUR) == ("Tuesday", " 1:00 PM")
+    assert stamp_words(-12 * DAY + 8 * HOUR) == ("Sat, May 30", " at 8:00 AM")
+}

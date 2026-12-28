@@ -1,0 +1,17 @@
+/// A copy of the Mac's Messages window on made-up chats. It sends nothing and reads nothing.
+Package {
+    name: "messages"
+    entry: "messages.main"
+    caps: []
+    deps: [
+        Dep { name: "giftapfel" },
+        Dep { name: "kit", allow_ffi: true },
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "replay", allow_ffi: true },
+        Dep { name: "ui", allow_ffi: true },
+    ]
+    ffi: Ffi {
+        symbols: ["messages_pictures"]
+        macos: Link { c_sources: ["pictures/pictures.m"], c_flags: ["-std=c23", "-fobjc-arc"], frameworks: ["AppKit", "CoreGraphics", "Foundation"] }
+    }
+}

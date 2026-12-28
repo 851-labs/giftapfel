@@ -1,0 +1,60 @@
+/// What stands on the toolbar: a button for a new message, who this chat is with, and buttons to call and for details.
+namespace messages
+
+priv const PILL_Y: f32 = 43.5
+priv const PILL_H: f32 = 28.5
+priv const HEAD: f32 = 40.0
+
+fn draw_toolbar(s: State, left: f32, right: f32, mut v: ui.View<Msg>) {
+    let c = s.chats[s.open]
+    let look = v.look()
+    let vw = v.width()
+    let start = std.num.max(left + 8.0, giftapfel.LIGHTS)
+    kit.place(mut v, "new", ui.Rect.new(start, 8.0, giftapfel.GLASS, giftapfel.GLASS)) { mut v =>
+        giftapfel.glass_button(mut v, "button", "New Message", "square.and.pencil", .New)
+    }
+    // The bar lies over the sidebar too, so what is at its height there belongs to the bar.
+    if left >= 150.0 {
+        kit.place(mut v, "filter", ui.Rect.new(left - 8.0 - giftapfel.GLASS, 8.0, giftapfel.GLASS, giftapfel.GLASS)) { mut v =>
+            giftapfel.glass_button(mut v, "button", "Filter", "line.3.horizontal.decrease", .Filter)
+        }
+    }
+    let pair: f32 = 76.0
+    kit.place(mut v, "call and info", ui.Rect.new(vw - right - 8.0 - pair, 8.0, pair, giftapfel.GLASS)) { mut v =>
+        giftapfel.glass_group(mut v, "buttons", [
+            giftapfel.GlassItem { symbol: "video", label: "FaceTime", msg: Msg.Call }
+            giftapfel.GlassItem { symbol: "info.circle", label: "Details", msg: Msg.Chrome(.ToggleInspector) }
+        ])
+    }
+
+    let bold = ui.Font.sized(13.0, ui.FACE_BOLD)
+    let short = if c.is_group() || c.people[0] >= CLIMBING { c.name.clone() } else { first_name(c.people[0]) }
+    let room = std.num.max(40.0, vw - left - right - 260.0)
+    let name = kit.shorten(mut v, short, bold, room, .End)
+    let words = v.measure_text(name, bold)
+    let w = (words + 30.0).ceil()
+    let mid = left + (vw - left - right) / 2.0
+    let x = ((mid - w / 2.0) * 2.0).round() / 2.0
+    kit.place(mut v, "who", ui.Rect.new(x, PILL_Y, w, PILL_H)) { mut v =>
+        v.native_glass("glass", ui.NativeGlass { radius: PILL_H / 2.0 }, .Fill, .Fill)
+        let id = v.scope_id().child("on")
+        let light = giftapfel.glass_ink(look).with_alpha(if v.is_pressed(id) { 0.1 } else if v.is_hovered(id) { 0.05 } else { 0.0 })
+        let style = ui.Style { overlay: true, blocks_input: false, corners: .Capsule, bg: .Some(light), focus_for: id }
+        let g = v.open_stack("on", ui.Box { h: .Fill, style: v.style(style) })
+        kit.place_named_text(mut v, "name", name, ui.Rect.new(12.0, 6.0, words + 2.0, 16.0), bold, look.colors.label.with_alpha(1.0))
+        let quiet = v.style(ui.Style { color: .Some(look.colors.tertiary_label) })
+        kit.place(mut v, "more", ui.Rect.new(12.0 + words + 2.0, 6.5, 12.0, 16.0)) { mut v =>
+            v.system_symbol_styled("symbol", "chevron.compact.right", 16.0, 10.0, ui.SYMBOL_SEMIBOLD, .StyleInk, quiet)
+            v.decorative()
+        }
+        v.end(move g)
+        v.on_click(.Chrome(.ToggleInspector))
+        v.describe_role(.Button)
+        v.describe_name("${c.name}, details")
+        v.keep_focus()
+    }
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let g = v.open_stack("head", ui.Box { h: .Fill, style: over })
+    face(mut v, "face", c.face(), ((mid - HEAD / 2.0) * 2.0).round() / 2.0, 8.0, HEAD, true)
+    v.end(move g)
+}

@@ -1,0 +1,154 @@
+/// What every message to the app does.
+namespace messages
+
+fn State.find(s: State, note: u64) -> Option<u64> { find_note(s.chats[s.open].notes, note) }
+
+/// Says that the open chat grows at its end now.
+priv fn State.grows(mut s: State, now: u64) {
+    // One that still grows goes on from where it is.
+    s.grown_from = s.roll.all - (s.roll.all - s.grown_from) * (1.0 - along(s.grew, now))
+    s.grew = now
+}
+
+/// Opens a chat where it was left.
+fn State.show(mut s: State, i: u64, now: u64) {
+    if i == s.open { return }
+    s.chats[s.open].kept = if s.away { std.num.max(0.0, s.roll.most() - s.roll.at(now)) } else { 0.0 }
+    s.open = i
+    s.chats[i].unread = false
+    s.roll = kit.scroll.Held.new()
+    s.away = s.chats[i].kept > 0.0
+    s.grew = 0
+    s.picked_in = 0
+    s.answering = .None
+}
+
+/// Puts a note of `from` at the end of a chat.
+fn State.add(mut s: State, chat: u64, from: u64, move body: Body, now: u64) -> u64 {
+    let id = s.next
+    s.next += 1
+    if chat == s.open { s.grows(now) }
+    let at = std.num.max(OPENED, s.chats[chat].last())
+    let sent: Sent = if from == ME { .Sending } else { .Quiet }
+    let reply: Option<u64> = if from == ME { s.answering } else { .None }
+    s.chats[chat].notes.push(Note { id, from, at, body: move body, reply, sent, born: now })
+    if chat != s.open { s.chats[chat].unread = true }
+    id
+}
+
+/// Sends one of ours, which shows the end of the chat, and has somebody answer.
+priv fn State.send(mut s: State, move body: Body, mut c: ui.Cmds<Msg>) {
+    let chat = s.open
+    if s.away {
+        s.away = false
+        s.roll.put(s.roll.most())
+    }
+    let note = s.add(chat, ME, move body, c.now())
+    s.answering = .None
+    c.after(std.time.millis(600), .Got { chat, note })
+    c.after(std.time.millis(1500), .Types(chat))
+}
+
+fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let now = c.now()
+    match move m {
+        .Chrome(m) => s.chrome.on(m, now)
+        .Pick(i) => s.show(i, now)
+        .RowMenu(i) => c.context_menu(row_menu(s.chats[i], i))
+        .Pin(i) => s.chats[i].pinned = !s.chats[i].pinned
+        .Mark(i) => s.chats[i].unread = !s.chats[i].unread
+        .Quiet(i, x) => s.chats[i].quiet = x
+        .Receipts(i, x) => s.chats[i].receipts = x
+        .Roll(m) => {
+            s.roll.on(m, now)
+            if m.is_by_person() { s.away = s.roll.target() < s.roll.most() - 2.0 }
+        }
+        .Fit { view, all } => {
+            let fresh = s.roll.all == 0.0
+            let (most, at) = (s.roll.most(), s.roll.at(now))
+            s.roll.on(.Sized { view, all }, now)
+            if fresh { s.roll.put(s.roll.most() - s.chats[s.open].kept) } else if !s.away { s.roll.put(at + s.roll.most() - most) }
+            if s.grew == 0 { s.grown_from = all }
+        }
+        .Draft(m) => {
+            let i = s.open
+            let out = c.scope(Msg.Draft) { mut c => s.chats[i].draft.on(move m, mut c) }
+            if out is .Submit {
+                let words = s.chats[i].draft.shown().trim().clone()
+                if !words.is_empty() {
+                    s.chats[i].draft.reset("")
+                    s.send(.Text(move words), mut c)
+                }
+            }
+        }
+        .Words(id, m) => {
+            if s.picked_in != id {
+                s.picked_in = id
+                s.picked.reset(match s.find(id) { .Some(i) => s.chats[s.open].notes[i].body.words(), .None => "" })
+            }
+            let _ = c.scope({ (move m: ui.AreaMsg) -> Msg => .Words(id, move m) }) { mut c => s.picked.on(move m, mut c) }
+        }
+        .Write => c.focus(draft_id())
+        .Put(text) => {
+            let i = s.open
+            let words = "${s.chats[i].draft.shown()}$text"
+            s.chats[i].draft.reset(words)
+            c.focus(draft_id())
+        }
+        .Attach(name) => {
+            let tall = if name == "peaks" { 200.0 } else { 225.0 }
+            s.send(.Photo { name: move name, w: 300.0, h: tall }, mut c)
+        }
+        .Plus => c.pull_down(plus_menu())
+        .Emoji => c.pull_down(emoji_menu())
+        .Menu(id) => { if s.find(id) is .Some(i) { c.context_menu(note_menu(s.chats[s.open].notes[i])) } }
+        .Tapped(id, tap) => { if s.find(id) is .Some(i) { s.chats[s.open].notes[i].tap = tap } }
+        .Copy(id) => { if s.find(id) is .Some(i) { c.copy_text(s.chats[s.open].notes[i].body.words()) } }
+        .Answering(id) => {
+            s.answering = id
+            c.focus(draft_id())
+        }
+        .Search(text) => s.search = move text
+        .Filter => {
+            let menu = ui.Menu.new<Msg>()
+            menu.item("All Messages", .OnlyUnread(false))
+            menu.checked(!s.unread_only)
+            menu.item("Unread Messages", .OnlyUnread(true))
+            menu.checked(s.unread_only)
+            c.pull_down(move menu)
+        }
+        .OnlyUnread(x) => s.unread_only = x
+        .New => {
+            let menu = ui.Menu.new<Msg>()
+            menu.header("Write to")
+            for i in 0..s.chats.len() { if !s.chats[i].is_group() { menu.item(s.chats[i].name, .Pick(i)) } }
+            c.pull_down(move menu)
+        }
+        .Call => {
+            let a = ui.Alert.new<Msg>("${s.chats[s.open].name} can’t be called", "Everyone in this window is made up.")
+            a.cancel("OK")
+            c.alert(move a)
+        }
+        .Got { chat, note } => {
+            if find_note(s.chats[chat].notes, note) is .Some(i) { if s.chats[chat].notes[i].sent is .Sending { s.chats[chat].notes[i].sent = .Delivered } }
+        }
+        .Types(chat) => {
+            let n = s.chats[chat].notes.len()
+            for i in 0..n { if s.chats[chat].notes[i].from == ME && !(s.chats[chat].notes[i].sent is .Quiet) { s.chats[chat].notes[i].sent = .Read } }
+            // Somebody who writes already answers all of it.
+            if s.chats[chat].dots is .Some(_) { return c }
+            if chat == s.open { s.grows(now) }
+            let who = s.chats[chat].people[s.chats[chat].answers % s.chats[chat].people.len()]
+            s.chats[chat].dots = .Some((who, now))
+            c.after(std.time.millis(2200), .Answers(chat))
+        }
+        .Answers(chat) => {
+            let .Some((who, _)) = s.chats[chat].dots else { return c }
+            s.chats[chat].dots = .None
+            let words = answer(chat + s.chats[chat].answers)
+            s.chats[chat].answers += 1
+            let _ = s.add(chat, who, .Text(move words), now)
+        }
+    }
+    c
+}

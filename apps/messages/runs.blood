@@ -1,0 +1,41 @@
+/// Which messages belong together, and the space between them.
+namespace messages
+
+/// After this many minutes the same person starts a new run.
+const BREAK: i64 = 5
+/// After this many minutes the time is written again.
+const PAUSE: i64 = 60
+
+const GAP_RUN: f32 = 3.0
+const GAP_TURN: f32 = 8.0
+const GAP_BREAK: f32 = 30.0
+
+/// What `line_of` has to know of a message.
+@derive(Copy, Eq, Show) struct Head { from: u64, at: i64, large: bool = false }
+fn Note.head(n: Note) -> Head { Head { from: n.from, at: n.at, large: n.is_large() } }
+
+/// How a message stands between the ones before and after it.
+@derive(Copy, Eq, Show) struct Line {
+    /// The time is over it.
+    stamp: bool
+    /// The space to the message before it, or to the time.
+    gap: f32
+    /// It is the first or the last one of its run.
+    first: bool
+    last: bool
+    /// Its bubble has a tail.
+    tail: bool
+}
+
+fn pauses(a: Head, b: Head) -> bool { b.at - a.at >= PAUSE }
+fn runs_on(a: Head, b: Head) -> bool { a.from == b.from && b.at - a.at < BREAK }
+
+fn line_of(before: Option<Head>, h: Head, after: Option<Head>) -> Line {
+    let stamp = match before { .Some(b) => pauses(b, h), .None => true }
+    let first = match before { .Some(b) => stamp || !runs_on(b, h), .None => true }
+    let last = match after { .Some(a) => !runs_on(h, a), .None => true }
+    let gap = if stamp { 0.0 } else {
+        match before { .Some(b) => if !first { GAP_RUN } else if b.from == h.from { GAP_BREAK } else { GAP_TURN }, .None => 0.0 }
+    }
+    Line { stamp, gap, first, last, tail: last && !h.large }
+}

@@ -1,0 +1,43 @@
+namespace messages
+
+test "a bubble with one line is 30 points tall and has round ends" {
+    let (w, h) = bubble_size(100.2, 1)
+    assert w == 125.0 && h == 30.0 && h == ROUND * 2.0
+    assert bubble_size(3.0, 1) == (30.0, 30.0)
+    assert bubble_size(200.0, 3).1 == 62.0
+}
+
+test "a bubble takes two thirds of the transcript at most" {
+    assert text_room(704.0, 0.0) == 407.0
+    assert text_room(704.0, 35.0) < text_room(704.0, 0.0)
+    assert text_room(10.0, 0.0) == 60.0
+}
+
+test "the tail starts on the bottom, reaches below it, and ends on the round corner" {
+    let first = tail_spot(0)
+    let last = tail_spot(TAIL_SPOTS - 1)
+    assert first.y == 0.0 && first.x > ROUND
+    let (dx, dy) = (ROUND - last.x, -ROUND - last.y)
+    assert (std.f32.sqrt(dx * dx + dy * dy) - ROUND).abs() < 0.2
+    let low: f32 = 0.0
+    for i in 0..TAIL_SPOTS {
+        let p = tail_spot(i)
+        low = std.num.max(low, p.y)
+        // It never leaves the bubble's side.
+        assert p.x > 5.0
+    }
+    assert low > 5.3 && low <= TAIL
+}
+
+test "the eye of the tail sees its outline without a turn back" {
+    for i in 0..TAIL_SPOTS - 1 {
+        let (a, b) = (tail_spot(i), tail_spot(i + 1))
+        let turn = (a.x - TAIL_EYE.x) * (b.y - TAIL_EYE.y) - (a.y - TAIL_EYE.y) * (b.x - TAIL_EYE.x)
+        assert turn > 0.0
+    }
+}
+
+test "blue gets deeper on its way down the window, green and gray stay" {
+    assert Fill.Blue.at(0.0, 700.0, false).g > Fill.Blue.at(700.0, 700.0, false).g
+    assert Fill.Green.at(0.0, 700.0, false).g == Fill.Green.at(700.0, 700.0, false).g
+}

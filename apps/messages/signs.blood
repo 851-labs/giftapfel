@@ -1,0 +1,36 @@
+/// Two signs that Messages has and SF Symbols doesn't.
+namespace messages
+
+/// A grinning face, 16.4 points across, in the open container.
+fn grin<M>(mut v: ui.View<M>, ink: ui.Color) {
+    let side: f32 = 17.0
+    let mid = side / 2.0
+    v.canvas_static("grin", ui.Size { w: side, h: side }) { mut c =>
+        let line = ui.canvas.StrokeStyle { width: 1.5, ink }
+        c.arc(ui.canvas.Pt.new(mid, mid), 7.45, 0.0, 6.28319, line)
+        for x in [mid - 2.35, mid + 2.35] {
+            c.line(ui.canvas.Pt.new(x, mid - 2.3), ui.canvas.Pt.new(x, mid - 1.6), ui.canvas.StrokeStyle { width: 1.8, ink })
+        }
+        // The mouth is the lower half of a round, with the teeth left lighter.
+        let steps: u64 = 14
+        let top = mid + 0.9
+        let hub = ui.canvas.Pt.new(mid, top)
+        let inner = ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA
+        for i in 0..steps {
+            let (a, b) = (i.to_f32() / steps.to_f32() * 3.14159, (i.to_f32() + 1.0) / steps.to_f32() * 3.14159)
+            let (p, q) = (ui.canvas.Pt.new(mid + std.f32.cos(a) * 4.9, top + std.f32.sin(a) * 4.5), ui.canvas.Pt.new(mid + std.f32.cos(b) * 4.9, top + std.f32.sin(b) * 4.5))
+            c.tri(hub, p, q, ink, ink, ink, inner)
+        }
+    }
+    v.decorative()
+}
+
+/// Five bars of a sound, 16 points wide and 15 tall, in the middle of a box of 20.
+fn sound<M>(mut v: ui.View<M>, ink: ui.Color) {
+    let bars: [f32; 5] = [4.0, 7.5, 15.0, 7.5, 4.0]
+    for i in 0..bars.len {
+        let at = ui.Rect.new(10.0 + (i.to_f32() - 2.0) * 3.75 - 0.65, 10.0 - bars[i] / 2.0, 1.3, bars[i])
+        let _ = v.paint_rect(ui.PaintRect { at, fill: ink, radius: 0.65 })
+    }
+    v.decorative()
+}

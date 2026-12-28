@@ -1,0 +1,25 @@
+/// Pieces of glass that aren't as tall as those of a toolbar.
+namespace messages
+
+/// A round button of glass, `side` across, with one symbol, or with the grin of the emoji button if that is empty.
+fn round_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, x: f32, y: f32, side: f32, points: f32, move msg: Msg) {
+    let look = v.look()
+    let ink = giftapfel.glass_ink(look)
+    kit.place(mut v, key, ui.Rect.new(x, y, side, side)) { mut v =>
+        let id = v.scope_id().child("on")
+        let (over, held) = (v.is_hovered(id), v.is_pressed(id))
+        v.native_glass("glass", ui.NativeGlass { radius: side / 2.0 }, .Fill, .Fill)
+        let light = if over || held { ink.with_alpha(if held { 0.1 } else { 0.05 }) } else { ui.Color.clear() }
+        let on = ui.Style { overlay: true, blocks_input: false, corners: .Circle, bg: .Some(light), focus_for: id }
+        let g = v.open_col("on", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(on) })
+        if symbol.is_empty() { grin(mut v, ink) } else {
+            v.system_symbol_styled("symbol", symbol, side - 6.0, points, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
+        }
+        v.decorative()
+        v.end(move g)
+        v.on_click(move msg)
+        v.describe_role(.Button)
+        v.describe_name(label)
+        v.keep_focus()
+    }
+}

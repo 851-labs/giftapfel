@@ -1,0 +1,95 @@
+/// The shape of a bubble, its colors, and how both are drawn.
+namespace messages
+
+/// The corners. A bubble with one line is as tall as two of them, so its ends are round.
+const ROUND: f32 = 15.0
+const PAD_X: f32 = 12.0
+const PAD_Y: f32 = 7.0
+const LINE_H: f32 = 16.0
+/// How far a tail reaches below its bubble.
+const TAIL: f32 = 5.7
+/// The part of the room between the margins that a bubble takes at most.
+const WIDEST: f32 = 0.65
+const MARGIN: f32 = 20.0
+
+fn bubble_font() -> ui.Font { ui.Font.sized(13.0, ui.FACE_REGULAR) }
+/// How wide the lines in a bubble get in a transcript `w` wide, with `lead` points for faces at its left.
+fn text_room(w: f32, lead: f32) -> f32 { std.num.max(60.0, ((w - MARGIN * 2.0 - lead) * WIDEST).floor() - PAD_X * 2.0) }
+/// How large a bubble is around lines `w` wide.
+fn bubble_size(w: f32, lines: u64) -> (f32, f32) {
+    (std.num.max(ROUND * 2.0, w.ceil() + PAD_X * 2.0), lines.to_f32() * LINE_H + PAD_Y * 2.0)
+}
+
+/// A point of the tail: how far in from the bubble's side, and how far below its bottom.
+@derive(Copy, Eq, Show) struct Spot { x: f32, y: f32 }
+
+/// Where the tail leaves the bottom, its tip, and where it is back on the round corner. Between them are cubic
+/// curves with two handles each.
+priv const TAIL_CURVES: [[Spot; 4]; 4] = [
+    [Spot { x: 16.4, y: 0.0 }, Spot { x: 14.0, y: 1.1 }, Spot { x: 11.0, y: 4.6 }, Spot { x: 7.3, y: 5.6 }]
+    [Spot { x: 7.3, y: 5.6 }, Spot { x: 6.4, y: 5.8 }, Spot { x: 6.0, y: 5.3 }, Spot { x: 6.4, y: 4.7 }]
+    [Spot { x: 6.4, y: 4.7 }, Spot { x: 7.4, y: 3.2 }, Spot { x: 8.4, y: 1.6 }, Spot { x: 8.2, y: -0.2 }]
+    [Spot { x: 8.2, y: -0.2 }, Spot { x: 8.0, y: -1.5 }, Spot { x: 6.7, y: -2.4 }, Spot { x: 5.5, y: -3.4 }]
+]
+/// All of the outline can be seen from here, which is inside the bubble.
+const TAIL_EYE: Spot = Spot { x: 11.6, y: -3.2 }
+const TAIL_STEPS: u64 = 6
+const TAIL_SPOTS: u64 = TAIL_STEPS * 4 + 1
+
+priv fn on_curve(c: [Spot; 4], t: f32) -> Spot {
+    let u = 1.0 - t
+    let (a, b, d, e) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+    Spot { x: c[0].x * a + c[1].x * b + c[2].x * d + c[3].x * e, y: c[0].y * a + c[1].y * b + c[2].y * d + c[3].y * e }
+}
+/// The outline of the tail, from the bottom of the bubble around the tip to its corner.
+fn tail_spot(i: u64) -> Spot {
+    let part = std.num.min(i / TAIL_STEPS, 3)
+    on_curve(TAIL_CURVES[part], (i - part * TAIL_STEPS).to_f32() / TAIL_STEPS.to_f32())
+}
+
+/// What a bubble is filled with. Blue is lighter at the top of the window and deeper at its bottom.
+@derive(Copy, Eq) enum Fill { Blue, Green, Gray }
+fn Fill.at(f: Fill, y: f32, tall: f32, dark: bool) -> ui.Color {
+    match f {
+        .Blue => {
+            let t = ui.clamp01(y / std.num.max(1.0, tall))
+            ui.Color.mix_srgb(ui.Color.from_rgb(0x66C7FC, 1.0), ui.Color.from_rgb(0x3299FF, 1.0), t)
+        }
+        .Green => ui.Color.from_rgb(0x27DC4E, 1.0)
+        .Gray => ui.Color.from_rgb(if dark { 0x3B3B3D } else { 0xE9E9EB }, 1.0)
+    }
+}
+fn Fill.ink(f: Fill, look: ui.Look) -> ui.Color { if f is .Gray { look.colors.label } else { ui.Color.from_rgb(0xFFFFFF, 1.0) } }
+
+/// Where a bubble is: its box in the transcript, and the top of the transcript's content in the window.
+@derive(Copy) struct Shape { r: ui.Rect, mine: bool, tail: bool, above: f32, tall: f32, dark: bool, fill: Fill }
+
+/// The color `at` points below the bubble's bottom.
+priv fn Shape.color(s: Shape, at: f32) -> ui.Color { s.fill.at(s.r.bottom() + s.above + at, s.tall, s.dark) }
+/// A point of the tail in a box `w` wide that begins `up` over the bubble's bottom.
+priv fn Shape.point(s: Shape, p: Spot, w: f32, up: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(if s.mine { w - p.x } else { p.x }, p.y + up) }
+
+/// Draws the bubble's body and its tail in the open stack, `r` from its top left.
+fn Shape.draw<M>(s: Shape, mut v: ui.View<M>, key: str) {
+    let r = s.r
+    let y = r.y + s.above
+    let (from, to) = (s.fill.at(y, s.tall, s.dark), s.fill.at(y + r.h, s.tall, s.dark))
+    let look = if s.fill is .Blue {
+        ui.Style { radius: ROUND, squircle: false, gradient: .Some(ui.Gradient { from, to, vertical: true }) }
+    } else { ui.Style { radius: ROUND, squircle: false, bg: .Some(from) } }
+    kit.place(mut v, key, r) { mut v => v.rect("body", ui.Box { h: .Fill, style: v.style(look) }) }
+    if !s.tail { return }
+    let w: f32 = 18.0
+    let up: f32 = 6.0
+    let x = if s.mine { r.right() - w } else { r.x }
+    kit.place(mut v, "$key tail", ui.Rect.new(x, r.bottom() - up, w, up * 2.0)) { mut v =>
+        v.canvas_static("tail", ui.Size { w, h: up * 2.0 }) { mut c =>
+            let (eye, eye_ink) = (s.point(TAIL_EYE, w, up), s.color(TAIL_EYE.y))
+            for i in 0..TAIL_SPOTS - 1 {
+                let (a, b) = (tail_spot(i), tail_spot(i + 1))
+                c.tri(eye, s.point(a, w, up), s.point(b, w, up), eye_ink, s.color(a.y), s.color(b.y), ui.engine.TRI_SHARP_AB | ui.engine.TRI_SHARP_CA)
+            }
+        }
+        v.decorative()
+    }
+}
