@@ -2519,7 +2519,7 @@ pub fn canvas_finish(mut d: ui.engine.Decl, node: u32, from: u32, c: ui.canvas.C
 /// `encode_gpu` translates them to `shown.presented[node]`, allocating nothing warm. A stroke
 /// whose style has a `Drift` sets `Rec.drifts` so subsequent `Paint` frames re-evaluate it with no `draw`.
 /// One canvas holds at most `ui.canvas.CTX_STROKES` (256) strokes and `ui.canvas.CTX_TRIS` (128)
-/// triangles; extras are not drawn, increment `Rec.dropped`, and are flagged by `ui.lint_layout`.
+/// triangles; extras are not drawn and increment `Rec.dropped`.
 /// Split larger drawings across canvases or use `View.tris` for larger triangle meshes.
 @inline
 pub fn View.canvas<Msg>(
@@ -2697,7 +2697,7 @@ pub struct Mark {
 namespace ui
 
 /// Omit the target node (open container, just-closed container, or leaf) and its paint-only
-/// subtree from accessibility hit testing and `lint_layout` pill-padding and sibling-overlap checks.
+/// subtree from what VoiceOver finds.
 /// Use for ornaments over a control that already owns the name and action.
 pub fn View.decorative<Msg>(mut v: ui.View<Msg>) {
     let .Some(node) = last_scoped_node(v) else { return }

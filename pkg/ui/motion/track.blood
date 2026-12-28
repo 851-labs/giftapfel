@@ -1,9 +1,5 @@
-/// Pure, allocation-free 4-axis motion algebra over `motion.{Spring, motion.Token, Pose, Segment}`:
-/// curves (`Curve`, `Channel`, `Phase`, `Pair`), deterministic time (`Clock`), domain-separated
-/// handoff identity (`Scope`), space/stacking axes (`Space`, `Stacking`, `Motion`), scroll-driven
-/// sticky clamping (`StickyOptions`, `StickyPose`, `sticky_clamp`), monotonic stepping
-/// (`rate_step`), and closed-form scalar tracks (`Track`, `TrackState`). Stays strictly below
-/// `ui.engine` with zero ambient capabilities.
+/// Tracks of one number over the springs of `motion`: how a curve becomes a spring (`Curve`, `Channel`), time that a
+/// test can slow down or stop (`Clock`), and the value and speed at any moment (`Track`, `TrackState`). Allocates nothing.
 namespace ui.motion
 
 priv const CLOCK_SCALE_ONE: u64 = 1000

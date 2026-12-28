@@ -5,12 +5,10 @@
 //   smoke_mac --headless-render out.png --large-glyphs (per-glyph ink and bounded cache pressure)
 // It drives every blood_ui_* entry the way Window does: the generic input script through
 // blood_ui_poll, a registered family and a font file, an uploaded, replaced and released RGBA
-// image, a full-screen toggle, a hotkey registered, replaced and dropped (the headless script fires
-// the one left once), animated strokes, quads and text runs at 120 Hz through
-// blood_ui_present_frame, then blood_ui_close (which writes the PNG). Five external
-// texture slots are bound: uploaded BGRA pixels, an id<MTLTexture>, an IOSurface, a CVPixelBuffer,
-// and one cleared again. It reads the PNG back and exits 0 only when the image, the text, the
-// strokes and each external slot's colour all landed in it. A second host checks text in
+// image, a full-screen toggle, animated strokes, quads and text runs at 120 Hz through
+// blood_ui_present_frame, then blood_ui_close (which writes the PNG).
+// It reads the PNG back and exits 0 only when the image, the text and the
+// strokes all landed in it. A second host checks text in
 // motion: a shifted run moves by whole and by fractional pixels (TextRun.shift, TextRun.loose).
 #if !__has_feature(objc_arc)
 #error "pkg/ui/mac requires -fobjc-arc"

@@ -1,5 +1,5 @@
-/// Unit tests for `ViewportRead`, `TextBelow6pt`, and `ui.TestText.fractional`.
-namespace ui.layout_lint_tests
+/// `ui.TestText.fractional`, and the bands of shadows and the focus ring.
+namespace ui.fractional_text_tests
 
 @derive(Copy)
 struct WrapApp { box_w: f32 }
@@ -114,7 +114,7 @@ priv fn assert_shadow_alpha_band(shadow_alpha: f32, want_quads: u64, want_band: 
     }
 }
 
-test "non-finite shadow alpha keeps clear flat rects out of encoder and layout lint bands" {
+test "non-finite shadow alpha keeps clear flat rects out of the bands of the encoder" {
     assert_shadow_alpha_band(std.f32.INFINITY, 1, 0)
     assert_shadow_alpha_band(std.f32.NEG_INFINITY, 1, 0)
     assert_shadow_alpha_band(std.f32.NAN, 1, 0)

@@ -1,4 +1,4 @@
-/// Unit tests for `View.scope_id`, `View.rect`, and pill exemptions in `lint_layout`.
+/// `View.scope_id`, `View.rect`, and what a scene says of its nodes.
 namespace ui.scope_rect_tests
 
 @budget(max_heap_allocs: 0)

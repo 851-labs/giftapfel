@@ -1,5 +1,4 @@
-/// Text wrapping and truncation: grapheme- and East-Asian-width-aware line breaks, the
-/// `LineBreak` a paragraph takes, and the cut a too-long string gives way to.
+/// Characters that draw nothing.
 namespace ui.tokens
 
 /// Whether `codepoint` is a control, line/paragraph separator, bidirectional formatter, or
