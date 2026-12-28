@@ -68,8 +68,8 @@ fn symbol(mut v: ui.View<Msg>, key: str, name: str, box: f32, size: f32, weight:
     v.decorative()
 }
 
-/// How a button with one symbol looks.
-@derive(Copy) struct Tap { w: f32 = 28.0, h: f32 = 28.0, size: f32 = 15.0, weight: u8 = ui.SYMBOL_MEDIUM, ink: ui.Color, light: ui.Color, enabled: bool = true }
+/// How a button with one symbol looks. `menu` says that it opens a menu, which then lies under it.
+@derive(Copy) struct Tap { w: f32 = 28.0, h: f32 = 28.0, size: f32 = 15.0, weight: u8 = ui.SYMBOL_MEDIUM, ink: ui.Color, light: ui.Color, enabled: bool = true, menu: bool = false }
 
 /// A button with one symbol and a light of its own under the pointer.
 fn tap(mut v: ui.View<Msg>, key: str, label: str, name: str, t: Tap, move msg: Msg) {
@@ -84,6 +84,7 @@ fn tap(mut v: ui.View<Msg>, key: str, label: str, name: str, t: Tap, move msg: M
         v.style(ui.Style { color: .Some(if t.enabled { t.ink } else { t.ink.scale_alpha(0.35) }), scale: size }))
     v.decorative()
     v.end(move g)
+    if t.enabled && t.menu { v.opens_menu(.PullDown, msg.clone()) }
     if t.enabled { v.on_click(move msg) }
     v.describe_role(.Button)
     v.describe_name(label)

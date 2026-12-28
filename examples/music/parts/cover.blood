@@ -51,7 +51,7 @@ priv fn buttons_on_cover(mut v: ui.View<Msg>, c: CoverLook, up: f32, l: Leads) {
     let t = Tap { w: 30.0, h: 30.0, size: 13.0, weight: ui.SYMBOL_BOLD, ink: white, light: white.with_alpha(0.25) }
     on_cover(mut v, "play", "Play", "play.fill", t, .Play(l.plays, 0))
     v.space()
-    on_cover(mut v, "more", "More", "ellipsis", t, .MenuOf(l.plays))
+    on_cover(mut v, "more", "More", "ellipsis", Tap { menu: true, ..t }, .MoreOf(l.plays))
     v.end(move r)
     v.end(move g)
 }

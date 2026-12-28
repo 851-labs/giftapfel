@@ -6,15 +6,16 @@ fn toolbar(s: State, scroll: ui.Id, left: f32, right: f32, mut v: ui.View<Msg>) 
     let gone = v.is_scrolled(scroll)
     let up = ui.clamp01(v.spring("title", if gone { 1.0 } else { 0.0 }, motion.SETTLE))
     giftapfel.bar_row(mut v, "row", left, right) { mut v =>
-        giftapfel.glass_group(mut v, "ways", [
-            giftapfel.GlassItem { symbol: "chevron.backward", label: "Back", enabled: !s.behind.is_empty(), msg: Msg.Back }
-            giftapfel.GlassItem { symbol: "chevron.forward", label: "Forward", enabled: !s.ahead.is_empty(), msg: Msg.Ahead }
-        ])
+        let off = (if s.behind.is_empty() { 1u32 } else { 0u32 }) | (if s.ahead.is_empty() { 2u32 } else { 0u32 })
+        v.native_segments("ways", "Back and Forward", ["sf:chevron.backward Back", "sf:chevron.forward Forward"], .None, .Momentary
+            ui.ControlLook { size: .ExtraLarge, off }) { i => if i == 0 { Msg.Back } else { .Ahead } }
         let g = v.open_col("title", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { opacity: up, blocks_input: false, clip_children: true }) })
         let c = v.open_col("middle", ui.Box { h: .Fill, justify: .Center })
         line(mut v, "words", s.title(), bold(15.0), k.label, std.num.max(40.0, v.width() - left - right - 200.0))
         v.end(move c)
         v.end(move g)
-        if s.route is .Albums { giftapfel.glass_button(mut v, "sort", "Sort", "line.3.horizontal.decrease", .MenuOfSort) }
+        if s.route is .Albums { 
+            giftapfel.glass_group(mut v, "sort", [giftapfel.GlassItem { symbol: "line.3.horizontal.decrease", label: "Sort", menu: true, arrow: false, msg: Msg.MenuOfSort }])
+         }
     }
 }

@@ -75,8 +75,8 @@ priv fn controls(s: State, song: Song, a: Album, side: f32, mut v: ui.View<Msg>)
     line(mut v, "artist", "${a.artist} — ${a.title}", regular(15.0), second, w - 40.0)
     v.end(move t)
     v.space()
-    let round = Tap { w: 30.0, h: 30.0, size: 14.0, ink: white, light: faint }
-    tap(mut v, "more", "More", "ellipsis", round, if s.song() is .Some(n) { .MenuOf(.One(n)) } else { .Nothing })
+    let round = Tap { w: 30.0, h: 30.0, size: 14.0, ink: white, light: faint, menu: true }
+    tap(mut v, "more", "More", "ellipsis", round, if s.song() is .Some(n) { .MoreOf(.One(n)) } else { .Nothing })
     v.end(move r)
     v.spacer("b", .Fixed(1.0), .Fixed(12.0))
     scrubber(s, "scrubber", w, 18.0, white.with_alpha(0.85), faint, second, mut v)

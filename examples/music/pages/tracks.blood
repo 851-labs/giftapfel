@@ -52,7 +52,7 @@ priv fn track(s: State, mut v: ui.View<Msg>, from: Source, i: u64, n: u64, l: La
     v.end(move star)
     line_at(mut v, "time", clock(song.seconds.to_u64()), regular(13.0), k.second, TIME, .Right)
     let more = v.open_col("more", ui.Box { w: .Fixed(MORE), align: .Center })
-    if near { tap(mut v, "button", "More", "ellipsis", Tap { w: 26.0, h: 26.0, size: 14.0, ink: k.accent, light: k.hover }, .MenuOf(.One(n))) }
+    if near { tap(mut v, "button", "More", "ellipsis", Tap { w: 26.0, h: 26.0, size: 14.0, ink: k.accent, light: k.hover, menu: true }, .MoreOf(.One(n))) }
     v.end(move more)
     v.end(move g)
     v.describe_role(.ListItem)

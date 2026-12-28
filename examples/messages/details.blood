@@ -133,8 +133,8 @@ priv fn draw_info(s: State, mut v: ui.View<Msg>, c: Chat, i: u64, room: f32, loo
         v.stack("translate", ui.Box { h: .Fixed(CARD_ROW) }) { mut v =>
             let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
             kit.place_named_text(mut v, "name", "Automatically Translate", ui.Rect.new(20.0, 15.0, room - 80.0, 16.0), font, ink)
-            kit.place_at(mut v, "now", room - 78.0, 11.0) { mut v =>
-                v.native_popup("popup", "Automatically Translate", ["Off", "On"], if c.translated { 1 } else { 0 }, ui.ControlLook { w: .Some(66.0) }) { x => .Translated(x == 1) }
+            kit.place_at(mut v, "now", room - 78.0, 12.0) { mut v =>
+                v.native_popup("popup", "Automatically Translate", ["Off", "On"], if c.translated { 1 } else { 0 }, ui.ControlLook { plain: true, w: .Some(66.0) }) { x => .Translated(x == 1) }
             }
         }
     }

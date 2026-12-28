@@ -12,10 +12,11 @@ fn toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
     if s.search_at != box { v.tell(.SearchAt(box)) }
     if p.nav {
         kit.place_at(mut v, "nav", start, y) { mut v =>
-            giftapfel.glass_group(mut v, "glass", [
-                giftapfel.GlassItem { symbol: "chevron.left", label: "Back", w: 34.5, enabled: s.trail.can(true), msg: Msg.Turn(true) }
-                giftapfel.GlassItem { symbol: "chevron.right", label: "Forward", w: 34.5, enabled: s.trail.can(false), msg: .Turn(false) }
-            ], 36.0, true)
+            let over = v.open_stack("on", ui.Box { w: .Fixed(NAV), h: .Fixed(giftapfel.GLASS), style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+            let off = (if s.trail.can(true) { 0u32 } else { 1u32 }) | (if s.trail.can(false) { 0u32 } else { 2u32 })
+            v.native_segments("ways", "Back and Forward", ["sf:chevron.left Back", "sf:chevron.right Forward"], .None, .Momentary
+                ui.ControlLook { size: .ExtraLarge, w: .Some(NAV), off }) { i => .Turn(i == 0) }
+            v.end(move over)
         }
     }
     let over = p.over(w)

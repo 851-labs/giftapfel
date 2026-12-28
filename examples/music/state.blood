@@ -19,7 +19,7 @@ enum Msg {
     Drag(f32), Seek(f32), Volume(f32), Mute
     Tick(u64), Side(Side), Full(bool), Words
     Shelf(u64, ShelfMsg), Sort(Column), SortAlbums(AlbumSort), Pick(u64), Love(u64)
-    MenuOf(Source), MenuOfSort, Nothing
+    MenuOf(Source), MoreOf(Source), MenuOfSort, Nothing
 }
 
 struct State {
@@ -259,6 +259,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             if s.loved.len() == was { s.loved.push(n) }
         }
         .MenuOf(from) => c.context_menu(s.menu_of(from))
+        .MoreOf(from) => c.pull_down(s.menu_of(from))
         .MenuOfSort => c.pull_down(s.menu_of_sort())
         .Nothing => {}
     }

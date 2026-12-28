@@ -83,14 +83,11 @@ priv fn list(mut v: ui.View<Msg>) {
 priv fn toolbar(s: State, left: f32, right: f32, mut v: ui.View<Msg>) {
     let (name, _) = PLACES[s.picked]
     giftapfel.bar_row(mut v, "row", left, right) { mut v =>
-        giftapfel.glass_button(mut v, "side", "Toggle Sidebar", "sidebar.left", .Chrome(.ToggleSide))
+        v.native_button("side", "sf:sidebar.left Toggle Sidebar", .Glass, ui.ControlLook { size: .ExtraLarge }) { .Chrome(.ToggleSide) }
         giftapfel.bar_title(mut v, "title", name, "400 apples")
         v.native_segments("mode", "Range", MODES, .Some(s.mode), .One, ui.ControlLook { size: .ExtraLarge }) { i => .Mode(i) }
-        giftapfel.glass_group(mut v, "actions", [
-            giftapfel.GlassItem { symbol: "square.and.arrow.up", label: "Share", msg: Msg.Ask }
-            giftapfel.GlassItem { symbol: "trash", label: "Delete", msg: Msg.Ask }
-        ])
-        giftapfel.glass_button(mut v, "inspector", "Toggle Inspector", "sidebar.right", .Chrome(.ToggleInspector))
+        v.native_segments("actions", "Actions", ["sf:square.and.arrow.up Share", "sf:trash Delete"], .None, .Momentary, ui.ControlLook { size: .ExtraLarge }) { _i => .Ask }
+        v.native_button("inspector", "sf:sidebar.right Toggle Inspector", .Glass, ui.ControlLook { size: .ExtraLarge }) { .Chrome(.ToggleInspector) }
     }
 }
 
