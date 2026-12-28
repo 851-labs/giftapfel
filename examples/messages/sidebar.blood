@@ -48,24 +48,8 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32) {
         giftapfel.EdgeStop { at: 0.0, shown: 0.0 }, giftapfel.EdgeStop { at: 26.0, shown: 0.6 }
         giftapfel.EdgeStop { at: 45.0, shown: 0.9 }, giftapfel.EdgeStop { at: 100.0, shown: 1.0 }
     ])
-    kit.place(mut v, "search", ui.Rect.new(8.0, SEARCH_Y, w - 16.0, SEARCH_H)) { mut v =>
-        v.native_glass("glass", ui.NativeGlass { radius: SEARCH_H / 2.0 }, .Fill, .Fill)
-        let g = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
-        let ink = if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.6) } else { ui.Color.from_rgb(0x000000, 0.6) }
-        let clear: Option<ui.Color> = .Some(ui.Color.clear())
-        let pad = ui.Insets { left: 35.0, top: 10.0, right: 30.0, bottom: 10.0 }
-        let words = ui.Style {
-            bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(if s.search.is_empty() { ink } else { look.colors.label })
-            caret_ink: .Some(look.colors.accent), font: ui.Font.sized(13.0, ui.FACE_MEDIUM), pad, radius: SEARCH_H / 2.0
-        }
-        v.field("find", "Search", s.search, ui.FieldSpec { w: .Fill, h: .Fill, style: v.style(words) }) { move t => .Search(move t) }
-        v.describe_role(.SearchField)
-        if !s.search.is_empty() { v.on_key(.Escape, ui.Mods {}, .Search("")) }
-        kit.place(mut v, "glass sign", ui.Rect.new(12.0, 8.0, 20.0, 20.0)) { mut v =>
-            v.system_symbol_styled("symbol", "magnifyingglass", 20.0, 13.0, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
-            v.decorative()
-        }
-        v.end(move g)
+    kit.place_styled(mut v, "search", ui.Rect.new(8.0, SEARCH_Y, w - 16.0, SEARCH_H), ui.Style { overlay: true, blocks_input: false }) { mut v =>
+        v.native_search("find", "Search", s.search, "Search", ui.ControlLook { size: .ExtraLarge }) { move t => .Search(move t) }
     }
 }
 

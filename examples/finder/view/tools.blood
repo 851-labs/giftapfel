@@ -8,7 +8,7 @@ fn toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
     let face = font(15.0, SEMIBOLD)
     let p = bar_plan(w, start, v.measure_text(s.heading(), face), s.searching)
     let y: f32 = 8.0
-    let box = v.scope_id().child("search").child("field").child("on").child("in").child("words")
+    let box = v.scope_id().child("search").child("on").child("words")
     if s.search_at != box { v.tell(.SearchAt(box)) }
     if p.nav {
         kit.place_at(mut v, "nav", start, y) { mut v =>
@@ -98,29 +98,11 @@ priv fn modes_button(s: State, mut v: ui.View<Msg>) {
 /// The search field, or its button in a small window.
 priv fn search(s: State, w: f32, mut v: ui.View<Msg>) {
     if w <= TOOL { return giftapfel.glass_button(mut v, "field", "Search", "magnifyingglass", .BeginSearch) }
-    giftapfel.glass_box(mut v, "field", .Fixed(w), giftapfel.GLASS) { mut v => search_inside(s, w, mut v) }
-}
-priv fn search_inside(s: State, w: f32, mut v: ui.View<Msg>) {
-    let look = v.look()
-    let c = look.colors
-    let h = giftapfel.GLASS
-    v.stack("in", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
-        let soft = if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.55) } else { ui.Color.from_rgb(0x000000, 0.5) }
-        symbol_at(mut v, "glass", "magnifyingglass", 17.5, 18.0, 13.0, ui.SYMBOL_REGULAR, soft)
-        let none: Option<ui.Color> = .Some(ui.Color.clear())
-        let style = v.style(ui.Style {
-            bg: none, hover_bg: none, pressed_bg: none, color: .Some(if s.search.is_empty() { soft } else { c.label }), caret_ink: .Some(c.accent), font: font(13.0, ui.FACE_MEDIUM)
-            pad: ui.Insets { left: 32.0, right: 30.0, top: 10.0, bottom: 10.0 }
-        })
-        v.field("words", "Search", s.search, ui.FieldSpec { w: .Fill, h: .Fill, style }) { move t => .Search(move t) }
-        v.on_key(.Escape, ui.Mods {}, .EndSearch)
-        if !s.search.is_empty() {
-            kit.place_at(mut v, "clear", w - 30.0, 8.0) { mut v =>
-                v.stack("button", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0) }) { mut v => symbol_at(mut v, "x", "xmark.circle.fill", 10.0, 10.0, 13.0, ui.SYMBOL_REGULAR, soft) }
-                v.on_click(.EndSearch)
-                v.describe_role(.Button)
-                v.describe_name("Clear")
-            }
-        }
+    let over = v.open_stack("on", ui.Box { w: .Fixed(w), h: .Fixed(giftapfel.GLASS), style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    // An empty text is Escape or the clear button, or the last letter deleted, after which the caret stays.
+    let last = s.search.len() == 1
+    v.native_search("words", "Search", s.search, "Search", ui.ControlLook { size: .ExtraLarge, w: .Some(w) }) { move t =>
+        if t.is_empty() && !last { .EndSearch } else { .Search(move t) }
     }
+    v.end(move over)
 }
