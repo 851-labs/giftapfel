@@ -369,6 +369,8 @@ static NSPasteboard *clipboard_board(const MacShell *s);
 static bool board_has_parcels(NSPasteboard *board);
 static void take_drops(NSView *view);
 static void run_popup(void);
+static void run_title_zoom(void);
+static void yield_to_caller(void);
 static bool menu_is_tracking(void);
 static bool loop_is_shared(void);
 static void share_loop_for_resize(uint64_t host);
@@ -1851,10 +1853,16 @@ static bool is_title_press(NSEvent *e) {
     s->in_set_frame_size = true;
     bool queued = dispatch_live_modal_event(&s, ev);
     if (!s) s = borrow_shell(target_handle);
+    bool draws = false;
     if (s) {
         s->in_set_frame_size = prev_in_set;
         if (queued && !s->headless && !tl_live_poll.in_appkit_send) post_wakeup_event();
+        // A zoom takes its steps without a pause for the app, so the app draws each one here. An edge does the same.
+        draws = queued && s->in_live_resize && loop_is_shared() && !menu_is_tracking();
+        end_shell_borrow(s);
+        s = NULL;
     }
+    if (draws) yield_to_caller();
 }
 
 // --- Accessibility container forwarding (reads cached UiMacA11y, never touches mut App) ---
@@ -3585,6 +3593,7 @@ static uint64_t blood_ui_poll_impl(
     do {
     run_appkit_pump(pump_ms, ^{ @autoreleasepool {
         run_popup();
+        run_title_zoom();
         NSDate *until = pump_ms == 0uLL
             ? [NSDate distantPast]
             : [NSDate dateWithTimeIntervalSinceNow:(double)pump_ms / 1000.0];
@@ -4271,6 +4280,19 @@ static void double_click_title(NSWindow *win) {
     else [win performZoom:nil];
 }
 
+// The window that zooms with the next poll. A zoom runs until its last step, so it has to begin on AppKit's stack,
+// where the app can draw each step (menu_mac.inc). The app asks for it from its own.
+static __weak NSWindow *g_title_zoom;
+
+static void run_title_zoom(void) {
+    NSWindow *win = g_title_zoom;
+    g_title_zoom = nil;
+    if (!win) return;
+    tl_live_poll.in_appkit_send = true;
+    double_click_title(win);
+    tl_live_poll.in_appkit_send = false;
+}
+
 uint64_t blood_ui_move_window(uint64_t host) {
     NSWindow *win = nil;
     NSEvent *press = nil;
@@ -4285,8 +4307,10 @@ uint64_t blood_ui_move_window(uint64_t host) {
     }
     if (!press) return 0;
     @autoreleasepool {
-        if (press.clickCount >= 2) double_click_title(win);
-        else [win performWindowDragWithEvent:press];
+        if (press.clickCount >= 2) {
+            g_title_zoom = win;
+            post_wakeup_event();
+        } else [win performWindowDragWithEvent:press];
     }
     return 1;
 }
