@@ -288,3 +288,10 @@ test "AppKit's controls show what the app says, lie in order, and survive being 
         assert passes("controls")?
     }
 }
+
+test "the same controls work with nothing but public API" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("controls_public")?
+    }
+}

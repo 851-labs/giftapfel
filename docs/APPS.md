@@ -23,6 +23,8 @@
 
 With Keyboard Navigation on, Tab stops at AppKit’s controls as at all others. Space and the arrows are then the control’s, and every other key the app’s.
 
+AppKit’s controls of size `.ExtraLarge` over glass are toolbar controls: segments, pop-ups, pull-downs and `.Glass` buttons then bring their own glass and look exactly as in `NSToolbar`. That uses one private feature of macOS, `_semanticContext`. For the App Store, add `"-DGIFTAPFEL_PUBLIC_API_ONLY"` to `c_flags` in `pkg/ui/package.blood`. The feature is then left out of the app, and the controls have a close public look.
+
 `./b show NAME` prints a declaration with its comment.
 
 ## Several windows

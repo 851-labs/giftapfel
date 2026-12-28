@@ -195,8 +195,12 @@ pub fn ControlSize.points(s: ui.ControlSize) -> f32 { match s { .Mini => 9.0, .S
 /// What all native controls share.
 @derive(Copy, Eq)
 pub struct ControlLook {
+    /// `ExtraLarge` is the size on a toolbar. Over glass, segments, pop-ups, pull-downs and `.Glass` buttons of that size bring
+    /// their own glass and look as in NSToolbar.
     size: ui.ControlSize = .Regular
     enabled: bool = true
+    /// The parts of segments that can't be pressed, one bit for each, the lowest for the first.
+    off: u32 = 0
     /// Its width. Without one it is as wide as AppKit makes it, and a slider or a bar fills its room.
     w: Option<f32> = .None
 }
@@ -230,7 +234,7 @@ priv fn View.native<Msg>(
     h: f32, words: str
 ) {
     let size: u32 = match look.size { .Mini => 0, .Small => 1, .Regular => 2, .Large => 3, .ExtraLarge => 4 }
-    let flags: u32 = (if look.enabled { 1 } else { 0 }) | (if v.rtl() { 2 } else { 0 })
+    let flags: u64 = (if look.enabled { 1 } else { 0 }) | (if v.rtl() { 2 } else { 0 }) | (look.off.to_u64() << 2)
     let wire = "${kind.code()}${SEP}${how}${SEP}${value}${SEP}${size}${SEP}${flags}${SEP}${label}${words}"
     // Controls have 24 bits for their number, which is enough to take the node's.
     let bits = v.scope_id().child(key).bits
@@ -267,7 +271,7 @@ priv fn View.segment_width<Msg>(mut v: ui.View<Msg>, title: str, k: ui.ControlLo
         let around = if k.size == .ExtraLarge && v.on_glass() { 22.0 } else { k.size.height() }
         return around + v.control_text(title, k)
     }
-    match k.size { .Mini => 20.0, .Small => 24.0, .Regular => 27.0, .Large => 28.0, .ExtraLarge => 40.0 }
+    match k.size { .Mini => 20.0, .Small => 24.0, .Regular => 27.0, .Large => 28.0, .ExtraLarge => 37.5 }
 }
 
 /// AppKit's segmented control. The title `sf:chevron.left Back` is an SF Symbol, with what VoiceOver says for it.
@@ -284,7 +288,7 @@ pub fn View.native_segments<Msg>(
         words = "${words}${SEP}${t}"
     }
     let at: i64 = match picked { .Some(i) => i.to_i64(), .None => -1 }
-    v.native(key, label, .Segments, if kind is .Momentary { 1 } else { 0 }, at, look, look.width(own), look.size.height(), words)
+    v.native(key, label, .Segments, if kind is .Momentary { 1 } else { 0 }, at, look, look.width(own.ceil()), look.size.height(), words)
     v.on_input { move e => if used(e) is .Some(x) { if x < 0 { .Take } else { .Send(send(x.to_u64())) } } else { .Pass } }
 }
 
@@ -302,7 +306,7 @@ pub fn View.native_toggles<Msg>(
         words = "${words}${SEP}${t}"
         if i < on.len && on[i] { was = was | (1i64 << i.to_i64()) }
     }
-    v.native(key, label, .Segments, 2, was, look, look.width(own), look.size.height(), words)
+    v.native(key, label, .Segments, 2, was, look, look.width(own.ceil()), look.size.height(), words)
     v.on_input { move e => if used(e) is .Some(now) {
         let i: u64 = 0
         while i < 31 && ((now ^ was) >> i.to_i64()) & 1 == 0 { i += 1 }
@@ -376,7 +380,7 @@ pub fn View.native_pulldown<Msg>(mut v: ui.View<Msg>, key: str, label: str, titl
 pub fn View.native_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: ui.PushKind, look: ui.ControlLook, send: || -> Msg) {
     let how: u32 = match kind { .Gray => 0, .Default => 1, .Danger => 2, .Glass => 3, .GlassDefault => 4 }
     let h = look.size.height()
-    v.native(key, label, .Push, how, 0, look, look.width(v.control_text(label, look) + h), h, "")
+    v.native(key, label, .Push, how, 0, look, look.width(if label.starts_with("sf:") { h } else { v.control_text(label, look) + h }), h, "")
     v.on_input { move e => if used(e) is .Some(_) { .Send(send()) } else { .Pass } }
 }
 

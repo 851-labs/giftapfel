@@ -160,3 +160,12 @@ test "is_scrolled tells when content went up past the top, and when it came back
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
     assert w.slab.shown.find(edge) is .None
 }
+
+test "one part of segments can be off" {
+    let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let _ = w.step_with(App {}, mut sh, ui.OutlineText {}) { _, mut v =>
+        v.native_segments("ways", "Go", ["A", "B", "C"], .None, .Momentary, ui.ControlLook { off: 5 }) { _ => Msg.Save }
+    }
+    assert words_of(w, ui.key("ways")) == "0|1|-1|2|21|Go|A|B|C"
+}

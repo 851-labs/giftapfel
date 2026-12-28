@@ -10,6 +10,8 @@ static const double UI_CONTROL_STEPS = 1000000.0;
 // One `AHEAD` is out of sight and may soon be in it.
 enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u, UI_CONTROL_AHEAD = 4u };
 
+#include "toolbar_look_mac.inc"
+
 // Holds the controls over the content (`panes.controls`), or the ones on glass (`panes.controls.glass`).
 @interface UiControlHost : NSView
 @property uint64_t shellHandle;
@@ -32,6 +34,7 @@ enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u, UI_CONTROL_AHEAD = 4u };
 @property bool asked;                   // A person used it, and the app has yet to draw a frame.
 @property bool barred;                  // Something around it is disabled.
 @property bool focused;                 // It has the app's focus, and so the keyboard.
+@property CGFloat fitted;               // The width that its segments share, or 0.
 @property uint64_t wantedAt;            // The last frame that had it, in sight or near.
 @property int holds;                    // AppKit is inside it, so it must stay as it is.
 - (void)used:(id)sender;
@@ -255,35 +258,50 @@ static NSString *spoken_title(NSString *title) {
     return known.length > 0 ? known : [name stringByReplacingOccurrencesOfString:@"." withString:@" "];
 }
 
-// Segments on a toolbar are one piece of glass, as NSToolbar makes them. With the role of tabs AppKit draws them there
-// with the plain light of a toolbar instead of the accent color. Before macOS 27 no role says so.
-static NSView *glass_around(NSSegmentedControl *s) {
+// Whether a control on a toolbar is a piece of glass, as NSToolbar makes them. Without the look of a toolbar only
+// segments are: a button would lie on the glass with its own gray.
+static bool wants_glass(NSInteger kind, NSInteger how) {
+    if (glass_fallback_forced()) return false;
+    if (kind == UI_CONTROL_SEGMENTS) return true;
+    return has_toolbar_look() && (kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN || (kind == UI_CONTROL_PUSH && how == 3));
+}
+
+// Without the look of a toolbar, segments have the role of tabs: AppKit then draws them with plain light instead of the
+// accent color. Before macOS 27 no role says so.
+static NSView *glass_around(NSControl *c) {
     if (@available(macOS 26.0, *)) {
-        NSGlassEffectView *g = [[NSGlassEffectView alloc] initWithFrame:NSMakeRect(0, 0, 36, 36)];
-        s.segmentDistribution = NSSegmentDistributionFill;
+        bool exact = has_toolbar_look();
+        UiBarGlass *g = [[UiBarGlass alloc] initWithFrame:NSMakeRect(0, 0, 36, 36)];
+        if ([c isKindOfClass:NSSegmentedControl.class]) ((NSSegmentedControl *)c).segmentDistribution = NSSegmentDistributionFill;
+        else if ([c isKindOfClass:UiPush.class]) ((NSButton *)c).bezelStyle = NSBezelStylePush;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
-        if (@available(macOS 27.0, *)) { s.role = NSSegmentedControlRoleTabs; g.effectIsInteractive = YES; }
+        if (@available(macOS 27.0, *)) {
+            if (!exact) ((NSSegmentedControl *)c).role = NSSegmentedControlRoleTabs;
+            g.effectIsInteractive = YES;
+        }
 #endif
-        g.contentView = s;
+        g.contentView = c;
         return g;
     }
     return nil;
 }
 
+// The symbol of a title, or nil. With `points` 0 the control gives it its size.
 static NSImage *control_symbol(NSString *title, CGFloat points) {
     if (![title hasPrefix:@"sf:"]) return nil;
     NSImage *image = [NSImage imageWithSystemSymbolName:symbol_name(title) accessibilityDescription:spoken_title(title)];
+    if (points <= 0) return image;
     return [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:points weight:NSFontWeightRegular]];
 }
 
 // Makes a control show what the app wants: kind, way, value, size, flags (1 enabled, 2 right to left), label and
-// titles, as `View.native` wrote them.
+// titles, as `View.native` wrote them. The flags from 4 on are parts of segments that are off.
 static void show_words(UiControlBox *box) {
     NSArray<NSString *> *w = [[[NSString alloc] initWithData:box.wanted encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\x1f"];
     if (w.count < 6) return;
     NSInteger kind = w[0].integerValue, how = w[1].integerValue, flags = w[4].integerValue;
     // The size of what stands on a toolbar.
-    bool in_bar = kind == UI_CONTROL_SEGMENTS && w[3].integerValue == 4 && ((UiControlHost *)box.superview).onGlass && !glass_fallback_forced();
+    bool in_bar = w[3].integerValue == 4 && ((UiControlHost *)box.superview).onGlass && wants_glass(kind, how);
     bool fresh = !box.control || box.kind != kind || box.how != how || in_bar != (box.glass != nil);
     if (fresh) {
         if (box.holds > 0) return;
@@ -294,7 +312,7 @@ static void show_words(UiControlBox *box) {
         box.how = how;
         box.texts = nil;
         if (!box.control) return;
-        if (in_bar) box.glass = glass_around((NSSegmentedControl *)box.control);
+        if (in_bar) box.glass = glass_around((NSControl *)box.control);
         [box addSubview:box.glass ?: box.control];
     }
     static const NSControlSize sizes[5] = { NSControlSizeMini, NSControlSizeSmall, NSControlSizeRegular, NSControlSizeLarge, 4 };
@@ -331,13 +349,18 @@ static void show_words(UiControlBox *box) {
     case UI_CONTROL_SEGMENTS: {
         NSSegmentedControl *s = (NSSegmentedControl *)c;
         if (retitled) {
+            box.fitted = 0;
             s.segmentCount = (NSInteger)titles.count;
             if (!box.glass) s.segmentDistribution = NSSegmentDistributionFit;
             for (NSUInteger i = 0; i < titles.count; i++) {
-                NSImage *image = control_symbol(titles[i], in_bar ? 17 : points);
+                NSImage *image = control_symbol(titles[i], !in_bar ? points : has_toolbar_look() ? 0 : 17);
                 [s setLabel:image ? @"" : titles[i] forSegment:(NSInteger)i];
                 [s setImage:image forSegment:(NSInteger)i];
             }
+        }
+        for (NSInteger i = 0; i < MIN(s.segmentCount, 31); i++) {
+            BOOL on = !((flags >> (i + 2)) & 1);
+            if ([s isEnabledForSegment:i] != on) [s setEnabled:on forSegment:i];
         }
         if (how == 2) {
             for (NSInteger i = 0; i < MIN(s.segmentCount, 31); i++) {
@@ -377,7 +400,7 @@ static void show_words(UiControlBox *box) {
     case UI_CONTROL_PUSH:
         if (retitled) {
             NSButton *b = (NSButton *)c;
-            NSImage *image = control_symbol(w[5], points);
+            NSImage *image = control_symbol(w[5], !in_bar ? points : has_toolbar_look() ? 0 : 17);
             b.title = image ? @"" : w[5];
             b.image = image;
             if (image) b.imagePosition = NSImageOnly;
@@ -498,16 +521,19 @@ static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane 
     }
     if (box.clipsToBounds != clipped) box.clipsToBounds = clipped;
     if (!NSEqualRects(box.frame, shown)) box.frame = shown;
-    if ([box.control isKindOfClass:UiSegments.class]) {
+    if ([box.control isKindOfClass:UiSegments.class] && box.fitted != f.size.width) {
         // Parts with symbols alone don't grow with the control, so they are told to share its width.
+        box.fitted = f.size.width;
         NSSegmentedControl *c = (NSSegmentedControl *)box.control;
-        CGFloat each = f.size.width / MAX(c.segmentCount, 1);
-        // Tabs have room of their own between them and at both ends.
-        if (box.glass && box.how == 0) { if (@available(macOS 27.0, *)) each = (f.size.width - 3) / MAX(c.segmentCount, 1) - 5; }
-        each = floor(each);
-        bool symbols = c.segmentCount > 0;
-        for (NSInteger i = 0; i < c.segmentCount; i++) symbols = symbols && [c imageForSegment:i];
-        for (NSInteger i = 0; symbols && i < c.segmentCount; i++) if ([c widthForSegment:i] != each) [c setWidth:each forSegment:i];
+        NSInteger n = c.segmentCount;
+        bool symbols = n > 0;
+        for (NSInteger i = 0; i < n; i++) { symbols = symbols && [c imageForSegment:i]; [c setWidth:0 forSegment:i]; }
+        if (symbols && fabs(c.intrinsicContentSize.width - f.size.width) >= 1) {
+            CGFloat each = f.size.width / n;
+            // On a toolbar, and as tabs, parts have room of their own between them and at both ends.
+            if (box.glass && (has_toolbar_look() || box.how == 0)) { if (@available(macOS 27.0, *)) each = (f.size.width - 3) / n - 5; }
+            for (NSInteger i = 0; i < n; i++) [c setWidth:floor(each) forSegment:i];
+        }
     }
     NSView *all = box.glass ?: box.control;
     NSRect inside = [all frameForAlignmentRect:NSMakeRect(f.origin.x - shown.origin.x, f.origin.y - shown.origin.y, f.size.width, f.size.height)];

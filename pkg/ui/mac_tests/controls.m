@@ -3,6 +3,7 @@
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 #include "shell_mac.m"
 #include "harness.h"
+#include <objc/message.h>
 
 enum { CONTROL = 7u << 24, ON_GLASS = 8u << 24, BAR = 6u << 24 | 1u, GLASS = 3u << 24 | 1u };
 
@@ -278,22 +279,52 @@ static void test_focus(void) {
     CHECK(in_content());
 }
 
-// Segments on a toolbar are a piece of glass with a plain selection, and a symbol has words of its own.
+// What the views around `v` say about the place it is in. 0 means that the next one knows.
+static NSInteger place_for(NSView *v) {
+    SEL name = NSSelectorFromString(@"_semanticContext");
+    NSInteger place = 0;
+    for (; v && place == 0; v = v.superview) {
+        if ([v respondsToSelector:name]) place = ((NSInteger (*)(id, SEL))objc_msgSend)(v, name);
+    }
+    return place;
+}
+
+// Segments on a toolbar are a piece of glass with a plain selection, and a symbol has words of its own. Nothing else
+// says that it is on a toolbar.
 static void test_toolbar(void) {
-    control(ON_GLASS | 1u, 20, 8, 160, 36, "0|0|0|4|1|View|sf:chevron.left Back|sf:chevron.right");
+    control(ON_GLASS | 1u, 20, 8, 160, 36, "0|0|0|4|9|View|sf:chevron.left Back|sf:chevron.right");
     control(ON_GLASS | 2u, 200, 8, 160, 24, "0|0|0|2|1|View|A|B");
     control(CONTROL | 3u, 20, 100, 160, 36, "0|0|0|4|1|View|A|B");
+    control(ON_GLASS | 4u, 200, 50, 36, 36, "7|3|0|4|1|sf:trash Delete");
+    control(ON_GLASS | 5u, 240, 50, 80, 36, "7|0|0|4|1|Gray");
     show();
     NSSegmentedControl *s = (NSSegmentedControl *)what(1);
     CHECK([[s imageForSegment:0].accessibilityDescription isEqualToString:@"Back"] && [s imageForSegment:1].accessibilityDescription.length > 0);
-    CHECK(box(2).glass == nil && box(3).glass == nil);
+    CHECK([s isEnabledForSegment:0] && ![s isEnabledForSegment:1], "one part can be off");
+    CHECK(box(2).glass == nil && box(3).glass == nil && box(5).glass == nil);
+    CHECK([what(4).accessibilityLabel isEqualToString:@"Delete"]);
     if (@available(macOS 26.0, *)) {
         CHECK([box(1).glass isKindOfClass:NSGlassEffectView.class] && [s isDescendantOf:box(1).glass]);
         CHECK(NSEqualSizes(box(1).glass.frame.size, NSMakeSize(160, 36)) && ((NSGlassEffectView *)box(1).glass).cornerRadius == 18);
         CHECK([under(60, 26) isDescendantOf:box(1).glass]);
     }
+    bool exact = has_toolbar_look();
+    NSInteger window = place_for(g_window.contentView);
+    CHECK(place_for(what(2)) == window && place_for(what(3)) == window && place_for(what(5)) == window);
+#ifdef GIFTAPFEL_PUBLIC_API_ONLY
+    CHECK(!exact);
+#else
+    if (@available(macOS 27.0, *)) CHECK(exact, "this macOS has lost what toolbar_look_mac.inc asks for");
+    CHECK(!gives_number(NSWindow.class, @selector(title)) && !gives_number(NSWindow.class, @selector(close)));
+    CHECK(!gives_number(NSWindow.class, @selector(setLevel:)) && !gives_number(NSWindow.class, NSSelectorFromString(@"no such thing")));
+#endif
+    CHECK((place_for(s) == 4) == exact && (box(4).glass != nil) == exact);
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
-    if (@available(macOS 27.0, *)) CHECK(s.role == NSSegmentedControlRoleTabs && ((NSSegmentedControl *)what(3)).role == NSSegmentedControlRoleAutomatic);
+    if (@available(macOS 27.0, *)) {
+        CHECK(s.role == (exact ? NSSegmentedControlRoleAutomatic : NSSegmentedControlRoleTabs));
+        CHECK(((NSSegmentedControl *)what(3)).role == NSSegmentedControlRoleAutomatic);
+        CHECK(fabs(s.intrinsicContentSize.width - 160) < 2, "the parts fill it: %g", s.intrinsicContentSize.width);
+    }
 #endif
     show();
 }

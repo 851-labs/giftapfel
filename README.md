@@ -37,6 +37,10 @@ An example’s app is called after this repository, such as “Giftapfel Finder�
 | `examples/mail` | A copy of Mail’s window on made-up letters: mailboxes, a list and threads. It never sends or reads mail |
 | `examples/music` | A copy of Apple Music’s window on made-up artists, with covers drawn in code. It plays no sound |
 
+## One private feature of macOS
+
+Controls on a toolbar look exactly as in a real `NSToolbar`. No public API does that outside of one, so our glass answers a private question of AppKit, `_semanticContext`, with “toolbar”. It is all in [one file](pkg/ui/mac/toolbar_look_mac.inc), and without it the controls fall back to a close public look. Apple may reject apps with private API from the App Store, so for one of those add `"-DGIFTAPFEL_PUBLIC_API_ONLY"` to `c_flags` in [pkg/ui/package.blood](pkg/ui/package.blood): the feature is then not in the app at all.
+
 ## License
 
 [MIT](LICENSE). Blood’s engine has [its own MIT license](pkg/ui/LICENSE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the rest.
