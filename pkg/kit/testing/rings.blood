@@ -10,6 +10,7 @@ pub fn ring_fault<Msg>(w: ui.Scene<Msg>) -> Option<str> {
     let id = w.focused()
     if id.is_none() { return .None }
     let .Some(node) = w.a11y.node(id) else {
+        if native_slot(w, id) is .Some(slot) { return hidden_native(w, slot) }
         let r = w.rect_of(id) ?? ui.Rect.zero()
         return .Some("${r.w} by ${r.h} at ${r.x}, ${r.y}: has the keyboard and says nothing")
     }
@@ -23,6 +24,19 @@ pub fn ring_fault<Msg>(w: ui.Scene<Msg>) -> Option<str> {
     let across = clip.x <= at.x || clip.x + clip.w >= at.x + at.w
     let down = clip.y <= at.y || clip.y + clip.h >= at.y + at.h
     if across || down { .None } else { .Some("$says: its ring is cut off") }
+}
+
+/// AppKit draws the ring of its own control and tells VoiceOver about it, so all that is left to ask is whether it is in
+/// sight.
+priv fn native_slot<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<u32> {
+    let decl: view ui.engine.Decl = w.slab.v.decl
+    for s in decl.surfaces { if decl.id[s.node.to_u64()] == id { return .Some(s.slot_id) } }
+    .None
+}
+priv fn hidden_native<Msg>(w: ui.Scene<Msg>, slot: u32) -> Option<str> {
+    let shown: view ui.engine.Shown = w.slab.shown
+    for p in shown.surfaces { if p.slot_id == slot && p.visible { return .None } }
+    .Some("a native control has the keyboard out of sight")
 }
 
 /// AppKit gives no ring to a list, which marks its selection, or to text, which has a caret or a selection.
