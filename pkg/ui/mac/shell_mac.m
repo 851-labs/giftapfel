@@ -273,6 +273,7 @@ static bool is_silent_key_text(NSString *text);
 static void push_command(struct MacShell *s, SEL selector);
 static bool is_pane_host(NSView *v);
 static bool is_control_host(NSView *v);
+static bool control_takes_key(NSView *v, NSEvent *e);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
 static NSMenuItem     *g_close_menu_item = nil;
@@ -3473,6 +3474,12 @@ static bool shell_has_sibling_above_metal(const MacShell *s) {
     return false;
 }
 
+// The app has views of its own there, not only our controls.
+static bool shell_has_foreign_view(const MacShell *s) {
+    for (NSView *sub in views_above_metal(s)) if (!is_pane_host(sub) && !is_control_host(sub)) return true;
+    return false;
+}
+
 static NSView *hosted_sibling_root(const MacShell *s, NSView *v) {
     if (!v) return nil;
     for (NSView *sub in views_above_metal(s)) {
@@ -3492,9 +3499,10 @@ static bool sibling_takes_pointer(const MacShell *s, NSView *v) {
     return root && !is_control_host(root);
 }
 
-static bool shell_key_goes_to_sibling(MacShell *s, bool has_sibling, bool overlay_active) {
+static bool shell_key_goes_to_sibling(MacShell *s, bool has_sibling, bool overlay_active, NSEvent *e) {
     if (!has_sibling || !s || !s->window || ![s->window.firstResponder isKindOfClass:[NSView class]]) return false;
     NSView *fr_sib = hosted_sibling_root(s, (NSView *)s->window.firstResponder);
+    if (is_control_host(fr_sib) && !control_takes_key((NSView *)s->window.firstResponder, e)) return false;
     return fr_sib != nil && !shell_overlay_blocks_view(s, overlay_active, fr_sib);
 }
 
@@ -3783,7 +3791,7 @@ static uint64_t blood_ui_poll_impl(
                         } else if (dst->metal_view && t != NSEventTypeRightMouseDragged) {
                             push_button(dst_handle, dst->metal_view, e, t == NSEventTypeRightMouseDown ? 4u : 5u);
                         }
-                    } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
+                    } else if (t == NSEventTypeKeyDown && shell_key_goes_to_sibling(dst, has_sibling, overlay_active, e)) {
                         bool pass_close = dst->tabbed;
                         bool is_key = (e.window == [NSApp keyWindow]);
                         bool suppress_nonkey_close = !is_key && pass_close
@@ -3810,11 +3818,12 @@ static uint64_t blood_ui_poll_impl(
                         if (!waits && may_be_shortcut(e) && !owns_key(dst, e, mods)) {
                             bool pass_close = dst->tabbed;
                             bool is_key = (e.window == [NSApp keyWindow]);
+                            bool alone = !shell_has_foreign_view(dst);
                             end_shell_borrow(dst);
                             dst = NULL;
                             if (is_key) sync_close_menu_item(pass_close);
                             tl_live_poll.in_appkit_send = true;
-                            by_menu = menu_takes_key(e, !is_key && pass_close, !has_sibling);
+                            by_menu = menu_takes_key(e, !is_key && pass_close, alone);
                             tl_live_poll.in_appkit_send = false;
                             if (!by_menu) dst = borrow_shell(dst_handle);
                         }
@@ -3883,7 +3892,7 @@ static uint64_t blood_ui_poll_impl(
                             }
                         }
                     } else if (t == NSEventTypeKeyUp) {
-                        if (shell_key_goes_to_sibling(dst, has_sibling, overlay_active)) {
+                        if (shell_key_goes_to_sibling(dst, has_sibling, overlay_active, e)) {
                             end_shell_borrow(dst);
                             dst = NULL;
                             tl_live_poll.in_appkit_send = true;

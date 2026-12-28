@@ -1,0 +1,162 @@
+/// AppKit's controls and native panes as Blood declares them. What the host makes of them is in `mac_tests/controls.m`.
+namespace ui.native_tests
+
+priv enum Msg { Wifi(bool), Volume(f32), Save, Close }
+priv struct App {
+    wifi: bool = false, volume: f32 = 0.25, saved: u32 = 0
+    dialog: bool = false, barred: bool = false, rtl: bool = false, glass: bool = false
+}
+
+priv fn draw(s: App, mut v: ui.View<Msg>) {
+    let way: ui.Direction = if s.rtl { .RightToLeft } else { .LeftToRight }
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { direction: way }) }, |mut v| {
+        v.col("form", ui.Box { w: .Fill, h: .Fill }, |mut v| {
+            v.native_switch("wifi", "Wi-Fi", s.wifi, ui.ControlLook {}, Msg.Wifi)
+            v.native_slider("volume", "Volume", s.volume, 0.0, 1.0, ui.ControlLook { w: .Some(200.0), enabled: !s.barred }, Msg.Volume)
+            v.button("plain", "Plain", .Close)
+        })
+        if s.glass {
+            let at = v.style(ui.Style { overlay: true, blocks_input: true, pad: ui.Insets.all(20.0) })
+            v.col("glass", ui.Box { style: at, w: .Fixed(200.0), h: .Fixed(100.0) }, |mut v| {
+                v.native_button("save", "Save", .Default, ui.ControlLook { w: .Some(80.0) }, || Msg.Save)
+            })
+        }
+        if s.dialog {
+            let at = v.style(ui.Style { overlay: true, blocks_input: true })
+            v.col("dialog", ui.Box { style: at, w: .Fill, h: .Fill }, |mut v| { v.button("ok", "OK", .Close) })
+        }
+    })
+}
+
+priv fn on(mut s: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Wifi(on) => { s.wifi = on }, .Volume(x) => { s.volume = x }, .Save => { s.saved = s.saved + 1 }, .Close => { s.dialog = false } }
+    cmds
+}
+
+priv fn shown(mut w: ui.Scene<Msg>, s: App) -> ui.Window {
+    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    sh
+}
+
+priv fn placed(w: ui.Scene<Msg>, id: ui.Id) -> Option<ui.engine.SurfacePlacement> {
+    for p in w.surfaces() { if p.slot_id == slot_of(w, id) { return .Some(p) } }
+    .None
+}
+priv fn slot_of(w: ui.Scene<Msg>, id: ui.Id) -> u32 {
+    for s in w.slab.v.decl.surfaces { if w.slab.v.decl.id[s.node.to_u64()] == id { return s.slot_id } }
+    0
+}
+priv fn words_of(w: ui.Scene<Msg>, id: ui.Id) -> str {
+    let .Some(p) = placed(w, id) else { return "" }
+    let raw = w.slab.v.decl.bytes.view_of()[p.words_at.to_u64()..(p.words_at + p.words_len).to_u64()]
+    (std.bytes.to_str(raw) ?? "").replace("\u{1F}", "|")
+}
+
+test "a native control writes its words, and says which way they are read" {
+    let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let form = ui.key("root").child("form")
+    let _ = shown(mut w, App {})
+    assert words_of(w, form.child("wifi")) == "1|0|0|2|1|Wi-Fi"
+    assert words_of(w, form.child("volume")) == "4|0|250000|2|1|Volume"
+    w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let _ = shown(mut w, App { wifi: true, rtl: true, barred: true })
+    assert words_of(w, form.child("wifi")) == "1|0|1|2|3|Wi-Fi"
+    assert words_of(w, form.child("volume")) == "4|0|250000|2|2|Volume"
+}
+
+test "what a person does with a control reaches its own node" {
+    let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let app = App {}
+    let _ = shown(mut w, app)
+    let form = ui.key("root").child("form")
+    w.input_with(mut app, ui.Input.Control { slot: slot_of(w, form.child("volume")), value: 500000 }, draw, on)
+    assert app.volume == 0.5 && !app.wifi
+    w.input_with(mut app, ui.Input.Control { slot: slot_of(w, form.child("wifi")), value: 1 }, draw, on)
+    assert app.volume == 0.5 && app.wifi
+    // One that is gone already.
+    w.input_with(mut app, ui.Input.Control { slot: (ui.engine.CONTROL << 24) | 1, value: 0 }, draw, on)
+    assert app.volume == 0.5 && app.wifi
+}
+
+test "a control on glass is for the host above the glass, and one in the content below it" {
+    let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let _ = shown(mut w, App { glass: true })
+    let .Some(save) = placed(w, ui.key("root").child("glass").child("save")) else { assert false; return }
+    let .Some(wifi) = placed(w, ui.key("root").child("form").child("wifi")) else { assert false; return }
+    assert ui.engine.PaneInst.of(save).slot >> 24 == ui.engine.CONTROL_ON_GLASS
+    assert ui.engine.PaneInst.of(save).slot & 0xFFFFFF == save.slot_id & 0xFFFFFF
+    assert ui.engine.PaneInst.of(wifi).slot == wifi.slot_id
+    assert ui.engine.PaneInst.of(wifi).tint == 0
+    wifi.disabled = true
+    assert ui.engine.PaneInst.of(wifi).tint == ui.engine.BARRED
+}
+
+priv fn blocks(sh: ui.Window, x: f32, y: f32) -> bool {
+    for r in sh.overlay_hits.view_of() {
+        let a = std.simd.f32x4.to_array(r.rect)
+        if x >= a[0] && x < a[0] + a[2] && y >= a[1] && y < a[1] + a[3] { return true }
+    }
+    false
+}
+
+test "glass leaves clicks on its control to AppKit, and a dialog above takes them all" {
+    let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let sh = shown(mut w, App { glass: true })
+    let .Some(p) = placed(w, ui.key("root").child("glass").child("save")) else { assert false; return }
+    let (x, y) = (p.rect.x + p.rect.w / 2.0, p.rect.y + p.rect.h / 2.0)
+    assert !blocks(sh, x, y)
+    // All around it the glass still takes them.
+    assert blocks(sh, x, p.rect.y - 2.0) && blocks(sh, x, p.rect.y + p.rect.h + 2.0) && blocks(sh, p.rect.x + p.rect.w + 2.0, y)
+    assert !blocks(sh, 300.0, 200.0)
+    w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let over = shown(mut w, App { glass: true, dialog: true })
+    assert blocks(over, x, y) && blocks(over, 300.0, 200.0) && over.overlay_hits_blocking > 0
+}
+
+priv fn tabbed(keys: bool, times: u64) -> ui.Id {
+    let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let app = App {}
+    w.slab.v.look = ui.Look { keyboard_navigation: keys, ..ui.Look.standard(true) }
+    let _ = shown(mut w, app)
+    for _ in 0..times {
+        w.input_with(mut app, ui.Input.Key { key: ui.KeyIn.Tab, mods: ui.Mods {} }, draw, on)
+        let _ = shown(mut w, app)
+    }
+    w.focused()
+}
+
+test "Tab stops at native controls with Keyboard Navigation, and the host hears which one" {
+    let form = ui.key("root").child("form")
+    assert tabbed(true, 1) == form.child("wifi") && tabbed(true, 2) == form.child("volume") && tabbed(true, 3) == form.child("plain")
+    assert tabbed(false, 1).is_none()
+    let w = ui.Scene.open<Msg>(64, 400.0, 300.0)
+    let _ = shown(mut w, App {})
+    assert ui.engine.focused_control(w.slab.v.decl, form.child("volume")) == slot_of(w, form.child("volume"))
+    assert ui.engine.focused_control(w.slab.v.decl, form.child("plain")) == 0 && ui.engine.focused_control(w.slab.v.decl, ui.Id.none()) == 0
+}
+
+priv struct Page { top: bool = true }
+priv fn page(_s: Page, mut v: ui.View<u32>) {
+    v.col("root", ui.Box {}, |mut v| {
+        if v.is_scrolled(v.scope_id().child("list")) { v.text("edge", "Edge", ui.StyleId.none()) }
+        v.scroll("list", ui.Box { w: .Fixed(200.0), h: .Fixed(100.0) }, |mut v| { for r: u64 in 0..10 { v.button("r${r}", "row", 0) } })
+    })
+}
+priv fn page_on(mut _s: Page, move _m: u32, move cmds: ui.Cmds<u32>) -> ui.Cmds<u32> { cmds }
+
+test "is_scrolled tells when content went up past the top, and when it came back" {
+    let w = ui.Scene.open<u32>(64, 400.0, 300.0)
+    let (app, sh) = (Page {}, ui.FakeShell {})
+    let edge = ui.key("root").child("edge")
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    assert w.slab.shown.find(edge) is .None
+    w.input_with(mut app, ui.Input.Pan { x: 10.0, y: 10.0, dy: 40.0 }, page, page_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    assert w.slab.shown.find(edge) is .Some(_)
+    w.input_with(mut app, ui.Input.Pan { x: 10.0, y: 60.0, dy: -40.0 }, page, page_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    assert w.slab.shown.find(edge) is .None
+}

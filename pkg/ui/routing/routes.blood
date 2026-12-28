@@ -300,6 +300,8 @@ priv fn skips_tab(decl: Decl, node: u32) -> bool {
 /// Text and lists, as in AppKit.
 @budget(max_heap_allocs: 0)
 priv fn always_tab(decl: Decl, node: u32) -> bool {
+    // AppKit's controls are left out of Tab without Keyboard Navigation, as in any Mac app.
+    if decl.kind[node.to_u64()] is .Surface { slot: _ } { return false }
     for t in decl.inputs { if t.node == node { return true } }
     let lo = first_mark(decl, node)
     while lo < decl.marks.len() && decl.marks[lo].node == node {

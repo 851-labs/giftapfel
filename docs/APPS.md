@@ -20,6 +20,8 @@
 | The Mac’s colors and settings | `v.look()`, `v.look().colors` |
 | SF Symbols | `v.system_symbol_styled` |
 
+With Keyboard Navigation on, Tab stops at AppKit’s controls as at all others. Space and the arrows are then the control’s, and every other key the app’s.
+
 `./b show NAME` prints a declaration with its comment.
 
 ## Good to know

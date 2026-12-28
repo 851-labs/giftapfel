@@ -25,6 +25,8 @@ pub struct SurfacePlacement {
     /// What a native control shows, in `Decl.bytes` (`native.blood`). None for a ghost, which keeps what it had.
     words_at: u32 = 0
     words_len: u32 = 0
+    /// Whether the node or something around it is disabled. Only native controls ask.
+    disabled: bool = false
 }
 
 /// One local-space `TriInst` attached to `node` in `Decl.tris`, with an optional local `clip`
@@ -96,18 +98,29 @@ pub fn collect_surfaces(decl: ui.engine.Decl, mut shown: ui.engine.Shown) {
         let i = sa.node.to_u64()
         if i >= n { continue }
         let (at, long): (u32, u32) = if i < decl.text_at.len() { (decl.text_at[i], decl.text_len[i]) } else { (0, 0) }
-        push_surface(i, sa.slot_id, at, long, mut shown)
+        push_surface(i, sa.slot_id, at, long, is_control(sa.slot_id) && is_barred(decl, i), mut shown)
     }
     // A native pane that left with `fade_exit` stays until its ghost has faded.
     for i in shown.exiting_from.to_u64()..n {
         let .Surface { slot } = shown.kind[i] else { continue }
         let back = for sa in decl.surfaces { if sa.slot_id == slot { break true } } else { false }
-        if !back { push_surface(i, slot, 0, 0, mut shown) }
+        if !back { push_surface(i, slot, 0, 0, false, mut shown) }
     }
 }
 
+/// Whether node `i` lies in a disabled subtree.
 @budget(max_heap_allocs: 0)
-priv fn push_surface(i: u64, slot_id: u32, words_at: u32, words_len: u32, mut shown: ui.engine.Shown) {
+priv fn is_barred(decl: ui.engine.Decl, i: u64) -> bool {
+    for m in decl.marks {
+        let at = m.node.to_u64()
+        if at > i { return false }
+        if (m.flags & ui.DISABLED) != 0 && i < decl.end[at].to_u64() { return true }
+    }
+    false
+}
+
+@budget(max_heap_allocs: 0)
+priv fn push_surface(i: u64, slot_id: u32, words_at: u32, words_len: u32, disabled: bool, mut shown: ui.engine.Shown) {
     let rect = if finite_rect(shown.presented[i]) { shown.presented[i] } else { ui.Rect.zero() }
     let st = shown.style[i]
     let clip = safe_clip(shown.clip[i])
@@ -128,6 +141,7 @@ priv fn push_surface(i: u64, slot_id: u32, words_at: u32, words_len: u32, mut sh
         tint: st.color ?? ui.Color.clear()
         words_at
         words_len
+        disabled
     })
 }
 

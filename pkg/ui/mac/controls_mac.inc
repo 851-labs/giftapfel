@@ -6,6 +6,8 @@ enum { UI_CONTROL_SEGMENTS, UI_CONTROL_SWITCH, UI_CONTROL_CHECKBOX, UI_CONTROL_R
     UI_CONTROL_PULLDOWN, UI_CONTROL_PUSH, UI_CONTROL_STEPPER, UI_CONTROL_BAR, UI_CONTROL_SPINNER };
 // A slider's and a bar's ends in the wire (`STEPS` in native.blood).
 static const double UI_CONTROL_STEPS = 1000000.0;
+// Bits of `NativePane.tint` for a control (`PaneInst.of`).
+enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u };
 
 // Holds the controls over the content (`panes.controls`), or the ones on glass (`panes.controls.glass`).
 @interface UiControlHost : NSView
@@ -17,31 +19,86 @@ static const double UI_CONTROL_STEPS = 1000000.0;
 // Cuts a control where it scrolls out of its room.
 @interface UiControlBox : NSView
 @property NSView *control;
-@property NSString *words;
+@property NSInteger kind, how;          // What `control` was made as.
+@property NSData *wanted, *shown;       // The last words of the app, and those that `control` shows, if it is known.
+@property NSArray<NSString *> *texts;   // Its label and titles.
 @property uint64_t shellHandle;
 @property uint32_t slot;
-@property bool seen;
-@property bool held;
+@property bool seen;                    // It is in the frame being placed, or in the last one.
+@property bool asked;                   // A person used it, and the app has yet to draw a frame.
+@property bool barred;                  // Something around it is disabled.
+@property bool focused;                 // It has the app's focus, and so the keyboard.
+@property int holds;                    // AppKit is inside it, so it must stay as it is.
 - (void)used:(id)sender;
 @end
 
+static void pane_repaint(MacShell *s);
 static void share_loop(void);
 static void unshare_loop(void);
+static void show_words(UiControlBox *box);
+static void drop_control(UiControlBox *box);
 
 static bool is_control_host(NSView *v) { return [v isKindOfClass:UiControlHost.class]; }
 
-// While a person holds a control, AppKit is in a loop of its own. It shares its time, so that the window goes on.
+// The box that `v` is in.
+static UiControlBox *control_box(NSView *v) {
+    while (v && ![v isKindOfClass:UiControlBox.class]) v = v.superview;
+    return (UiControlBox *)v;
+}
+
+// While a person holds a control with the mouse, AppKit is in a loop of its own. It `shares` its time, so that the
+// window goes on. The app can take the control away meanwhile, or change it, which waits until AppKit is done.
+static void hold_control(NSView *control, bool shares, void (^act)(void)) {
+    __attribute__((objc_precise_lifetime)) NSView *kept = control;
+    __attribute__((objc_precise_lifetime)) UiControlBox *box = control_box(kept);
+    box.holds++;
+    if (shares) share_loop();
+    act();
+    if (shares) unshare_loop();
+    if (!box || --box.holds > 0) return;
+    if (!box.seen) drop_control(box);
+    else if (!box.asked && box.shown != box.wanted) show_words(box);
+}
+
+// What a key does in a control with the keyboard, or nil. All other keys are the app's: Tab goes on from it, Return and
+// Escape are for a dialog, and shortcuts work. AppKit's controls leave their keys to the window, which gets none here.
+static SEL control_command(NSView *v, NSEvent *e) {
+    UiControlBox *box = control_box(v);
+    if (!box || (e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl | NSEventModifierFlagOption))) return nil;
+    bool pulls = box.kind == UI_CONTROL_POPUP || box.kind == UI_CONTROL_PULLDOWN;
+    SEL does = nil;
+    switch (e.keyCode) {
+    case kVK_Space: does = box.kind == UI_CONTROL_SLIDER || box.kind == UI_CONTROL_STEPPER ? nil : @selector(performClick:); break;
+    case kVK_UpArrow: does = pulls ? @selector(performClick:) : @selector(moveUp:); break;
+    case kVK_DownArrow: does = pulls ? @selector(performClick:) : @selector(moveDown:); break;
+    case kVK_LeftArrow: does = @selector(moveLeft:); break;
+    case kVK_RightArrow: does = @selector(moveRight:); break;
+    }
+    return does && [v respondsToSelector:does] ? does : nil;
+}
+static bool control_takes_key(NSView *v, NSEvent *e) { return control_command(v, e) != nil; }
+
+// It has the keyboard only when the app's focus is on it, so a click leaves a text field its caret, as in any Mac app.
 #define UI_TRACKING_CONTROL(Name, Super) \
     @interface Name : Super @end \
     @implementation Name \
     - (BOOL)mouseDownCanMoveWindow { return NO; } \
-    - (void)mouseDown:(NSEvent *)e { \
-        UiControlBox *box = (UiControlBox *)self.superview; \
-        if ([box isKindOfClass:UiControlBox.class]) box.held = true; \
-        share_loop(); \
-        [super mouseDown:e]; \
-        unshare_loop(); \
-        if ([box isKindOfClass:UiControlBox.class]) box.held = false; \
+    - (BOOL)acceptsFirstResponder { return control_box(self).focused && self.enabled; } \
+    - (void)mouseDown:(NSEvent *)e { hold_control(self, true, ^{ [super mouseDown:e]; }); } \
+    - (void)keyDown:(NSEvent *)e { \
+        SEL does = control_command(self, e); \
+        if (!does) { [super keyDown:e]; return; } \
+        hold_control(self, false, ^{ [NSApp sendAction:does to:self from:nil]; }); \
+    } \
+    - (BOOL)accessibilityPerformPress { \
+        __block BOOL did = NO; \
+        hold_control(self, false, ^{ did = [super accessibilityPerformPress]; }); \
+        return did; \
+    } \
+    - (BOOL)accessibilityPerformShowMenu { \
+        __block BOOL did = NO; \
+        hold_control(self, false, ^{ did = [super accessibilityPerformShowMenu]; }); \
+        return did; \
     } \
     @end
 UI_TRACKING_CONTROL(UiSegments, NSSegmentedControl)
@@ -56,7 +113,8 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
 - (BOOL)mouseDownCanMoveWindow { return NO; }
 - (NSView *)hitTest:(NSPoint)p {
     NSView *v = [super hitTest:p];
-    return v == self ? nil : v;
+    // Progress takes no clicks, so they are for what it lies on.
+    return v == self || [self.control isKindOfClass:NSProgressIndicator.class] ? nil : v;
 }
 - (void)used:(id)sender {
     int64_t value = 0;
@@ -71,15 +129,13 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
         value = s.doubleValue > 0.0 ? 1 : -1;
         s.doubleValue = 0.0;
     } else if ([sender isKindOfClass:NSSlider.class]) value = llround(((NSSlider *)sender).doubleValue * UI_CONTROL_STEPS);
-    // What it showed before is no longer known here, so the next frame sets it, also when the app said no.
-    self.words = nil;
-    bool wake = false;
-    {
-        BORROW_SHELL(s, self.shellHandle);
-        if (!s) return;
-        wake = inbox_push(s, (HostEvent){ .kind = UI_EV_CONTROL, .a = (int32_t)self.slot, .b = (int32_t)value, .t_ns = shell_now_ns(s) });
-    }
-    if (wake) post_wakeup_event();
+    // It may show something else now than the app says, so the next frame sets it, also when the app said no.
+    self.shown = nil;
+    self.asked = true;
+    BORROW_SHELL(s, self.shellHandle);
+    if (!s) return;
+    (void)inbox_push(s, (HostEvent){ .kind = UI_EV_CONTROL, .a = (int32_t)self.slot, .b = (int32_t)value, .t_ns = shell_now_ns(s) });
+    pane_repaint(s);
 }
 @end
 
@@ -89,12 +145,12 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
 - (NSView *)hitTest:(NSPoint)p {
     NSView *v = [super hitTest:p];
     if (v == self || !v) return nil;
-    // A toolbar over the content takes what is on it.
+    // A toolbar over the content and glass take what is on them.
     if (!self.onGlass) {
         for (NSView *h in self.superview.subviews) {
             if (!is_pane_host(h) || ![h.identifier isEqualToString:@"panes.over"]) continue;
             for (UiNativePane *pane in ((UiPaneHost *)h).panes.allValues) {
-                if ((pane.slot >> 24) == UI_PANE_BAR && NSPointInRect([h convertPoint:p fromView:self.superview], pane.frame)) return nil;
+                if (NSPointInRect([h convertPoint:p fromView:self.superview], pane.frame)) return nil;
             }
         }
     }
@@ -173,48 +229,67 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     return c;
 }
 
+// What VoiceOver says for a title: the name of a symbol in the person's language, where macOS has one.
+static NSString *spoken_title(NSString *title) {
+    if (![title hasPrefix:@"sf:"]) return title;
+    NSString *name = [title substringFromIndex:3];
+    NSString *known = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil].accessibilityDescription;
+    return known.length > 0 ? known : [name stringByReplacingOccurrencesOfString:@"." withString:@" "];
+}
+
 static NSImage *control_symbol(NSString *title, CGFloat points) {
     if (![title hasPrefix:@"sf:"]) return nil;
-    NSImage *image = [NSImage imageWithSystemSymbolName:[title substringFromIndex:3] accessibilityDescription:nil];
+    NSImage *image = [NSImage imageWithSystemSymbolName:[title substringFromIndex:3] accessibilityDescription:spoken_title(title)];
     return [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:points weight:NSFontWeightRegular]];
 }
 
-// Makes a control show `words`: kind, way, value, size, enabled, label and titles, as `View.native` wrote them.
-static void show_words(UiControlBox *box, NSString *words) {
-    if ([box.words isEqualToString:words]) return;
-    NSArray<NSString *> *w = [words componentsSeparatedByString:@"\x1f"];
+// Makes a control show what the app wants: kind, way, value, size, flags (1 enabled, 2 right to left), label and
+// titles, as `View.native` wrote them.
+static void show_words(UiControlBox *box) {
+    NSArray<NSString *> *w = [[[NSString alloc] initWithData:box.wanted encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\x1f"];
     if (w.count < 6) return;
-    NSArray<NSString *> *was = [box.words componentsSeparatedByString:@"\x1f"];
-    NSInteger kind = w[0].integerValue, how = w[1].integerValue;
-    if (!box.control || (was.count > 1 && (![was[0] isEqualToString:w[0]] || ![was[1] isEqualToString:w[1]]))) {
+    NSInteger kind = w[0].integerValue, how = w[1].integerValue, flags = w[4].integerValue;
+    bool fresh = !box.control || box.kind != kind || box.how != how;
+    if (fresh) {
+        if (box.holds > 0) return;
         [box.control removeFromSuperview];
         box.control = make_control(kind, how, box);
+        box.kind = kind;
+        box.how = how;
+        box.texts = nil;
         if (!box.control) return;
         [box addSubview:box.control];
-        was = nil;
     }
     static const NSControlSize sizes[5] = { NSControlSizeMini, NSControlSizeSmall, NSControlSizeRegular, NSControlSizeLarge, 4 };
     NSControlSize size = sizes[MIN(MAX(w[3].integerValue, 0), 4)];
     CGFloat points = size == NSControlSizeMini ? 9 : size == NSControlSizeSmall ? 11 : 13;
-    NSArray<NSString *> *titles = [w subarrayWithRange:NSMakeRange(6, w.count - 6)];
-    bool retitled = was.count < 6 || ![[was subarrayWithRange:NSMakeRange(5, was.count - 5)] isEqualToArray:[w subarrayWithRange:NSMakeRange(5, w.count - 5)]];
-    box.words = words;
+    NSArray<NSString *> *texts = [w subarrayWithRange:NSMakeRange(5, w.count - 5)];
+    NSArray<NSString *> *titles = [texts subarrayWithRange:NSMakeRange(1, texts.count - 1)];
     double value = w[2].doubleValue;
+    // An open menu and a slider's thumb are the person's until they let go.
+    bool pulls = kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN;
+    bool waits = box.holds > 0 && (pulls || kind == UI_CONTROL_SLIDER);
+    box.shown = waits ? nil : box.wanted;
+    NSUserInterfaceLayoutDirection way = flags & 2 ? NSUserInterfaceLayoutDirectionRightToLeft : NSUserInterfaceLayoutDirectionLeftToRight;
+    if (box.control.userInterfaceLayoutDirection != way) box.control.userInterfaceLayoutDirection = way;
     if ([box.control isKindOfClass:NSProgressIndicator.class]) {
         NSProgressIndicator *p = (NSProgressIndicator *)box.control;
-        p.controlSize = size;
+        if (p.controlSize != size) p.controlSize = size;
         p.accessibilityLabel = w[5];
         bool runs = kind == UI_CONTROL_SPINNER || value < 0;
-        if (p.indeterminate != runs || !was) { p.indeterminate = runs; if (runs) [p startAnimation:nil]; else [p stopAnimation:nil]; }
+        if (p.indeterminate != runs || fresh) { p.indeterminate = runs; if (runs) [p startAnimation:nil]; else [p stopAnimation:nil]; }
         if (!runs) p.doubleValue = value;
         return;
     }
     NSControl *c = (NSControl *)box.control;
+    bool resized = fresh || c.controlSize != size;
+    bool retitled = !waits && (resized || ![box.texts isEqualToArray:texts]);
     if (c.controlSize != size) c.controlSize = size;
-    if (kind != UI_CONTROL_SWITCH && kind != UI_CONTROL_SLIDER && kind != UI_CONTROL_STEPPER) c.font = [NSFont systemFontOfSize:points];
-    bool enabled = w[4].integerValue != 0;
+    if (resized && kind != UI_CONTROL_SWITCH && kind != UI_CONTROL_SLIDER && kind != UI_CONTROL_STEPPER) c.font = [NSFont systemFontOfSize:points];
+    if (retitled) box.texts = texts;
+    bool enabled = (flags & 1) && !box.barred;
     if (c.enabled != enabled) c.enabled = enabled;
-    if (kind != UI_CONTROL_CHECKBOX && kind != UI_CONTROL_RADIO && kind != UI_CONTROL_PUSH) c.accessibilityLabel = w[5];
+    if (retitled) c.accessibilityLabel = spoken_title(w[5]);
     switch (kind) {
     case UI_CONTROL_SEGMENTS: {
         NSSegmentedControl *s = (NSSegmentedControl *)c;
@@ -243,17 +318,18 @@ static void show_words(UiControlBox *box, NSString *words) {
         break;
     }
     case UI_CONTROL_SLIDER:
-        if (!box.held) c.doubleValue = value / UI_CONTROL_STEPS;
+        if (!waits) c.doubleValue = value / UI_CONTROL_STEPS;
         break;
     case UI_CONTROL_POPUP: case UI_CONTROL_PULLDOWN: {
         NSPopUpButton *b = (NSPopUpButton *)c;
-        if (retitled && !box.held) {
+        if (retitled) {
             [b removeAllItems];
+            b.menu.userInterfaceLayoutDirection = way;
             // Items by hand: addItemWithTitle: takes out another one with the same title.
             if (kind == UI_CONTROL_PULLDOWN) [b.menu addItemWithTitle:w[5] action:NULL keyEquivalent:@""];
             for (NSString *t in titles) [b.menu addItemWithTitle:t action:NULL keyEquivalent:@""];
         }
-        if (kind == UI_CONTROL_POPUP && !box.held && value < b.numberOfItems) [b selectItemAtIndex:(NSInteger)value];
+        if (kind == UI_CONTROL_POPUP && !waits && value < b.numberOfItems) [b selectItemAtIndex:(NSInteger)value];
         break;
     }
     case UI_CONTROL_PUSH:
@@ -269,10 +345,29 @@ static void show_words(UiControlBox *box, NSString *words) {
     }
 }
 
+// The keyboard goes back to the app's content.
+static void focus_content(NSWindow *win) {
+    for (NSView *v in win.contentView.subviews) if ([v isKindOfClass:UiMetalView.class]) [win makeFirstResponder:v];
+}
+
+static UiControlBox *box_with_keys(NSWindow *win) {
+    NSResponder *r = win.firstResponder;
+    return [r isKindOfClass:NSView.class] ? control_box((NSView *)r) : nil;
+}
+
+static void drop_control(UiControlBox *box) {
+    NSWindow *win = box.window;
+    bool had_keys = win && box_with_keys(win) == box;
+    UiControlHost *h = (UiControlHost *)box.superview;
+    if (is_control_host(h) && h.controls[@(box.slot)] == box) [h.controls removeObjectForKey:@(box.slot)];
+    [box removeFromSuperview];
+    if (had_keys) focus_content(win);
+}
+
 // Begins a frame's controls: whatever `place_control` doesn't see until `end_controls` goes.
 static void begin_controls(MacShell *s, uint64_t host) {
     for (int glass = 0; glass < 2; glass++) {
-        for (UiControlBox *b in control_host(s, host, glass == 1, false).controls.allValues) b.seen = false;
+        for (UiControlBox *b in control_host(s, host, glass == 1, false).controls.allValues) { b.seen = false; b.focused = false; }
     }
 }
 
@@ -291,10 +386,16 @@ static void place_control(MacShell *s, uint64_t host, const NativePane *p, const
         [h addSubview:box];
     }
     box.seen = true;
-    if (p->words_len > 0u && (uint64_t)p->words_at + p->words_len <= words_n) {
-        NSString *w = [[NSString alloc] initWithBytes:words + p->words_at length:p->words_len encoding:NSUTF8StringEncoding];
-        if (w) show_words(box, w);
+    box.asked = false;
+    box.focused = (p->tint & UI_CONTROL_FOCUSED) != 0u;
+    bool barred = (p->tint & UI_CONTROL_BARRED) != 0u;
+    if (box.barred != barred) { box.barred = barred; box.shown = nil; }
+    // Most frames change nothing in a control, so its words are compared before anything is made of them.
+    if (p->words_len > 0u && (uint64_t)p->words_at + p->words_len <= words_n
+        && (box.wanted.length != p->words_len || memcmp(box.wanted.bytes, words + p->words_at, p->words_len) != 0)) {
+        box.wanted = [NSData dataWithBytes:words + p->words_at length:p->words_len];
     }
+    if (box.shown != box.wanted) show_words(box);
     NSRect f = NSMakeRect(p->x * sc, p->y * sc, p->w * sc, p->h * sc), shown = f;
     bool clipped = false;
     if (p->clip_w > 0.0f && p->clip_h > 0.0f) {
@@ -310,14 +411,20 @@ static void place_control(MacShell *s, uint64_t host, const NativePane *p, const
 }
 
 static void end_controls(MacShell *s, uint64_t host) {
+    UiControlBox *focus = nil;
     for (int glass = 0; glass < 2; glass++) {
         UiControlHost *h = control_host(s, host, glass == 1, false);
         for (UiControlBox *b in h.controls.allValues) {
-            // One that a person holds stays until its loop is over, or AppKit would send to what is gone.
-            if (b.seen || b.held) continue;
-            [h.controls removeObjectForKey:@(b.slot)];
-            [b removeFromSuperview];
+            if (b.seen && b.focused) focus = b;
+            if (b.seen) continue;
+            // One that a person holds goes when its loop is over, or AppKit would send to what is gone.
+            if (b.holds > 0) b.alphaValue = 0;
+            else drop_control(b);
         }
         [h layoutSubtreeIfNeeded];
     }
+    // The keyboard follows the app's focus onto a control and off it again.
+    UiControlBox *has = box_with_keys(s->window);
+    if (has == focus || has.holds > 0) return;
+    if (!focus || ![s->window makeFirstResponder:focus.control]) focus_content(s->window);
 }

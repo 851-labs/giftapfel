@@ -80,6 +80,9 @@ static bool glass_fallback_forced(void) {
 
 static bool is_pane_host(NSView *v) { return [v isKindOfClass:UiPaneHost.class]; }
 
+static UiPaneHost *pane_host(MacShell *s, bool over, bool make);
+#include "controls_mac.inc"
+
 static UiPaneHost *pane_host(MacShell *s, bool over, bool make) {
     NSView *root = s->window.contentView;
     NSString *name = over ? @"panes.over" : @"panes.under";
@@ -92,11 +95,12 @@ static UiPaneHost *pane_host(MacShell *s, bool over, bool make) {
     h.panes = [NSMutableDictionary dictionary];
     h.spares = [NSMutableArray array];
     h.groups = [NSMutableDictionary dictionary];
-    [root addSubview:h positioned:over ? NSWindowAbove : NSWindowBelow relativeTo:s->metal_view];
+    // The controls in the content may have come first, and stay under it.
+    NSView *next = s->metal_view;
+    if (over) for (NSView *v in root.subviews) if (is_control_host(v) && !((UiControlHost *)v).onGlass) next = v;
+    [root addSubview:h positioned:over ? NSWindowAbove : NSWindowBelow relativeTo:next];
     return h;
 }
-
-#include "controls_mac.inc"
 
 static NSVisualEffectView *make_blur(NSRect frame, NSVisualEffectMaterial material, NSVisualEffectBlendingMode mode) {
     NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:frame];
@@ -257,7 +261,7 @@ static void cover_pane(UiNativePane *pane, bool opaque) {
         pane.cover = [[UiPaneCover alloc] initWithFrame:pane.material.frame];
         pane.cover.wantsLayer = YES;
         pane.cover.layer.cornerCurve = kCACornerCurveContinuous;
-        pane.cover.fill = glass ? NSColor.windowBackgroundColor : NSColor.underPageBackgroundColor;
+        pane.cover.fill = glass || kind == UI_PANE_BAR ? NSColor.windowBackgroundColor : NSColor.underPageBackgroundColor;
         pane.cover.edge = glass ? NSColor.separatorColor : nil;
         [pane addSubview:pane.cover positioned:NSWindowAbove relativeTo:pane.material];
     }

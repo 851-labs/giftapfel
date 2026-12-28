@@ -6,7 +6,7 @@ namespace ui.engine
 @repr(C, nopad) @derive(abi.C, Copy, Eq)
 pub struct PaneInst {
     slot: u32
-    /// 0xRRGGBBAA in sRGB.
+    /// 0xRRGGBBAA in sRGB. For a control: 1 when it has the focus, 2 when something around it is disabled.
     tint: u32
     x: f32, y: f32, w: f32, h: f32
     radius: f32, alpha: f32
@@ -19,6 +19,9 @@ pub struct PaneInst {
 const BAR: u32 = 6
 const CONTROL: u32 = 7
 const CONTROL_ON_GLASS: u32 = 8
+/// Bits of a control's `PaneInst.tint`: `UI_CONTROL_FOCUSED` and `UI_CONTROL_BARRED` in C.
+const FOCUSED: u32 = 1
+const BARRED: u32 = 2
 
 /// A person used the native control in slot `a`: `b` is what it shows now (`ui.Input.Control`). `UI_EV_CONTROL` in C.
 pub const EV_CONTROL: u32 = 25u32
@@ -53,7 +56,9 @@ priv fn corner(radius: f32, bit: u32) -> u32 { if radius > 0.0 { bit } else { 0 
 pub fn PaneInst.of(p: SurfacePlacement) -> PaneInst {
     let c = p.tint
     let round = std.f32.max(std.f32.max(p.radii.tl, p.radii.tr), std.f32.max(p.radii.bl, p.radii.br))
-    let tint = if (p.slot_id >> 24) == 5 {
+    let tint = if is_control(p.slot_id) {
+        if p.disabled { BARRED } else { 0 }
+    } else if (p.slot_id >> 24) == 5 {
         // A material has no tint. The host reads which corners are round there.
         corner(p.radii.tl, 1) | corner(p.radii.tr, 2) | corner(p.radii.bl, 4) | corner(p.radii.br, 8)
     } else if c.a > 0.0 {
@@ -69,12 +74,25 @@ pub fn PaneInst.of(p: SurfacePlacement) -> PaneInst {
     }
 }
 
-/// Hands the host this frame's panes. Call it right before the frame is flushed.
-fn place_panes(sh: ui.Window, all: [SurfacePlacement], words: [u8]) needs { ui.WindowHost } {
+/// The slot of the control with the focus, or 0. The host gives it the keyboard.
+@budget(max_heap_allocs: 0)
+fn focused_control(decl: Decl, focus: ui.Id) -> u32 {
+    if focus.is_none() { return 0 }
+    for s in decl.surfaces { if is_control(s.slot_id) && decl.id[s.node.to_u64()] == focus { return s.slot_id } }
+    0
+}
+
+/// Hands the host this frame's panes. Call it right before the frame is flushed. `focus` is the control with the focus.
+fn place_panes(sh: ui.Window, all: [SurfacePlacement], words: [u8], focus: u32) needs { ui.WindowHost } {
     let host = sh.core.host_handle()
     if host == 0u64 || (all.len == 0u64 && !sh.core.pending_onscreen.sync_surfaces) { return }
     let panes: Vec<PaneInst> = Vec.with_capacity<PaneInst>(all.len)
-    for p in all { if p.visible && is_pane(p.slot_id) { panes.push(PaneInst.of(p)) } }
+    for p in all {
+        if !p.visible || !is_pane(p.slot_id) { continue }
+        let one = PaneInst.of(p)
+        if focus != 0 && p.slot_id == focus { one.tint = one.tint | FOCUSED }
+        panes.push(one)
+    }
     let _ = ui.WindowHost.place_panes(host, panes.view_of(), words)
 }
 
@@ -206,15 +224,23 @@ priv fn View.native<Msg>(
     h: f32, words: str
 ) {
     let size: u32 = match look.size { .Mini => 0, .Small => 1, .Regular => 2, .Large => 3, .ExtraLarge => 4 }
-    let enabled: u32 = if look.enabled { 1 } else { 0 }
-    let wire = "${kind.code()}${SEP}${how}${SEP}${value}${SEP}${size}${SEP}${enabled}${SEP}${label}${words}"
+    let flags: u32 = (if look.enabled { 1 } else { 0 }) | (if v.rtl() { 2 } else { 0 })
+    let wire = "${kind.code()}${SEP}${how}${SEP}${value}${SEP}${size}${SEP}${flags}${SEP}${label}${words}"
     // Controls have 24 bits for their number, which is enough to take the node's.
     let bits = v.scope_id().child(key).bits
-    let slot = (ui.engine.CONTROL << 24) | ((bits ^ (bits >> 24) ^ (bits >> 48)) & 0xFFFFFF).to_u32()
+    let id = ((bits ^ (bits >> 24) ^ (bits >> 48)) & 0xFFFFFF).to_u32()
+    // Two controls with one number would be one for the host.
+    let slot = loop {
+        let one = (ui.engine.CONTROL << 24) | id
+        let taken = for s in v.decl.surfaces { if s.slot_id == one { break true } } else { false }
+        if !taken { break one }
+        id = (id + 1) & 0xFFFFFF
+    }
     let node = put_styled(mut v, key, ui.engine.Kind.Surface { slot }, w, .Fixed(h), 0.0, Option<u32>.None, wire, ui.StyleId.none())
     v.decl.surfaces.push(ui.engine.SurfaceAt { node, slot_id: slot })
     // AppKit tells VoiceOver about it.
     v.decorative()
+    if !look.enabled { v.describe(ui.DISABLED, "") }
 }
 
 priv fn ControlLook.width(k: ui.ControlLook, own: f32) -> ui.Sizing { .Fixed(k.w ?? own) }

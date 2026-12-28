@@ -1,0 +1,258 @@
+// AppKit's controls in the window: what they show, what lies over them, and what happens to one that the app takes away
+// or that a person holds.
+#pragma clang diagnostic ignored "-Wnullability-completeness"
+#include "shell_mac.m"
+#include "harness.h"
+
+enum { CONTROL = 7u << 24, ON_GLASS = 8u << 24, BAR = 6u << 24 | 1u, GLASS = 3u << 24 | 1u };
+
+// ---- A frame of the app
+
+static NativePane g_frame[8];
+static uint8_t g_words[1024];
+static uint32_t g_n, g_used;
+
+static NativePane *pane(uint32_t slot, float x, float y, float w, float h) {
+    g_frame[g_n] = (NativePane){ .slot = slot, .x = x, .y = y, .w = w, .h = h, .alpha = 1.0f };
+    return &g_frame[g_n++];
+}
+// `words` has "|" in place of the character between its parts.
+static NativePane *control(uint32_t slot, float x, float y, float w, float h, const char *words) {
+    NativePane *p = pane(slot, x, y, w, h);
+    p->words_at = g_used;
+    p->words_len = (uint32_t)strlen(words);
+    for (const char *c = words; *c; c++) g_words[g_used++] = *c == '|' ? 0x1fu : (uint8_t)*c;
+    return p;
+}
+static void show(void) {
+    CHECK(blood_ui_place_panes(g_host, g_frame, g_n, g_words, g_used) == 1u);
+    g_n = 0u;
+    g_used = 0u;
+}
+
+// ---- What is in the window
+
+static UiControlBox *box(uint32_t id) {
+    for (NSView *h in g_window.contentView.subviews) {
+        if (is_control_host(h) && ((UiControlHost *)h).controls[@(CONTROL | id)]) return (UiControlBox *)((UiControlHost *)h).controls[@(CONTROL | id)];
+    }
+    return nil;
+}
+static NSView *what(uint32_t id) { return box(id).control; }
+static NSUInteger place(Class kind, bool on_glass) {
+    NSArray<NSView *> *all = g_window.contentView.subviews;
+    NSUInteger found = NSNotFound;
+    for (NSUInteger i = 0; i < all.count; i++) {
+        if (![all[i] isKindOfClass:kind] || (kind == UiControlHost.class && ((UiControlHost *)all[i]).onGlass != on_glass)) continue;
+        found = i;
+    }
+    return found;
+}
+static void mouse(NSEventType type, CGFloat x, CGFloat y) {
+    NSPoint at = [g_window.contentView convertPoint:NSMakePoint(x, g_window.contentView.isFlipped ? y : g_window.contentView.bounds.size.height - y) toView:nil];
+    [NSApp postEvent:[NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                                    windowNumber:g_window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1.0f] atStart:NO];
+}
+// The view that a click there goes to.
+static NSView *under(CGFloat x, CGFloat y) {
+    NSView *c = g_window.contentView;
+    NSPoint p = NSMakePoint(x, c.isFlipped ? y : c.bounds.size.height - y);
+    return [c hitTest:[c convertPoint:p toView:c.superview]];
+}
+
+// ---- The tests
+
+static void test_words(void) {
+    control(CONTROL | 1u, 20, 100, 200, 24, "0|0|1|2|1|View|List|sf:star|Grid");
+    control(CONTROL | 2u, 20, 140, 54, 24, "1|0|1|2|1|Wi-Fi");
+    control(CONTROL | 3u, 20, 170, 200, 16, "4|0|250000|2|1|Volume");
+    control(CONTROL | 4u, 20, 200, 120, 24, "7|1|0|2|0|sf:trash");
+    control(CONTROL | 5u, 20, 230, 120, 24, "5|0|1|1|3|Sort|Name|Name");
+    show();
+    NSSegmentedControl *s = (NSSegmentedControl *)what(1);
+    CHECK([s isKindOfClass:NSSegmentedControl.class] && s.segmentCount == 3 && s.selectedSegment == 1);
+    CHECK([[s labelForSegment:0] isEqualToString:@"List"] && [s imageForSegment:1] != nil && [s.accessibilityLabel isEqualToString:@"View"]);
+    CHECK([s imageForSegment:1].accessibilityDescription.length > 0);
+    CHECK(((NSSwitch *)what(2)).state == NSControlStateValueOn);
+    CHECK(fabs(((NSSlider *)what(3)).doubleValue - 0.25) < 0.001);
+    NSButton *b = (NSButton *)what(4);
+    CHECK(!b.enabled && b.image != nil && b.accessibilityLabel.length > 0 && ![b.accessibilityLabel containsString:@"sf:"]);
+    NSPopUpButton *p = (NSPopUpButton *)what(5);
+    CHECK(p.numberOfItems == 2 && p.indexOfSelectedItem == 1 && p.controlSize == NSControlSizeSmall, "two items may have one name");
+    CHECK(p.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft);
+    // Another kind in the same place is another control, also right after a use.
+    [box(2) used:what(2)];
+    take(UI_EV_CONTROL);
+    control(CONTROL | 2u, 20, 140, 100, 16, "2|0|0|2|1|Wi-Fi");
+    show();
+    CHECK([what(2) isKindOfClass:NSButton.class] && box(1) == nil);
+    // Something around it was disabled, and its words are the same.
+    control(CONTROL | 2u, 20, 140, 100, 16, "2|0|0|2|1|Wi-Fi")->tint = 2u;
+    show();
+    CHECK(!((NSButton *)what(2)).enabled);
+    show();
+    CHECK(box(2) == nil);
+}
+
+static void test_use(void) {
+    control(CONTROL | 2u, 20, 140, 54, 24, "1|0|0|2|1|Wi-Fi");
+    show();
+    NSSwitch *s = (NSSwitch *)what(2);
+    s.state = NSControlStateValueOn;
+    [box(2) used:s];
+    take(UI_EV_CONTROL);
+    CHECK(g_count == 1u && (uint32_t)g_got[0].a == (CONTROL | 2u) && g_got[0].b == 1);
+    // The app says no: the same words again put it back.
+    control(CONTROL | 2u, 20, 140, 54, 24, "1|0|0|2|1|Wi-Fi");
+    show();
+    CHECK(s == what(2) && s.state == NSControlStateValueOff);
+}
+
+static void test_order(void) {
+    // The controls come first, then the glass and the toolbar's blur.
+    control(CONTROL | 1u, 20, 60, 100, 24, "7|0|0|2|1|Under");
+    control(ON_GLASS | 2u, 260, 14, 80, 24, "7|0|0|2|1|Over");
+    control(CONTROL | 3u, 20, 14, 100, 24, "7|0|0|2|1|Bar");
+    control(CONTROL | 4u, 260, 14, 80, 24, "7|0|0|2|1|Glass");
+    show();
+    pane(GLASS, 250, 8, 100, 36);
+    control(CONTROL | 1u, 20, 60, 100, 24, "7|0|0|2|1|Under");
+    control(CONTROL | 3u, 20, 14, 100, 24, "7|0|0|2|1|Bar");
+    control(CONTROL | 4u, 150, 14, 120, 24, "7|0|0|2|1|Glass");
+    pane(BAR, 0, 0, 240, 52);
+    control(ON_GLASS | 2u, 290, 14, 50, 24, "7|0|0|2|1|Over");
+    show();
+    NSUInteger metal = NSNotFound;
+    NSArray<NSView *> *all = g_window.contentView.subviews;
+    for (NSUInteger i = 0; i < all.count; i++) if ([all[i] isKindOfClass:UiMetalView.class]) metal = i;
+    NSUInteger content = place(UiControlHost.class, false), panes = place(UiPaneHost.class, false), glass = place(UiControlHost.class, true);
+    CHECK(metal < content && content < panes && panes < glass && glass != NSNotFound, "%lu %lu %lu %lu", metal, content, panes, glass);
+    NSUInteger bar_at = NSNotFound, glass_at = NSNotFound;
+    NSArray<NSView *> *over = all[panes].subviews;
+    for (NSUInteger i = 0; i < over.count; i++) {
+        if (![over[i] isKindOfClass:UiNativePane.class] || over[i].hidden) continue;
+        if (((UiNativePane *)over[i]).slot == BAR) bar_at = i;
+        if (((UiNativePane *)over[i]).slot == GLASS) glass_at = i;
+    }
+    CHECK(bar_at < glass_at && glass_at != NSNotFound, "%lu %lu", bar_at, glass_at);
+    CHECK([under(60, 72) isDescendantOf:what(1)] && [under(310, 26) isDescendantOf:what(2)]);
+    CHECK(![under(60, 26) isDescendantOf:what(3)], "a control under the toolbar took its click");
+    CHECK(![under(260, 26) isDescendantOf:what(4)], "a control under glass took its click");
+    // Progress lets a click through.
+    control(CONTROL | 5u, 20, 200, 100, 20, "9|0|500000|2|1|Copying");
+    show();
+    CHECK([what(5) isKindOfClass:NSProgressIndicator.class] && ![under(60, 210) isDescendantOf:box(5)]);
+}
+
+static void scrolled(float y) {
+    NativePane *p = control(CONTROL | 1u, 20, y, 100, 24, "7|0|0|2|1|Row");
+    p->clip_y = 60; p->clip_w = 400; p->clip_h = 200;
+}
+static void test_scroll(void) {
+    __weak UiControlBox *was;
+    @autoreleasepool {
+        scrolled(100); show();
+        CHECK(NSHeight(box(1).frame) == 24 && !box(1).clipsToBounds);
+        scrolled(50); show();
+        CHECK(NSMinY(box(1).frame) == 60 && NSHeight(box(1).frame) == 14 && box(1).clipsToBounds);
+        was = box(1);
+        show();
+    }
+    CHECK(box(1) == nil);
+    take(UI_EV_CONTROL);
+    CHECK(was == nil, "the control that went is kept");
+    scrolled(100); show();
+    CHECK([((NSButton *)what(1)).title isEqualToString:@"Row"] && NSHeight(box(1).frame) == 24 && !box(1).clipsToBounds);
+}
+
+static void slider(int value) {
+    char words[64];
+    snprintf(words, sizeof words, "4|0|%d|2|1|Volume", value);
+    control(CONTROL | 3u, 20, 170, 200, 16, words);
+    show();
+}
+static void test_held(void) {
+    slider(100000);
+    mouse(NSEventTypeLeftMouseDown, 120, 178);
+    take(UI_EV_CONTROL);
+    UiControlBox *b = box(3);
+    CHECK(b.holds == 1, "%d", b.holds);
+    double at = ((NSSlider *)b.control).doubleValue;
+    CHECK(at > 0.4 && at < 0.6, "%g", at);
+    // The app answers with a value of its own. The thumb stays under the pointer until it is let go.
+    slider(300000);
+    CHECK(fabs(((NSSlider *)b.control).doubleValue - at) < 0.001);
+    mouse(NSEventTypeLeftMouseUp, 120, 178);
+    take(UI_EV_CONTROL);
+    CHECK(b.holds == 0);
+    slider(300000);
+    CHECK(fabs(((NSSlider *)b.control).doubleValue - 0.3) < 0.001, "%g", ((NSSlider *)b.control).doubleValue);
+    // Then the app takes it away under the pointer.
+    mouse(NSEventTypeLeftMouseDown, 120, 178);
+    take(UI_EV_CONTROL);
+    CHECK(b.holds == 1);
+    show();
+    CHECK(box(3) == b && b.window != nil, "AppKit is still in it");
+    mouse(NSEventTypeLeftMouseUp, 120, 178);
+    take(UI_EV_CONTROL);
+    CHECK(b.holds == 0 && box(3) == nil && b.superview == nil);
+}
+
+static void focus(uint32_t id) {
+    control(CONTROL | 1u, 20, 100, 54, 24, "1|0|0|2|1|One")->tint = id == 1u ? 1u : 0u;
+    control(CONTROL | 2u, 20, 140, 54, 24, "1|0|0|2|1|Two")->tint = id == 2u ? 1u : 0u;
+    show();
+}
+static void key(unichar c, uint16_t code) {
+    NSString *text = [NSString stringWithCharacters:&c length:1];
+    [NSApp postEvent:key_event(NSEventTypeKeyDown, text, code, 0) atStart:NO];
+    [NSApp postEvent:key_event(NSEventTypeKeyUp, text, code, 0) atStart:NO];
+    take(UI_EV_CONTROL);
+}
+static bool in_content(void) { return [g_window.firstResponder isKindOfClass:UiMetalView.class]; }
+static void test_focus(void) {
+    focus(0);
+    CHECK(in_content());
+    CHECK(!what(1).acceptsFirstResponder, "a click would take the caret from a field");
+    focus(1);
+    CHECK(g_window.firstResponder == what(1));
+    // Tab is the app's, which moves its focus. Space is the control's.
+    press(@"\t", kVK_Tab, 0);
+    CHECK(g_count == 1u, "%llu", g_count);
+    press(@"\r", kVK_Return, 0);
+    CHECK(g_count == 1u, "%llu", g_count);
+    key(' ', kVK_Space);
+    CHECK(g_count == 1u && (uint32_t)g_got[0].a == (CONTROL | 1u) && g_got[0].b == 1, "%llu", g_count);
+    focus(2);
+    CHECK(g_window.firstResponder == what(2));
+    // An arrow goes on to the next part, and Space chooses it.
+    control(CONTROL | 3u, 20, 180, 200, 24, "0|0|0|2|1|View|A|B|C")->tint = 1u;
+    show();
+    key(NSRightArrowFunctionKey, kVK_RightArrow);
+    key(' ', kVK_Space);
+    CHECK(((NSSegmentedControl *)what(3)).selectedSegment == 1 && g_got[0].b == 1, "%ld", ((NSSegmentedControl *)what(3)).selectedSegment);
+    control(CONTROL | 4u, 20, 220, 200, 16, "4|0|500000|2|1|Volume")->tint = 1u;
+    show();
+    key(NSRightArrowFunctionKey, kVK_RightArrow);
+    CHECK(g_count == 1u && g_got[0].b > 500000, "%llu", g_count);
+    show();
+    CHECK(in_content(), "the keyboard went with the control");
+    focus(1);
+    focus(0);
+    CHECK(in_content());
+}
+
+int main(void) {
+    @autoreleasepool {
+        start();
+        test_words();
+        test_use();
+        test_order();
+        test_scroll();
+        test_held();
+        test_focus();
+        blood_ui_close(g_host);
+        puts("ok");
+    }
+    return 0;
+}

@@ -504,7 +504,7 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
     st.frames = st.frames + 1u64
     let animating = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || !(st.shown.drifting is .Not)
     let active = live_relayout_active(animating, st.has_later, st.wake_timers)
-    ui.engine.place_panes(st.sh, st.shown.surfaces.view_of(), st.decl.bytes.view_of())
+    ui.engine.place_panes(st.sh, st.shown.surfaces.view_of(), st.decl.bytes.view_of(), ui.engine.focused_control(st.decl, st.eph.focus))
     let _ = flush_with_flags(mut st.sh, st.decl.bytes.view_of(), kind, active, animating, 0u64)
     if st.sh.core.gpu.error is .None { st.routing.publish(mut st.latch) }
     st.eph.cancel_ime = false
@@ -1250,61 +1250,72 @@ priv fn clip_rect_eq(a: ui.engine.ClipRect, b: ui.engine.ClipRect) -> bool {
     ar[0u64] == br[0u64] && ar[1u64] == br[1u64] && ar[2u64] == br[2u64] && ar[3u64] == br[3u64]
 }
 
-priv fn stage_overlay_hits(mut sh: ui.Window, has_overlay: bool, hits: [ui.engine.Hit]) {
+/// The rects being staged: how many so far, and whether one differs from the last frame's.
+struct StagedHits { n: u64 = 0, was: u64 = 0, changed: bool = false }
+
+priv fn stage_rect(mut sh: ui.Window, mut to: StagedHits, r: ui.Rect) {
+    if to.n >= ui.OVERLAY_HIT_CAP || !overlay_rect_valid(r) { return }
+    let cr = ui.engine.clip_rect(r)
+    if to.n >= to.was {
+        sh.overlay_hits.push(cr)
+        to.changed = true
+    } else if !clip_rect_eq(sh.overlay_hits[to.n], cr) {
+        sh.overlay_hits[to.n] = cr
+        to.changed = true
+    }
+    to.n = to.n + 1
+}
+
+/// Stages `r` without the native controls that lie over it, which are the hits from `from` on. AppKit takes the clicks
+/// on those, and what is over them in turn has rects of its own.
+priv fn stage_around(mut sh: ui.Window, mut to: StagedHits, hits: [ui.engine.Hit], from: u64, r: ui.Rect) {
+    for i in from..hits.len {
+        let h = hits[i]
+        if !h.native || !h.overlay || !overlay_rect_valid(h.at) { continue }
+        let (left, top) = (std.f32.max(r.x, h.at.x), std.f32.max(r.y, h.at.y))
+        let (right, bottom) = (std.f32.min(r.x + r.w, h.at.x + h.at.w), std.f32.min(r.y + r.h, h.at.y + h.at.h))
+        if !(right > left && bottom > top) { continue }
+        stage_around(mut sh, mut to, hits, i + 1, ui.Rect { x: r.x, y: r.y, w: r.w, h: top - r.y })
+        stage_around(mut sh, mut to, hits, i + 1, ui.Rect { x: r.x, y: top, w: left - r.x, h: bottom - top })
+        stage_around(mut sh, mut to, hits, i + 1, ui.Rect { x: right, y: top, w: r.x + r.w - right, h: bottom - top })
+        stage_around(mut sh, mut to, hits, i + 1, ui.Rect { x: r.x, y: bottom, w: r.w, h: r.y + r.h - bottom })
+        return
+    }
+    stage_rect(mut sh, mut to, r)
+}
+
+fn stage_overlay_hits(mut sh: ui.Window, has_overlay: bool, hits: [ui.engine.Hit]) {
     if !sh.caps.has(ui.CAP_LAYER_OVERLAY) { return }
-    let prev_len = sh.overlay_hits.len()
-    let prev_blocking = sh.overlay_hits_blocking
-    let next_len: u64 = 0u64
-    let block_end: u64 = 0u64
-    let changed = false
+    let to = StagedHits { was: sh.overlay_hits.len() }
+    let block_end: u64 = 0
     if has_overlay {
         // Pass 1: record blocking overlay containers (`blocks_input: true`).
-        for h in hits {
+        for i in 0..hits.len {
+            let h = hits[i]
             if !h.overlay || !h.blocks || h.native || !overlay_rect_valid(h.at) { continue }
-            if next_len >= ui.OVERLAY_HIT_CAP { break }
-            if next_len <= 64u64 && overlay_rect_covered(sh.overlay_hits, next_len, h.at) { continue }
-            let cr = ui.engine.clip_rect(h.at)
-            if next_len < prev_len {
-                if !clip_rect_eq(sh.overlay_hits[next_len], cr) {
-                    sh.overlay_hits[next_len] = cr
-                    changed = true
-                }
-            } else {
-                sh.overlay_hits.push(cr)
-                changed = true
-            }
-            next_len = next_len + 1u64
+            if to.n <= 64u64 && overlay_rect_covered(sh.overlay_hits, to.n, h.at) { continue }
+            stage_around(mut sh, mut to, hits, i + 1, h.at)
         }
-        block_end = next_len
+        block_end = to.n
         // Pass 2: record interactive overlay hits (`blocks_input: false`) not already covered by a backdrop.
-        for h in hits {
+        for i in 0..hits.len {
+            let h = hits[i]
             if !h.overlay || h.blocks || h.native || !overlay_rect_valid(h.at) { continue }
-            if next_len >= ui.OVERLAY_HIT_CAP { break }
             if block_end > 0u64 && block_end <= 64u64 && overlay_rect_covered(sh.overlay_hits, block_end, h.at) {
                 continue
             }
-            let cr = ui.engine.clip_rect(h.at)
-            if next_len < prev_len {
-                if !clip_rect_eq(sh.overlay_hits[next_len], cr) {
-                    sh.overlay_hits[next_len] = cr
-                    changed = true
-                }
-            } else {
-                sh.overlay_hits.push(cr)
-                changed = true
-            }
-            next_len = next_len + 1u64
+            stage_around(mut sh, mut to, hits, i + 1, h.at)
         }
     }
-    if next_len < prev_len {
-        sh.overlay_hits.truncate(next_len)
-        changed = true
+    if to.n < to.was {
+        sh.overlay_hits.truncate(to.n)
+        to.changed = true
     }
-    if block_end != prev_blocking {
+    if block_end != sh.overlay_hits_blocking {
         sh.overlay_hits_blocking = block_end
-        changed = true
+        to.changed = true
     }
-    if changed || !sh.overlay_hits_synced {
+    if to.changed || !sh.overlay_hits_synced {
         sh.overlay_hits_dirty = true
     }
 }
