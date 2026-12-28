@@ -50,7 +50,7 @@ fn rows(query: str, folded: [str]) -> Vec<kit.navigation.Item> {
 /// A package goes by its folder. What is inside an app goes by the app's, as the whole path is too long for a row.
 priv fn package_row(folder: str, open: bool) -> kit.navigation.Item {
     let parts = folder.split("/")
-    let own = folder.starts_with("apps/")
+    let own = folder.starts_with("examples/")
     kit.navigation.Item {
         role: .Group, expanded: .Some(open), symbol_ink: .Accent
         accessibility_label: folder.clone(), tool_tip: folder.clone()

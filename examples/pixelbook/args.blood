@@ -27,7 +27,7 @@ fn configure(mut s: State, args: [str]) -> str needs { std.sys.Fs } {
         s.first = at
         bench = name.clone()
     }
-    let path = "apps/pixelbook/bench/$bench.txt"
+    let path = "examples/pixelbook/bench/$bench.txt"
     let script = if o.bench { std.sys.Fs.read_text(path) ?? return "can't read $path" } else { "" }
     o.start(mut s.tools, bench, script) catch { problem => return problem.line() }
     ""

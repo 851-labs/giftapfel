@@ -52,7 +52,7 @@ def alive(name):
 
 def apps():
     """The apps that can be driven: those with pkg/replay, which reads the options for it."""
-    return [main.parent.name for main in sorted((ROOT / "apps").glob("*/main.blood"))
+    return [main.parent.name for main in sorted((ROOT / "examples").glob("*/main.blood"))
             if 'name: "replay"' in (main.parent / "package.blood").read_text()]
 
 

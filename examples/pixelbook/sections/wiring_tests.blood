@@ -6,7 +6,7 @@ priv fn text_of(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(pa
 /// The file with its code.
 priv fn Section.path(c: Section) -> str {
     let folder = if c.group == "" { "native/" } else { "kit/${std.text.lower(c.group)}/" }
-    "apps/pixelbook/sections/$folder${c.file_name()}.blood"
+    "examples/pixelbook/sections/$folder${c.file_name()}.blood"
 }
 
 /// The name in a `package.blood`, which is also the namespace of its code.
@@ -20,7 +20,7 @@ priv fn package_name(text: str) -> str {
 
 test "every section names a package that exists, that this app uses, and that its own code shows" {
     provide { std.sys.Host } {
-        let ours = text_of("apps/pixelbook/package.blood")
+        let ours = text_of("examples/pixelbook/package.blood")
         let faults: Vec<str> = []
         for c in catalog() {
             let name = package_name(text_of("${c.package}/package.blood"))

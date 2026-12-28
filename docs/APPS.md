@@ -1,6 +1,6 @@
 # Writing an app
 
-[apps/hello](../apps/hello/main.blood) is the smallest one with every part. Start from a copy of it.
+[examples/hello](../examples/hello/main.blood) is the smallest one with every part. Start from a copy of it.
 
 ## Two layers
 

@@ -33,7 +33,7 @@ test "the code is what the files say now" {
             ("buttons", "kit/controls/buttons"), ("sliders", "kit/controls/sliders")
             ("console", "kit/content/console")
         ] {
-            assert file_of(all, name) == .Some(std.sys.Fs.read_text("apps/pixelbook/sections/$path.blood") ?? "")
+            assert file_of(all, name) == .Some(std.sys.Fs.read_text("examples/pixelbook/sections/$path.blood") ?? "")
         }
     }
 }
