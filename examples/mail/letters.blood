@@ -2,8 +2,6 @@
 namespace mail
 
 @derive(Copy, Eq) enum Folder { Inbox, Drafts, Sent, Junk, Trash, Archive }
-/// The kinds that Mail sorts an inbox by.
-@derive(Copy, Eq) enum Kind { Primary, Transactions, Updates, Promotions }
 /// What a drawn picture shows.
 @derive(Copy, Eq) enum Art { Orchard, Night, Market }
 
@@ -32,7 +30,6 @@ struct Letter {
     flag: u8 = 0
     folder: Folder = .Inbox
     account: u64 = 0
-    kind: Kind = .Primary
     vip: bool = false
 }
 
@@ -76,5 +73,3 @@ fn Place.count(p: Place, all: Vec<Letter>, now: When) -> u64 {
     for m in all { if p.has(m, now) && (m.unread || drafts || p is .Flagged) { n += 1 } }
     n
 }
-/// Only an inbox is sorted into kinds.
-fn Place.sorts(p: Place) -> bool { p == Place.All(.Inbox) || p is .One { folder: .Inbox, .. } }

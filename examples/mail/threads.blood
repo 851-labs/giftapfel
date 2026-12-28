@@ -10,11 +10,10 @@ struct Thread {
 }
 
 /// What the list is narrowed to.
-struct Filter { unread: bool = false, kind: Option<Kind> = .None, words: str = "" }
+struct Filter { unread: bool = false, words: str = "" }
 
 fn Filter.takes(f: Filter, m: Letter, people: Vec<Person>) -> bool {
     if f.unread && !m.unread { return false }
-    if f.kind is .Some(k) && m.kind != k { return false }
     let words = std.text.lower(std.text.trim(f.words))
     if words.is_empty() { return true }
     let who = people[m.from]

@@ -46,9 +46,8 @@ test "the filters narrow the list together" {
     for r in threads(all, who, .All(.Inbox), Filter { unread: true }, NOW) { assert(all[r.top].unread) }
     let found = threads(all, who, .All(.Inbox), Filter { words: " LADDERS " }, NOW)
     assert(found.len() == 1 && found[0].id == 1)
-    let by_name = threads(all, who, .All(.Inbox), Filter { words: "mirela", kind: .Some(.Primary) }, NOW)
-    assert(by_name.len() == 2)
-    assert(threads(all, who, .All(.Inbox), Filter { words: "mirela", kind: .Some(.Updates) }, NOW).is_empty())
+    assert(threads(all, who, .All(.Inbox), Filter { words: "mirela" }, NOW).len() == 2)
+    assert(threads(all, who, .All(.Inbox), Filter { words: "mirela", unread: true }, NOW).len() == 1)
 }
 
 test "the numbers in the sidebar are of unread letters, and of all drafts" {

@@ -10,11 +10,9 @@ struct State {
     within: bool = false
     /// The mailboxes of all accounts that show those of each.
     unfolded: Vec<str> = []
-    /// The kinds show over an inbox.
-    kinds: bool = true
     /// Which sections of the sidebar are closed.
     folded: [bool; 4] = [false, false, false, false]
-    filter: Filter = Filter { kind: .Some(.Primary) }
+    filter: Filter = Filter {}
     rows: Vec<Thread> = []
     picks: kit.list.Picks
     /// Letters of the shown thread that are open, by their id, and those whose quote is.

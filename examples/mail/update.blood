@@ -9,9 +9,9 @@ enum Msg {
     Go { place: Place, within: bool }, Fold(u64), Unfold(str)
     /// A press on a row, with the list that gets the keyboard.
     Press { row: u64, mods: ui.Mods, list: ui.Id }, Step { to: Step, more: bool, list: ui.Id }, All
-    Unread, Only(Option<Kind>), Search(str)
+    Unread, Search(str)
     MoveTo(Folder), Mark { unread: bool }, Flag(u8)
-    RowMenu(u64), FlagMenu, MoveMenu, ViewMenu, Kinds
+    RowMenu(u64), FlagMenu, MoveMenu
     Open(u64), Quote(u64), Details(u64), Summarize, Find(ui.Id)
     /// A thread was drawn for the first time: its scroll view, and its newest letter if it has more than one.
     Landed { thread: u64, view: ui.Id, newest: ui.Id }
@@ -24,7 +24,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move m {
         .Columns(m) => s.columns.on(m, c.now())
         .Began(list) => { s.began = true; c.focus(list) }
-        .Go { place, within } => if s.place != place || s.within != within { s.place = place; s.within = within; s.filter = Filter { kind: if s.kinds && place.sorts() { .Some(.Primary) } else { .None } }; s.picks.clear(); s.fill(false); s.show_newest() }
+        .Go { place, within } => if s.place != place || s.within != within { s.place = place; s.within = within; s.filter = Filter {}; s.picks.clear(); s.fill(false); s.show_newest() }
         .Fold(i) => s.folded[i] = !s.folded[i]
         .Press { row, mods, list } => { s.swipe.shut(); s.picks.press(row, mods); s.read(); c.focus(list) }
         .Step { to, more, list } => {
@@ -42,7 +42,6 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .All => if !s.rows.is_empty() { s.picks.all(s.rows.len(), 0) }
         .Unread => { s.filter.unread = !s.filter.unread; s.fill(false); s.show_newest() }
-        .Only(kind) => { s.filter.kind = kind; s.fill(false); s.show_newest() }
         .Search(words) => { if words.is_empty() { s.searching = false }; s.filter.words = move words; s.fill(false); s.show_newest() }
         .MoveTo(folder) => s.move_to(folder)
         .Mark { unread } => { let t = s.touched(); for i in t { s.all[i].unread = unread } }
@@ -51,18 +50,6 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .FlagMenu => c.pull_down(s.flag_menu())
         .MoveMenu => c.pull_down(s.move_menu())
         .Unfold(name) => if s.unfolded.contains(name) { s.unfolded.retain { x => x != name } } else { s.unfolded.push(move name) }
-        .ViewMenu => {
-            let m = ui.Menu.new<Msg>()
-            m.item("Show Mail Categories", .Kinds)
-            m.checked(s.kinds)
-            c.pull_down(move m)
-        }
-        .Kinds => {
-            s.kinds = !s.kinds
-            s.filter.kind = if s.pilled() { .Some(.Primary) } else { .None }
-            s.fill(false)
-            s.show_newest()
-        }
         .Details(id) => turn(mut s.details, id)
         .Summarize => s.summary = !s.summary
         .Landed { thread, view, newest } => {

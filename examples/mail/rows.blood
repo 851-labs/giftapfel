@@ -5,8 +5,6 @@ const ROW_H: f32 = 80.0
 /// From the list's edge to the words, and to the fill of a chosen row.
 priv const TEXT: f32 = 38.0
 priv const INSET: f32 = 10.0
-/// How tall the row of kinds is under the toolbar, with its line.
-priv const PILLS: f32 = 42.0
 /// The mailbox of a row keeps this much beside a long sender.
 priv const LIES_LEAST: f32 = 29.0
 
@@ -15,23 +13,21 @@ fn rows_id<Msg>(v: ui.View<Msg>) -> ui.Id { giftapfel.list_id(v, "rows").child("
 
 fn list_bar(s: State, lead: f32, w: f32, mut v: ui.View<Msg>) {
     let n: u64 = 0
-    for m in s.all { if s.place.has(m, NOW) && m.unread { n += 1 } }
-    let kind = if s.pilled() { kind_name(s.filter.kind) } else { "" }
+    for t in s.rows { if t.unread(s.all) { n += 1 } }
     let all = if s.rows.len() == 1 { "1 message" } else { "${s.rows.len()} messages" }
-    let under = if s.filter.unread { "Filtered by: Unread" } else if !kind.is_empty() { "$kind · $all" } else if n > 0 { "$all, $n unread" } else { move all }
+    let under = if s.filter.unread { "Filtered by: Unread" } else if n > 0 { "$all, $n unread" } else { move all }
     v.row("row", ui.Box { h: .Fill, gap: 8.0, align: .Center, pad: ui.Insets { left: lead, right: 8.0 }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
         // With a subtitle, macOS sets the title of a window as small as this.
         let c = v.look().colors
         let (ink, quiet) = if v.look().active { (c.label, c.secondary_label) } else { (c.tertiary_label, c.tertiary_label) }
         v.stack("title", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true, blocks_input: false }) }) { mut v =>
-            let room = std.num.max(0.0, w - lead - 90.0)
+            let room = std.num.max(0.0, w - lead - 52.0)
             put_short(mut v, "name", s.place.name(), ui.Rect.new(0.0, 11.0, room, 16.0), 13.0, ui.FACE_BOLD, ink)
             put_short(mut v, "under", under, ui.Rect.new(0.0, 27.0, room, 14.0), 11.0, ui.FACE_REGULAR, quiet)
         }
         giftapfel.glass_group(mut v, "filter", [
             giftapfel.GlassItem { symbol: "line.3.horizontal.decrease", label: "Filter", on: s.filter.unread, msg: Msg.Unread }
-            giftapfel.GlassItem { symbol: "ellipsis", label: "View Options", menu: true, arrow: false, msg: Msg.ViewMenu }
-        ], 35.0)
+        ])
     }
 }
 
@@ -39,8 +35,7 @@ fn rows(s: State, w: f32, mut v: ui.View<Msg>) {
     let look = v.look()
     let id = rows_id_here(v)
     let front = look.key && v.is_focused(id)
-    let kinds = s.pilled()
-    v.scroll("rows", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR + 14.0 + if kinds { PILLS } else { 0.0 }, bottom: 14.0 } }) { mut v =>
+    v.scroll("rows", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR + 14.0, bottom: 14.0 } }) { mut v =>
         v.col("all", ui.Box {}) { mut v =>
             for i in 0..s.rows.len() { row(s, i, w, front, id, mut v) }
         }
@@ -49,7 +44,6 @@ fn rows(s: State, w: f32, mut v: ui.View<Msg>) {
         v.on_input { move e => list_key(e, id) }
         v.always_tab()
     }
-    if kinds { pills(s, w, mut v) }
     if s.rows.is_empty() {
         v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
             v.text("words", if s.filter.words.is_empty() { "No Mail" } else { "No Results" }, words(mut v, 17.0, ui.FACE_REGULAR, look.colors.tertiary_label))
@@ -165,64 +159,4 @@ priv fn two_lines(mut v: ui.View<Msg>, text: str, room: f32, ink: ui.Color) {
     let first = std.text.trim_end(text[flow.lines[0].start..flow.lines[0].end]).clone()
     put(mut v, "line 1", first, ui.Rect.new(TEXT, 43.5, room + 4.0, 15.0), 12.0, ui.FACE_REGULAR, ink)
     if n > 1 { put_short(mut v, "line 2", text[flow.lines[1].start..].clone(), ui.Rect.new(TEXT, 57.5, room, 15.0), 12.0, ui.FACE_REGULAR, ink) }
-}
-
-const KINDS: [(Option<Kind>, str, str, u32); 5] = [
-    (.Some(.Primary), "Primary", "person.fill", 0x007AFF), (.Some(.Transactions), "Transactions", "cart.fill", 0x30B055)
-    (.Some(.Updates), "Updates", "text.bubble.fill", 0x7D5CF0), (.Some(.Promotions), "Promotions", "megaphone.fill", 0xE8458B)
-    (.None, "All Mail", "tray.fill", 0x3A3A3C)
-]
-priv fn kind_name(kind: Option<Kind>) -> str {
-    for one in KINDS { if one.0 == kind { return one.1.clone() } }
-    ""
-}
-/// Whether the kinds show over the list.
-fn State.pilled(s: State) -> bool { s.kinds && s.place.sorts() }
-
-/// The kinds of letters under the toolbar. They stay there while the list scrolls. The chosen one has its name and its
-/// color, and one with something new has a dot.
-priv fn pills(s: State, w: f32, mut v: ui.View<Msg>) {
-    let look = v.look()
-    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
-    let gray = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if look.dark { 0.055 } else { 0.05 })
-    let line = if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.07) } else { look.colors.separator }
-    let id = v.scope_id().child("rows")
-    let g = v.open_col("kinds", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR }, style: v.style(ui.Style { blocks_input: false }) })
-    let b = v.open_stack("strip", ui.Box { h: .Fixed(PILLS), style: v.style(ui.Style { clip_children: true }) })
-    if v.is_scrolled(id) { v.pane("blur", .Bar, .Fill, .Fill) }
-    // The chosen one has the room that the others leave in a list as wide as usual.
-    let wide = std.num.min(145.0, std.num.max(w - 217.0, 110.0))
-    v.scroll("across", ui.Box { h: .Fill }) { mut v =>
-        v.row("all", ui.Box { w: .Fixed(40.0 + wide + 57.0 * 4.0), gap: 6.0, pad: ui.Insets { left: 20.0, top: 6.0, right: 20.0, bottom: 6.0 } }) { mut v =>
-            for (kind, name, symbol, rgb) in KINDS {
-                let on = s.filter.kind == kind
-                let lit = on && look.active
-                let bg = if !lit { gray } else if kind is .None && look.dark { ui.Color.from_rgb(0x8E8E93, 1.0) } else { ui.Color.from_rgb(rgb, 1.0) }
-                let ink = if lit { white } else { ui.Color.from_rgb(if look.dark { 0xB6B7B8 } else { 0x5C5C5E }, 1.0) }
-                let style = v.style(ui.Style { bg: .Some(bg), corners: .Capsule })
-                let g = v.open_row(name, ui.Box { w: .Fixed(if on { wide } else { 51.0 }), h: .Fixed(30.0), gap: 2.5, align: .Center, justify: .Center, style })
-                v.stack("sign", ui.Box { w: .Fixed(20.0), h: .Fixed(30.0) }) { mut v =>
-                    sign(mut v, symbol, 13.0, ui.SYMBOL_REGULAR, ink)
-                    let new = !on && for m in s.all { if s.place.has(m, NOW) && m.unread && kind == Option<Kind>.Some(m.kind) { break true } } else { false }
-                    if new { kit.place_styled(mut v, "new", ui.Rect.new(14.5, 7.5, 5.5, 5.5), ui.Style { bg: .Some(ink), radius: 2.75 }) { mut _v => } }
-                }
-                if on { v.text("name", name, words(mut v, 13.0, ui.FACE_SEMIBOLD, if lit { ink } else { look.colors.tertiary_label })) }
-                v.end(move g)
-                v.on_click(.Only(kind))
-                v.describe_name(name)
-                if on { v.describe(ui.SELECTED, "") }
-                v.keep_focus()
-            }
-        }
-    }
-    v.end(move b)
-    v.rect("line", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(line) }) })
-    v.end(move g)
-}
-/// A symbol in the middle of the open stack, 20 by 30.
-priv fn sign(mut v: ui.View<Msg>, symbol: str, size: f32, weight: u8, ink: ui.Color) {
-    v.col("sign", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.system_symbol_styled("symbol", symbol, 20.0, size, weight, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
-        v.decorative()
-    }
 }

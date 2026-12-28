@@ -63,12 +63,12 @@ priv fn this_week() -> Vec<Letter> {
         Letter {
             id: 6, thread: 3, from: 10, to: [0], at: at(0, 8, 47), subject: "Your ticket to Applewick"
             body: "Your seat is booked.\n\nThursday, 10:12 from Mill Lane, platform 2. Car 4, seat 31, by the window. Show this letter at the gate, on paper or on a screen.\n\nHave a good trip."
-            kind: .Transactions, files: [File { name: "Ticket.pdf", symbol: "doc.richtext", size: "214 KB" }], unread: true, account: 1
+            files: [File { name: "Ticket.pdf", symbol: "doc.richtext", size: "214 KB" }], unread: true, account: 1
         }
         Letter {
             id: 7, thread: 4, from: 7, to: [0], at: at(0, 7, 0), subject: "The first press of the year"
             body: "This week: why the first press tastes of rain, four growers on late frost, and a cake that needs no sugar.\n\nWe also visited a cellar where nobody has counted the barrels since 1961. They think there are ninety. There are one hundred and twelve."
-            kind: .Updates, unread: true, art: [Art.Market]
+            unread: true, art: [Art.Market]
         }
         Letter {
             id: 8, thread: 5, from: 4, to: [0, 5], at: at(1, 14, 20), subject: "Fence on the north side"
@@ -82,7 +82,7 @@ priv fn this_week() -> Vec<Letter> {
         Letter {
             id: 10, thread: 6, from: 9, to: [0], at: at(1, 11, 38), subject: "Your mirror is on its way"
             body: "Good news: the mirror left our workshop this morning, wrapped in two blankets.\n\nIt arrives on Friday between one and four. It is quite honest, so please hang it in good light."
-            kind: .Transactions, account: 1
+            account: 1
         }
         Letter {
             id: 11, thread: 7, from: 11, to: [0], at: at(1, 9, 55), subject: "Photos from the night walk"
@@ -92,7 +92,7 @@ priv fn this_week() -> Vec<Letter> {
         Letter {
             id: 12, thread: 8, from: 6, to: [0], at: at(2, 17, 45), subject: "Invoice 0107"
             body: "Dear customer,\n\nPlease find the invoice for seven lanterns and one long rope attached. It is due within thirty days.\n\nWith kind regards from below,\nSeven & Sons"
-            kind: .Transactions, files: [File { name: "Invoice 0107.pdf", symbol: "doc.richtext", size: "92 KB" }], flag: 3, account: 1
+            files: [File { name: "Invoice 0107.pdf", symbol: "doc.richtext", size: "92 KB" }], flag: 3, account: 1
         }
         Letter {
             id: 13, thread: 9, from: 12, to: [0], at: at(2, 13, 10), subject: "The song for Saturday"
@@ -112,12 +112,11 @@ priv fn older() -> Vec<Letter> {
         Letter {
             id: 15, thread: 10, from: 13, to: [0], at: at(2, 8, 30), subject: "Baskets, two for one"
             body: "Only until Sunday: every willow basket comes with a small one inside.\n\nOpen from eight to one, next to the fountain."
-            kind: .Promotions, art: [Art.Market]
+            art: [Art.Market]
         }
         Letter {
             id: 16, thread: 11, from: 8, to: [0], at: at(3, 6, 15), subject: "Your statement is ready"
             body: "Your statement for May is ready. You find it in your account under Documents.\n\nWe never ask for your password in a letter."
-            kind: .Updates
         }
         Letter {
             id: 17, thread: 12, from: 5, to: [0], at: at(3, 16, 24), subject: "Notes from the seed swap"
@@ -132,7 +131,6 @@ priv fn older() -> Vec<Letter> {
         Letter {
             id: 19, thread: 14, from: 7, to: [0], at: at(7, 7, 0), subject: "Late frost, and what to do"
             body: "This week: blankets for trees, candles between rows, and a neighbour who swears by singing."
-            kind: .Updates
         }
         Letter {
             id: 20, thread: 15, from: 2, to: [0], at: at(8, 19, 20), subject: "Barn keys"
@@ -146,7 +144,7 @@ priv fn older() -> Vec<Letter> {
         Letter {
             id: 22, thread: 17, from: 10, to: [0], at: at(12, 9, 12), subject: "New summer timetable"
             body: "From the fifteenth, the 8:40 leaves at 8:35. Please be five minutes earlier than you are now."
-            kind: .Updates, account: 1
+            account: 1
         }
         Letter {
             id: 23, thread: 18, from: 11, to: [0], at: at(15, 21, 40), subject: "Book for the train"
@@ -159,7 +157,6 @@ priv fn older() -> Vec<Letter> {
         Letter {
             id: 25, thread: 20, from: 13, to: [0], at: at(22, 8, 30), subject: "First strawberries"
             body: "They are small and there are not many. Come early."
-            kind: .Promotions
         }
         Letter {
             id: 26, thread: 21, from: 12, to: [0], at: at(40, 18, 0), subject: "Choir in the mill"
@@ -178,12 +175,12 @@ priv fn older() -> Vec<Letter> {
         Letter {
             id: 29, thread: 24, from: 13, to: [0], at: at(3, 3, 33), subject: "You have won a castle"
             body: "Congratulations! To get your castle, only answer this letter."
-            folder: .Junk, unread: true, kind: .Promotions
+            folder: .Junk, unread: true
         }
         Letter {
             id: 30, thread: 25, from: 9, to: [0], at: at(5, 10, 0), subject: "Rate your mirror"
             body: "How honest was it, from one to five?"
-            folder: .Trash, kind: .Promotions, account: 1
+            folder: .Trash, account: 1
         }
         Letter {
             id: 31, thread: 26, from: 1, to: [0], at: at(60, 12, 30), subject: "Harvest numbers"
