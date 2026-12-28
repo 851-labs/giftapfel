@@ -38,6 +38,7 @@ static void focus_content(NSWindow *win);
 @property bool focused;                 // It has the app's focus, and so the keyboard.
 @property NSString *said;               // The text of a search field that the app knows.
 @property bool claims;                  // It took the keyboard, and the app hasn't heard of it yet.
+@property NSInteger lit;                // The parts whose symbol has the accent color.
 @property CGFloat fitted;               // The width that its segments share, or 0.
 @property uint64_t wantedAt;            // The last frame that had it, in sight or near.
 @property int holds;                    // AppKit is inside it, so it must stay as it is.
@@ -60,6 +61,9 @@ static UiControlBox *control_box(NSView *v) {
 
 // While a person holds a control with the mouse, AppKit is in a loop of its own. It `shares` its time, so that the
 // window goes on. The app can take the control away meanwhile, or change it, which waits until AppKit is done.
+// The app hears that the menu it gave to a control is closed.
+static void asked_menu_closed(UiControlBox *box);
+
 static void hold_control(NSView *control, bool shares, void (^act)(void)) {
     __attribute__((objc_precise_lifetime)) NSView *kept = control;
     __attribute__((objc_precise_lifetime)) UiControlBox *box = control_box(kept);
@@ -67,6 +71,7 @@ static void hold_control(NSView *control, bool shares, void (^act)(void)) {
     if (shares) share_loop();
     act();
     if (shares) unshare_loop();
+    asked_menu_closed(box);
     if (!box || --box.holds > 0) return;
     if (!box.seen) drop_control(box);
     else if (!box.asked && box.shown != box.wanted) show_words(box);
@@ -121,12 +126,9 @@ static bool control_takes_key(NSView *v, NSEvent *e) {
 }
 
 // It has the keyboard only when the app's focus is on it, so a click leaves a text field its caret, as in any Mac app.
-#define UI_TRACKING_CONTROL(Name, Super) \
-    @interface Name : Super @end \
-    @implementation Name \
+#define UI_CONTROL_MANNERS \
     - (BOOL)mouseDownCanMoveWindow { return NO; } \
     - (BOOL)acceptsFirstResponder { return control_box(self).focused && self.enabled; } \
-    - (void)mouseDown:(NSEvent *)e { hold_control(self, true, ^{ [super mouseDown:e]; }); } \
     - (void)keyDown:(NSEvent *)e { \
         SEL does = control_command(self, e); \
         if (!does) { [super keyDown:e]; return; } \
@@ -141,9 +143,40 @@ static bool control_takes_key(NSView *v, NSEvent *e) {
         __block BOOL did = NO; \
         hold_control(self, false, ^{ did = [super accessibilityPerformShowMenu]; }); \
         return did; \
-    } \
+    }
+#define UI_TRACKING_CONTROL(Name, Super) \
+    @interface Name : Super @end \
+    @implementation Name \
+    UI_CONTROL_MANNERS \
+    - (void)mouseDown:(NSEvent *)e { hold_control(self, true, ^{ [super mouseDown:e]; }); } \
     @end
-UI_TRACKING_CONTROL(UiSegments, NSSegmentedControl)
+// The part of segments at a point of a mouse event, or -1.
+static NSInteger part_at(NSSegmentedControl *s, NSEvent *e) {
+    NSPoint at = [s.window convertPointToScreen:e.locationInWindow];
+    NSArray *parts = s.cell.accessibilityChildren;
+    if (parts.count != (NSUInteger)s.segmentCount) return s.segmentCount == 1 ? 0 : -1;
+    for (NSUInteger i = 0; i < parts.count; i++) {
+        NSRect r = [parts[i] accessibilityFrame];
+        if (at.x >= NSMinX(r) && at.x < NSMaxX(r)) return (NSInteger)i;
+    }
+    return -1;
+}
+
+@interface UiSegments : NSSegmentedControl @end
+@implementation UiSegments
+UI_CONTROL_MANNERS
+- (void)mouseDown:(NSEvent *)e {
+    // AppKit opens the menu of a part on the press only if the control does nothing else.
+    NSInteger part = part_at(self, e);
+    SEL act = self.action;
+    bool opens = part >= 0 && [self menuForSegment:part] != nil;
+    hold_control(self, true, ^{
+        if (opens) self.action = NULL;
+        [super mouseDown:e];
+        if (opens) self.action = act;
+    });
+}
+@end
 UI_TRACKING_CONTROL(UiSwitch, NSSwitch)
 UI_TRACKING_CONTROL(UiPush, NSButton)
 UI_TRACKING_CONTROL(UiSlider, NSSlider)
@@ -181,6 +214,10 @@ static uint32_t bits_of(NSColor *color) {
 // Its editor is AppKit's, so input methods, accents, dictation and the menu of a click on the right work in it.
 @interface UiSearch : NSSearchField <NSSearchFieldDelegate>
 @end
+
+// Asks the app for the items of a menu that is about to open (menu_mac.inc).
+static void ask_for_menu(NSMenu *menu, UiControlBox *box, NSInteger part);
+static void asked_menu_lights(NSMenu *menu, NSMenuItem *item);
 
 @implementation UiControlBox
 - (void)tell:(HostEvent)event {
@@ -249,6 +286,24 @@ static uint32_t bits_of(NSColor *color) {
     self.asked = true;
     [self tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = (int32_t)value }];
 }
+@end
+
+// The menu of a button or a part of segments. The app makes it anew each time it opens.
+@interface UiAskedMenu : NSMenu <NSMenuDelegate>
+@property (weak) UiControlBox *box;
+@property NSInteger part;
+@end
+@implementation UiAskedMenu
+// A pull-down button has itself as the first item.
+- (NSInteger)own { return self.box.kind == UI_CONTROL_PULLDOWN ? 1 : 0; }
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    UiControlBox *box = self.box;
+    if (menu != self || box.holds == 0) return;
+    while (self.numberOfItems > self.own) [self removeItemAtIndex:self.own];
+    ask_for_menu(self, box, self.part);
+}
+- (void)menuWillOpen:(NSMenu *)menu { if (menu == self && self.numberOfItems <= self.own) [self cancelTrackingWithoutAnimation]; }
+- (void)menu:(NSMenu *)menu willHighlightItem:(NSMenuItem *)item { asked_menu_lights(menu, item); }
 @end
 
 @implementation UiDate
@@ -346,6 +401,16 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     }
     case UI_CONTROL_POPUP: case UI_CONTROL_PULLDOWN: {
         UiPopup *b = [[UiPopup alloc] initWithFrame:NSZeroRect pullsDown:kind == UI_CONTROL_PULLDOWN];
+        if (how >= 2) {
+            // Its menu is the app's, and it shows a symbol: the first item. 3 is one without an arrow.
+            UiAskedMenu *m = [[UiAskedMenu alloc] initWithTitle:@""];
+            m.box = target;
+            m.delegate = m;
+            [m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
+            b.menu = m;
+            b.altersStateOfSelectedItem = NO;
+            if (how == 3) ((NSPopUpButtonCell *)b.cell).arrowPosition = NSPopUpNoArrow;
+        }
         if (how == 1) {
             // As in a row of a form: only the words, at the end of their room.
             b.bordered = NO;
@@ -429,7 +494,7 @@ static NSString *spoken_title(NSString *title) {
 static bool wants_glass(NSInteger kind, NSInteger how) {
     if (glass_fallback_forced()) return false;
     if (kind == UI_CONTROL_SEGMENTS) return true;
-    return has_toolbar_look() && (kind == UI_CONTROL_SEARCH || ((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && how == 0) || (kind == UI_CONTROL_PUSH && how == 3));
+    return has_toolbar_look() && (kind == UI_CONTROL_SEARCH || ((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && how != 1) || (kind == UI_CONTROL_PUSH && how == 3));
 }
 
 // Without the look of a toolbar, segments have the role of tabs: AppKit then draws them with plain light instead of the
@@ -461,21 +526,27 @@ static NSImage *control_symbol(NSString *title, CGFloat points) {
 }
 
 // Makes a control show what the app wants: kind, way, value, size, flags (1 enabled, 2 right to left), label and
-// titles, as `View.native` wrote them. The flags from 4 on are parts of segments that are off.
+// titles, as `View.native` wrote them. The flags from 4 on are parts of segments that are off, and those from bit 33 on
+// parts whose symbol has the accent color.
+static bool lit_part(NSInteger flags, NSUInteger i) { return i < 24 && (flags >> (33 + i)) & 1; }
+static NSImage *lit_symbol(NSImage *image) {
+    return [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.controlAccentColor]]];
+}
 static void show_words(UiControlBox *box) {
     NSArray<NSString *> *w = [[[NSString alloc] initWithData:box.wanted encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\x1f"];
     if (w.count < 6) return;
-    NSInteger kind = w[0].integerValue, how = w[1].integerValue, flags = w[4].integerValue;
+    // Of segments, `how` says from bit 8 on which parts open a menu, and from bit 32 on which of them have an arrow.
+    NSInteger kind = w[0].integerValue, all = w[1].integerValue, how = all & 0xFF, flags = w[4].integerValue;
     // The size of what stands on a toolbar.
     bool in_bar = w[3].integerValue == 4 && ((UiControlHost *)box.superview).onGlass && wants_glass(kind, how);
-    bool fresh = !box.control || box.kind != kind || box.how != how || in_bar != (box.glass != nil);
+    bool fresh = !box.control || box.kind != kind || box.how != all || in_bar != (box.glass != nil);
     if (fresh) {
         if (box.holds > 0) return;
         [box.glass ?: box.control removeFromSuperview];
         box.glass = nil;
         box.control = make_control(kind, how, box);
         box.kind = kind;
-        box.how = how;
+        box.how = all;
         box.texts = nil;
         if (!box.control) return;
         if (in_bar) box.glass = glass_around((NSControl *)box.control);
@@ -504,10 +575,10 @@ static void show_words(UiControlBox *box) {
     }
     NSControl *c = (NSControl *)box.control;
     bool resized = fresh || c.controlSize != size;
-    bool retitled = !waits && (resized || ![box.texts isEqualToArray:texts]);
+    bool retitled = !waits && (resized || ![box.texts isEqualToArray:texts] || box.lit != flags >> 33);
     if (c.controlSize != size) c.controlSize = size;
     if (resized && kind != UI_CONTROL_SWITCH && kind != UI_CONTROL_SLIDER && kind != UI_CONTROL_STEPPER && kind != UI_CONTROL_COLOR && kind != UI_CONTROL_CALENDAR) c.font = [NSFont systemFontOfSize:points];
-    if (retitled) box.texts = texts;
+    if (retitled) { box.texts = texts; box.lit = flags >> 33; }
     bool enabled = (flags & 1) && !box.barred;
     if (c.enabled != enabled) c.enabled = enabled;
     if (retitled) c.accessibilityLabel = spoken_title(w[5]);
@@ -520,8 +591,19 @@ static void show_words(UiControlBox *box) {
             if (!box.glass) s.segmentDistribution = NSSegmentDistributionFit;
             for (NSUInteger i = 0; i < titles.count; i++) {
                 NSImage *image = control_symbol(titles[i], !in_bar ? points : has_toolbar_look() ? 0 : 17);
-                [s setLabel:image ? @"" : titles[i] forSegment:(NSInteger)i];
+                bool symbol = [titles[i] hasPrefix:@"sf:"], menu = i < 24 && (all >> (i + 8)) & 1;
+                if (lit_part(flags, i)) image = lit_symbol(image);
+                [s setLabel:symbol ? @"" : titles[i] forSegment:(NSInteger)i];
                 [s setImage:image forSegment:(NSInteger)i];
+                [s setToolTip:symbol ? spoken_title(titles[i]) : nil forSegment:(NSInteger)i];
+                if (menu && ![s menuForSegment:(NSInteger)i]) {
+                    UiAskedMenu *m = [[UiAskedMenu alloc] initWithTitle:@""];
+                    m.box = box;
+                    m.part = (NSInteger)i;
+                    m.delegate = m;
+                    [s setMenu:m forSegment:(NSInteger)i];
+                }
+                [s setShowsMenuIndicator:menu && (all >> (i + 32)) & 1 forSegment:(NSInteger)i];
             }
         }
         for (NSInteger i = 0; i < MIN(s.segmentCount, 31); i++) {
@@ -553,6 +635,17 @@ static void show_words(UiControlBox *box) {
         break;
     case UI_CONTROL_POPUP: case UI_CONTROL_PULLDOWN: {
         NSPopUpButton *b = (NSPopUpButton *)c;
+        if (how >= 2) {
+            if (!retitled) break;
+            NSImage *image = control_symbol(w[5], !in_bar ? points : has_toolbar_look() ? 0 : 17);
+            NSMenuItem *own = [b.menu itemAtIndex:0];
+            own.title = image ? @"" : w[5];
+            own.image = image;
+            b.imagePosition = image ? NSImageOnly : NSNoImage;
+            b.contentTintColor = lit_part(flags, 0) ? NSColor.controlAccentColor : nil;
+            b.toolTip = image ? spoken_title(w[5]) : nil;
+            break;
+        }
         if (retitled) {
             [b removeAllItems];
             b.menu.userInterfaceLayoutDirection = way;
@@ -593,6 +686,8 @@ static void show_words(UiControlBox *box) {
             b.title = image ? @"" : w[5];
             b.image = image;
             if (image) b.imagePosition = NSImageOnly;
+            b.contentTintColor = lit_part(flags, 0) ? NSColor.controlAccentColor : nil;
+            b.toolTip = image ? spoken_title(w[5]) : nil;
         }
         break;
     default: break;
@@ -718,7 +813,8 @@ static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane 
         NSSegmentedControl *c = (NSSegmentedControl *)box.control;
         NSInteger n = c.segmentCount;
         bool symbols = n > 0;
-        for (NSInteger i = 0; i < n; i++) { symbols = symbols && [c imageForSegment:i]; [c setWidth:0 forSegment:i]; }
+        // Those with an arrow are wider than others, so they keep AppKit's widths.
+        for (NSInteger i = 0; i < n; i++) { symbols = symbols && [c imageForSegment:i] && ![c showsMenuIndicatorForSegment:i]; [c setWidth:0 forSegment:i]; }
         if (symbols && fabs(c.intrinsicContentSize.width - f.size.width) >= 1) {
             CGFloat each = f.size.width / n;
             // On a toolbar, and as tabs, parts have room of their own between them and at both ends.

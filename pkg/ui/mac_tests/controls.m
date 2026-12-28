@@ -2,6 +2,7 @@
 // or that a person holds.
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 #include "shell_mac.m"
+#include <objc/runtime.h>
 #include "harness.h"
 #include <objc/message.h>
 
@@ -437,6 +438,79 @@ static void test_colors(void) {
     show();
 }
 
+// ---- Menus of the app under native buttons
+
+// What the last menu had when it was about to open. It never does here: the test chooses an item, or none, and closes it.
+static NSString *g_items;
+static NSInteger g_choice;
+static void menu_opens(id self, SEL _cmd, NSMenu *menu) {
+    (void)self; (void)_cmd;
+    NSMutableArray *all = [NSMutableArray array];
+    for (NSMenuItem *item in menu.itemArray) [all addObject:item.title];
+    g_items = [all componentsJoinedByString:@"/"];
+    if (g_choice > 0) [menu performActionForItemAtIndex:g_choice];
+    [menu cancelTrackingWithoutAnimation];
+}
+// Presses at a point as a person would, with an app that answers with a menu if `answers`. Gives the part it heard of,
+// and what it was told once the menu closed.
+static int32_t press_for_menu(CGFloat x, bool answers, int32_t *chosen) {
+    static const uint8_t wire[] = { 2, 1, 1, 7, 0, 0, 0, 3, 0, 'O', 'n', 'e', 1, 1, 8, 0, 0, 0, 3, 0, 'T', 'w', 'o', 4 };
+    static uint64_t token = 40u;
+    HostEvent some[64];
+    int32_t part = -1;
+    *chosen = -1;
+    g_items = nil;
+    token++;
+    mouse(NSEventTypeLeftMouseDown, x, 112);
+    mouse(NSEventTypeLeftMouseUp, x, 112);
+    for (int i = 0; i < 80; i++) {
+        uint64_t n = blood_ui_poll(g_host, 5u, some, 64u);
+        for (uint64_t k = 0u; k < n; k++) {
+            if (some[k].kind == UI_EV_CONTROL) {
+                part = some[k].b;
+                if (answers) CHECK(blood_ui_popup_menu(g_host, token, 1, 0, 0, 0, 0, wire, sizeof wire) == 1u);
+            }
+            if (some[k].kind == 9u && some[k].mods == UI_ANSWER_POPUP) { CHECK(some[k].b == (int32_t)token); *chosen = some[k].a; }
+        }
+    }
+    return part;
+}
+// Three parts, of which the second and the third open a menu, and the third has an arrow.
+static void menu_buttons(void) {
+    char words[160];
+    snprintf(words, sizeof words, "0|%lld|-1|2|1|Actions|sf:trash|sf:tag Tags|sf:folder", 1LL | 6LL << 8 | 4LL << 32);
+    control(CONTROL | 1u, 20, 100, 120, 24, words);
+    control(CONTROL | 2u, 160, 100, 24, 24, "6|3|0|2|1|sf:ellipsis More");
+    show();
+}
+static void test_app_menus(void) {
+    Method opens = class_getInstanceMethod(UiAskedMenu.class, @selector(menuWillOpen:));
+    IMP was = method_setImplementation(opens, (IMP)menu_opens);
+    int32_t chosen;
+    menu_buttons();
+    NSSegmentedControl *s = (NSSegmentedControl *)what(1);
+    CHECK(![s menuForSegment:0] && [s menuForSegment:1] && [s showsMenuIndicatorForSegment:2] && ![s showsMenuIndicatorForSegment:1]);
+    CHECK([[s toolTipForSegment:1] isEqualToString:@"Tags"]);
+    int32_t part = press_for_menu(45, false, &chosen);
+    CHECK(part == 0 && !g_items, "%d %s", part, g_items.UTF8String);
+    menu_buttons();
+    // The one in the middle opens on the press. Closing it without a choice says so.
+    g_choice = 0;
+    part = press_for_menu(70, true, &chosen);
+    CHECK(part == 1 && [g_items isEqualToString:@"One/Two"] && chosen == 0, "%d %s %d", part, g_items.UTF8String, chosen);
+    menu_buttons();
+    // A pull-down button has itself as the first item, and a choice is sent once.
+    g_choice = 2;
+    part = press_for_menu(172, true, &chosen);
+    CHECK(part == 0 && [g_items isEqualToString:@"/One/Two"] && chosen == 8, "%d %s %d", part, g_items.UTF8String, chosen);
+    menu_buttons();
+    part = press_for_menu(172, true, &chosen);
+    CHECK([g_items isEqualToString:@"/One/Two"] && chosen == 8, "the old items are gone");
+    CHECK(((NSPopUpButton *)what(2)).accessibilityLabel.length > 0);
+    method_setImplementation(opens, was);
+    show();
+}
+
 // What the views around `v` say about the place it is in. 0 means that the next one knows.
 static NSInteger place_for(NSView *v) {
     SEL name = NSSelectorFromString(@"_semanticContext");
@@ -500,6 +574,7 @@ int main(void) {
         test_search();
         test_dates();
         test_colors();
+        test_app_menus();
         test_toolbar();
         blood_ui_close(g_host);
         puts("ok");

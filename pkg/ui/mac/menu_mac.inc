@@ -594,14 +594,53 @@ static void open_popup(uint64_t host, uint32_t token, uint32_t style, NSRect at,
     push_pointer(host);
 }
 
+// ---- The menu of a native button
+
+// A control that is about to open its menu waits here for the app's items. It is on AppKit's stack, so the app goes on
+// as usual, hears of the press, and answers with a menu as it would for a button of its own.
+static struct { uint64_t host; bool waits; NSData *wire; UiControlBox *box; } g_asked;
+enum { UI_ASKED_MENU_MS = 500 };
+
+static void ask_for_menu(NSMenu *menu, UiControlBox *box, NSInteger part) {
+    if (g_popup.wanted || g_asked.waits) return;
+    uint64_t host = window_host(box.shellHandle), until = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + UI_ASKED_MENU_MS * 1000000uLL;
+    g_asked = (typeof(g_asked)){ .host = host, .waits = true };
+    [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = (int32_t)part }];
+    while (g_appkit.running && !g_asked.wire && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < until) yield_to_caller();
+    NSData *wire = g_asked.wire;
+    g_asked = (typeof(g_asked)){ 0 };
+    if (!wire) return;
+    NSMenu *made = menu_from_wire(wire, g_popup.host, UI_ANSWER_POPUP, g_popup.token);
+    for (NSMenuItem *item in made.itemArray.copy) { [made removeItem:item]; [menu addItem:item]; }
+    g_popup.menu = menu;
+    g_asked.box = box;
+}
+
+static void asked_menu_lights(NSMenu *menu, NSMenuItem *item) { [menu_target() menu:menu willHighlightItem:item]; }
+
+static void asked_menu_closed(UiControlBox *box) {
+    if (!box || g_asked.box != box) return;
+    g_asked.box = nil;
+    // The choice, if there is one, is sent before the loop turns again.
+    uint32_t token = g_popup.token;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!g_popup.wanted || g_popup.token != token) return;
+        g_popup.wanted = false;
+        g_popup.menu = nil;
+        if (!g_popup.answered) push_answer(g_popup.host, UI_ANSWER_POPUP, 0, token);
+        push_pointer(g_popup.host);
+    });
+}
+
 static bool popup_menu_for(uint64_t host, uint64_t token, uint64_t style, float x, float y, float w, float h, const uint8_t *bytes, uint64_t len) {
     {
         BORROW_SHELL(s, window_host(host));
-        if (!s || s->headless || !s->window || !bytes || ![NSThread isMainThread] || g_popup.wanted || loop_is_shared()) return 0;
+        if (!s || s->headless || !s->window || !bytes || ![NSThread isMainThread] || g_popup.wanted || (loop_is_shared() && !g_asked.waits)) return 0;
     }
     watch_menu_tracking();
     NSData *wire = [NSData dataWithBytes:bytes length:len];
     g_popup = (typeof(g_popup)){ .host = host, .token = (uint32_t)token, .wanted = true };
+    if (g_asked.waits && g_asked.host == window_host(host)) { g_asked.wire = wire; return 1; }
     g_open_popup = ^{ open_popup(host, (uint32_t)token, (uint32_t)style, NSMakeRect(x, y, w, h), wire); };
     return 1;
 }

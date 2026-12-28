@@ -3143,6 +3143,8 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
                 return (move d, move p)
             }
             let rect = w.displayed_input_rect_for(key) ?? ui.Rect.zero()
+            // A menu that the app opens for it belongs to it.
+            w.menus.trigger = .Some(ui.Id { bits: key })
             w.input_stashed = .Some(clone_input(ev))
             let pr = start_probe(mut d, mut w, key, .Wheel { target: .None, x: rect.x, y: rect.y }, make_pos_ev(.Control { value }, rect.x, rect.y, rect, meta.mods, meta.time_ns))
             return (move d, move pr)

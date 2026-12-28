@@ -211,6 +211,13 @@ pub struct ControlLook {
     plain: bool = false
     /// The parts of segments that can't be pressed, one bit for each, the lowest for the first.
     off: u32 = 0
+    /// The parts of momentary segments that open a menu, on the press, and the same bit 0 for a button. They send as others
+    /// do, and the app answers with `Cmds.pull_down`. At most 24 parts.
+    menus: u32 = 0
+    /// Those of them with a small arrow. One with the title `sf: Name` has only that.
+    arrows: u32 = 0
+    /// The parts, or with bit 0 the button, whose symbol has the accent color.
+    lit: u32 = 0
     /// Its width. Without one it is as wide as AppKit makes it, and a slider or a bar fills its room.
     w: Option<f32> = .None
 }
@@ -241,11 +248,12 @@ priv fn used(e: ui.InputEvent) -> Option<i64> { if e.kind is .Control { value } 
 
 /// Declares a control. `words` are its titles, each after the separator.
 priv fn View.native<Msg>(
-    mut v: ui.View<Msg>, key: str, label: str, kind: ControlKind, how: u32, value: i64, look: ui.ControlLook, w: ui.Sizing
+    mut v: ui.View<Msg>, key: str, label: str, kind: ControlKind, how: u64, value: i64, look: ui.ControlLook, w: ui.Sizing
     h: f32, words: str
 ) {
     let size: u32 = match look.size { .Mini => 0, .Small => 1, .Regular => 2, .Large => 3, .ExtraLarge => 4 }
-    let flags: u64 = (if look.enabled { 1 } else { 0 }) | (if v.rtl() { 2 } else { 0 }) | (look.off.to_u64() << 2)
+    let flags: u64 = (if look.enabled { 1 } else { 0 }) | (if v.rtl() { 2 } else { 0 }) | ((look.off & 0x7FFFFFFF).to_u64() << 2)
+        | ((look.lit & 0xFFFFFF).to_u64() << 33)
     let wire = "${kind.code()}${SEP}${how}${SEP}${value}${SEP}${size}${SEP}${flags}${SEP}${label}${words}"
     // Controls have 24 bits for their number, which is enough to take the node's.
     let bits = v.scope_id().child(key).bits
@@ -292,15 +300,42 @@ pub fn View.native_segments<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, titles: [str], picked: Option<u64>, kind: ui.SegmentKind, look: ui.ControlLook
     send: |u64| -> Msg
 ) {
+    v.declare_segments(key, label, titles, picked, kind, look)
+    v.on_input { move e => if used(e) is .Some(x) { if x < 0 { .Take } else { .Send(send(x.to_u64())) } } else { .Pass } }
+}
+
+/// Buttons of a toolbar that belong together, each with the message it sends: momentary segments, or a `.Glass` button if
+/// there is only one.
+pub fn View.native_parts<Msg>(mut v: ui.View<Msg>, key: str, titles: [str], look: ui.ControlLook, move msgs: Vec<Msg>) {
+    let k = look
+    if titles.len == 1 {
+        k.enabled = look.enabled && look.off & 1 == 0
+        v.declare_button(key, titles[0], .Glass, k)
+    } else { v.declare_segments(key, "", titles, .None, .Momentary, k) }
+    if !ui.engine.mark_input_last(mut v) { return }
+    let .Some(e) = ui.engine.take_input_event(mut v) else { return }
+    let .Some(x) = used(e) else { v.input_reply = ui.engine.INPUT_REPLY_PASS; return }
+    // A part that went since the press sends nothing.
+    v.input_reply = ui.engine.INPUT_REPLY_TAKE
+    if x >= 0 && msgs.try_remove(x.to_u64()) is .Some(msg) {
+        v.reply = .Some(move msg)
+        v.input_reply = ui.engine.INPUT_REPLY_SEND
+    }
+}
+
+priv fn View.declare_segments<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, titles: [str], picked: Option<u64>, kind: ui.SegmentKind, look: ui.ControlLook
+) {
     let own: f32 = 0.0
     let words = ""
-    for t in titles {
-        own = own + v.segment_width(t, look)
-        words = "${words}${SEP}${t}"
+    for i in 0..titles.len {
+        let arrow = i < 24 && ((look.menus & look.arrows) >> i.to_u32()) & 1 == 1
+        own = own + if arrow { if titles[i].starts_with("sf: ") { 35.5 } else { v.segment_width(titles[i], look) + 11.0 } } else { v.segment_width(titles[i], look) }
+        words = "${words}${SEP}${titles[i]}"
     }
+    let opens = if kind is .Momentary { ((look.menus & 0xFFFFFF).to_u64() << 8) | ((look.arrows & 0xFFFFFF).to_u64() << 32) } else { 0 }
     let at: i64 = match picked { .Some(i) => i.to_i64(), .None => -1 }
-    v.native(key, label, .Segments, if kind is .Momentary { 1 } else { 0 }, at, look, look.width(own.ceil()), look.size.height(), words)
-    v.on_input { move e => if used(e) is .Some(x) { if x < 0 { .Take } else { .Send(send(x.to_u64())) } } else { .Pass } }
+    v.native(key, label, .Segments, (if kind is .Momentary { 1 } else { 0 }) | opens, at, look, look.width(own.ceil()), look.size.height(), words)
 }
 
 /// AppKit's segmented control whose parts are on or off by themselves, such as Bold and Italic. It has 31 parts at
@@ -387,12 +422,22 @@ pub fn View.native_pulldown<Msg>(mut v: ui.View<Msg>, key: str, label: str, titl
     v.on_input { move e => if used(e) is .Some(x) { if x < 0 { .Take } else { .Send(send(x.to_u64())) } } else { .Pass } }
 }
 
-/// AppKit's push button.
+/// AppKit's push button. With `ControlLook.menus` it is a pull-down button of its own menu.
 pub fn View.native_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: ui.PushKind, look: ui.ControlLook, send: || -> Msg) {
-    let how: u32 = match kind { .Gray => 0, .Default => 1, .Danger => 2, .Glass => 3, .GlassDefault => 4 }
-    let h = look.size.height()
-    v.native(key, label, .Push, how, 0, look, look.width(if label.starts_with("sf:") { h } else { v.control_text(label, look) + h }), h, "")
+    v.declare_button(key, label, kind, look)
     v.on_input { move e => if used(e) is .Some(_) { .Send(send()) } else { .Pass } }
+}
+
+priv fn View.declare_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: ui.PushKind, look: ui.ControlLook) {
+    let how: u64 = match kind { .Gray => 0, .Default => 1, .Danger => 2, .Glass => 3, .GlassDefault => 4 }
+    let h = look.size.height()
+    if look.menus & 1 == 1 {
+        let arrow = look.arrows & 1 == 1
+        let own = if label.starts_with("sf:") { if arrow { h * 4.0 / 3.0 } else { h } } else { v.control_text(label, look) + if arrow { h * 2.0 } else { h } }
+        v.native(key, label, .Pulldown, if arrow { 2 } else { 3 }, 0, look, look.width(own), h, "")
+    } else {
+        v.native(key, label, .Push, how, 0, look, look.width(if label.starts_with("sf:") { h } else { v.control_text(label, look) + h }), h, "")
+    }
 }
 
 /// AppKit's search field, with `text` in it, or `hint` when that is empty. It sends its whole text on every change, but not
@@ -432,7 +477,7 @@ pub fn View.native_date<Msg>(
     let (date, both): (f32, f32) = match look.size {
         .Mini => (70.0, 116.0), .Small => (84.0, 139.0), .Regular => (97.0, 160.0), .Large => (100.0, 163.0), .ExtraLarge => (107.0, 170.0)
     }
-    let (how, own): (u32, f32) = match parts { .Date => (0, date), .Time => (1, date), .DateTime => (2, both) }
+    let (how, own): (u64, f32) = match parts { .Date => (0, date), .Time => (1, date), .DateTime => (2, both) }
     v.native(key, label, .Date, how, minutes(at), look, look.width(own), look.size.height(), "")
     v.on_input { move e => if used(e) is .Some(x) { .Send(send(from_minutes(x))) } else { .Pass } }
 }
@@ -454,7 +499,7 @@ pub fn View.native_color<Msg>(
     send: |ui.Color| -> Msg
 ) {
     let h = look.size.height()
-    let how: u32 = match well { .Plain => 0, .Minimal => 1, .Expanded => 2 }
+    let how: u64 = match well { .Plain => 0, .Minimal => 1, .Expanded => 2 }
     let a = if see_through { (ui.clamp01(color.alpha()) * 255.0 + 0.5).to_i64() } else { 255 }
     let bits = (ui.linear_to_srgb_u8(color.r).to_i64() << 24) | (ui.linear_to_srgb_u8(color.g).to_i64() << 16)
         | (ui.linear_to_srgb_u8(color.b).to_i64() << 8) | a

@@ -37,24 +37,24 @@ fn page_bar(s: State, w: f32, mut v: ui.View<Msg>) {
         v.row("middle", ui.Box { h: .Fill, gap: BETWEEN, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
             if n > 0 {
                 giftapfel.glass_group(mut v, "answer", [
-                    giftapfel.GlassItem { symbol: "arrowshape.turn.up.left", label: "Reply", enabled: one, w: 35.0, msg: Msg.Write(.Reply) }
-                    giftapfel.GlassItem { symbol: "arrowshape.turn.up.left.2", label: "Reply All", enabled: one, w: 41.0, msg: Msg.Write(.ReplyAll) }
-                    giftapfel.GlassItem { symbol: "arrowshape.turn.up.right", label: "Forward", enabled: one, w: 35.0, msg: Msg.Write(.Forward) }
-                ], 36.0, true)
+                    giftapfel.GlassItem { symbol: "arrowshape.turn.up.left", label: "Reply", enabled: one, msg: Msg.Write(.Reply) }
+                    giftapfel.GlassItem { symbol: "arrowshape.turn.up.left.2", label: "Reply All", enabled: one, msg: Msg.Write(.ReplyAll) }
+                    giftapfel.GlassItem { symbol: "arrowshape.turn.up.right", label: "Forward", enabled: one, msg: Msg.Write(.Forward) }
+                ])
             }
             if n > 1 {
                 giftapfel.glass_group(mut v, "away", [
-                    giftapfel.GlassItem { symbol: "archivebox", label: "Archive", enabled: on, w: 34.0, msg: Msg.MoveTo(.Archive) }
-                    giftapfel.GlassItem { symbol: "trash", label: "Delete", enabled: on, w: 36.0, msg: Msg.MoveTo(.Trash) }
-                    giftapfel.GlassItem { symbol: "xmark.bin", label: "Move to Junk", enabled: on, w: 38.0, msg: Msg.MoveTo(.Junk) }
-                ], 36.0, true)
+                    giftapfel.GlassItem { symbol: "archivebox", label: "Archive", enabled: on, msg: Msg.MoveTo(.Archive) }
+                    giftapfel.GlassItem { symbol: "trash", label: "Delete", enabled: on, msg: Msg.MoveTo(.Trash) }
+                    giftapfel.GlassItem { symbol: "xmark.bin", label: "Move to Junk", enabled: on, msg: Msg.MoveTo(.Junk) }
+                ])
             }
-            if n > 2 { giftapfel.glass_group(mut v, "move", [giftapfel.GlassItem { symbol: "folder", label: "Move to", enabled: on, menu: true, w: 49.0, msg: Msg.MoveMenu }]) }
+            if n > 2 { giftapfel.glass_group(mut v, "move", [giftapfel.GlassItem { symbol: "folder", label: "Move to", enabled: on, menu: true, msg: Msg.MoveMenu }]) }
             if n > 3 {
                 giftapfel.glass_group(mut v, "flag", [
-                    giftapfel.GlassItem { symbol: "flag.fill", label: "Flag", enabled: on, w: 35.0, msg: Msg.Flag(if s.flagged() { 0 } else { 2 }) }
-                    giftapfel.GlassItem { symbol: "", label: "Flag Color", enabled: on, menu: true, w: 35.0, msg: Msg.FlagMenu }
-                ], 36.0, true)
+                    giftapfel.GlassItem { symbol: "flag.fill", label: "Flag", enabled: on, msg: Msg.Flag(if s.flagged() { 0 } else { 2 }) }
+                    giftapfel.GlassItem { symbol: "", label: "Flag Color", enabled: on, menu: true, msg: Msg.FlagMenu }
+                ])
             }
         }
         let id = v.scope_id().child("search").child("on").child("field")

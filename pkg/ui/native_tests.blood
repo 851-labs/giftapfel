@@ -241,3 +241,46 @@ test "dates before and after 2001 and colors come back as they were sent" {
     assert ui.linear_to_srgb_u8(app.color.r).to_u32() == 255 && ui.linear_to_srgb_u8(app.color.g).to_u32() == 0
     assert app.color.alpha() == 1.0
 }
+
+priv enum Tool { Bin, Tag, Tagged }
+priv struct Tools { binned: u32 = 0, tagged: u32 = 0, parts: u64 = 2 }
+priv fn tools_draw(s: Tools, mut v: ui.View<Tool>) {
+    v.col("bar", ui.Box {}) { mut v =>
+        let titles = ["sf:trash Bin", "sf:tag Tags"]
+        let msgs: Vec<Tool> = [.Bin, .Tag]
+        if s.parts == 1 { msgs.truncate(1) }
+        v.native_parts("tools", titles[0..s.parts], ui.ControlLook { menus: 2 }, move msgs)
+    }
+}
+priv fn tools_on(mut s: Tools, move msg: Tool, move c: ui.Cmds<Tool>) -> ui.Cmds<Tool> {
+    match move msg {
+        .Bin => { s.binned += 1 }
+        .Tag => {
+            let m = ui.Menu.new<Tool>()
+            m.item("Red", .Tagged)
+            c.pull_down(move m)
+        }
+        .Tagged => { s.tagged += 1 }
+    }
+    c
+}
+
+test "each part of a group sends its own message, and a menu that it opens belongs to it" {
+    let w = ui.Scene.open<Tool>(64, 400.0, 300.0)
+    let app = Tools {}
+    let sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, tools_draw)
+    let slot = 0u32
+    for s in w.slab.v.decl.surfaces { slot = s.slot_id }
+    w.input_with(mut app, .Control { slot, value: 0 }, tools_draw, tools_on)
+    assert app.binned == 1 && w.menus.popup is .None
+    w.input_with(mut app, .Control { slot, value: 1 }, tools_draw, tools_on)
+    assert w.menus.popup is .Some(_)
+    let owner = ui.Id.none()
+    for e in w.menus.errands { if e is .Popup { owner: at, .. } { owner = at } }
+    assert owner == ui.key("bar").child("tools")
+    // A press on a part that is gone by now.
+    app.parts = 1
+    w.input_with(mut app, .Control { slot, value: 1 }, tools_draw, tools_on)
+    assert app.binned == 1
+}

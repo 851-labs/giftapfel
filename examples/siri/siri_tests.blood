@@ -78,7 +78,7 @@ test "a search leaves the conversations that say it, also in their answers" {
 
 test "the search button turns into a field, and Escape ends it" {
     let d = desk()
-    d.click("Search")
+    d.use("Search")
     d.kind("knot")
     assert d.page.s.search == "knot" && d.shows("Four Useful Knots") && !d.shows("Herbs on a Balcony")
     d.key(.Escape)
@@ -88,8 +88,8 @@ test "the search button turns into a field, and Escape ends it" {
 test "a new conversation is empty, there is only one of them, and its first question names it" {
     let d = desk()
     let n = d.page.s.talks.len()
-    d.click("New Conversation")
-    d.click("New Conversation")
+    d.use("New Conversation")
+    d.use("New Conversation")
     assert d.page.s.talks.len() == n + 1 && d.page.s.talks[0].turns.is_empty()
     d.kind("why is the sea salty, and has it always been?")
     d.key(.Enter)

@@ -30,6 +30,8 @@ AppKit’s controls of size `.ExtraLarge` over glass are toolbar controls: segme
 
 In a row of a form, `ui.ControlLook { plain: true }` leaves only the words of a pop-up, faint and at the end of their room.
 
+A toolbar button opens a menu with `GlassItem.menu`, and any native button or momentary segment with `ControlLook.menus`. It sends its message on the press, and `Cmds.pull_down` in answer to that opens the menu under it, while AppKit keeps the button lit.
+
 `v.native_search` sends its whole text on every change, and an empty one on Escape. The app’s focus and its caret go together: `Cmds.focus` puts the caret in it, and `v.on_key` after it hears Return.
 
 `./b show NAME` prints a declaration with its comment.
