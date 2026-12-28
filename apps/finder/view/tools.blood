@@ -15,7 +15,7 @@ priv const NAV: f32 = 74.0
 
 /// How wide the search field is, or 36 for its button. The title keeps some room.
 priv fn State.field_w(s: State, room: f32) -> f32 {
-    if room >= FIELD_LEAST { std.num.min(FIELD, room) } else if s.searching { std.num.max(FIELD_LEAST, room + 90.0) } else { giftapfel.GLASS }
+    if room >= FIELD_LEAST { std.num.min(FIELD, room) } else if s.searching { std.num.clamp(room + 80.0, FIELD_LEAST, FIELD) } else { giftapfel.GLASS }
 }
 
 fn toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
@@ -27,9 +27,8 @@ fn toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
     let y: f32 = 8.0
     let box = v.scope_id().child("search").child("field").child("on").child("in").child("words")
     if s.search_at != box { v.tell(.SearchAt(box)) }
-    kit.place_at(mut v, "side", giftapfel.LIGHTS + 4.0, y) { mut v =>
-        giftapfel.glass_button(mut v, "button", "Toggle Sidebar", "sidebar.left", Msg.Chrome(.ToggleSide))
-    }
+    let side: Vec<Tool> = [Tool { symbol: "sidebar.left", label: "Toggle Sidebar", x: 18.25, from: 0.0, w: giftapfel.GLASS, does: .Send(.Chrome(.ToggleSide)) }]
+    kit.place_at(mut v, "side", giftapfel.LIGHTS + 4.0, y) { mut v => glass(mut v, "glass", giftapfel.GLASS, move side, .None) }
     let nav: Vec<Tool> = [
         Tool { symbol: "chevron.left", label: "Back", x: 19.0, from: 0.0, w: 37.0, enabled: s.trail.can(true), does: .Send(.Turn(true)) }
         Tool { symbol: "chevron.right", label: "Forward", x: 56.25, from: 37.0, w: 37.0, enabled: s.trail.can(false), does: .Send(.Turn(false)) }
@@ -38,7 +37,7 @@ fn toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
 
     let views = w - GAP - field - RIGHT
     let title_w = views - after - 12.0
-    if title_w > 20.0 {
+    if title_w > 64.0 {
         kit.place_at(mut v, "title", after, 0.0) { mut v =>
             v.stack("words", ui.Box { w: .Fixed(title_w), h: .Fixed(giftapfel.BAR) }) { mut v =>
                 let ink = if look.active { look.colors.label.with_alpha(if look.dark { 0.87 } else { 0.7 }) } else { look.colors.tertiary_label }
@@ -166,11 +165,10 @@ priv fn search_inside(s: State, w: f32, mut v: ui.View<Msg>) {
     let h = giftapfel.GLASS
     v.stack("in", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
         let soft = if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.55) } else { ui.Color.from_rgb(0x000000, 0.5) }
-        if s.search.is_empty() { words(mut v, "Search", 32.0, 22.5, w - 60.0, font(13.0), soft) }
-        symbol_at(mut v, "glass", "magnifyingglass", 17.0, 18.0, 13.0, ui.SYMBOL_REGULAR, soft)
+        symbol_at(mut v, "glass", "magnifyingglass", 17.5, 18.0, 13.0, ui.SYMBOL_REGULAR, soft)
         let none: Option<ui.Color> = .Some(ui.Color.clear())
         let style = v.style(ui.Style {
-            bg: none, hover_bg: none, pressed_bg: none, color: .Some(c.label), caret_ink: .Some(c.accent), font: font(13.0)
+            bg: none, hover_bg: none, pressed_bg: none, color: .Some(if s.search.is_empty() { soft } else { c.label }), caret_ink: .Some(c.accent), font: font(13.0, ui.FACE_MEDIUM)
             pad: ui.Insets { left: 32.0, right: 30.0, top: 10.0, bottom: 10.0 }
         })
         v.field("words", "Search", s.search, ui.FieldSpec { w: .Fill, h: .Fill, style }) { move t => .Search(move t) }

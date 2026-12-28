@@ -1,15 +1,20 @@
 /// What is in a file, drawn small or large. All of it is made here.
 namespace finder
 
+/// How wide the kit's made-up lakes are at a height of 420.
+priv const STUDY_WIDTHS: [f32; 8] = [560.0, 890.0, 420.0, 610.0, 270.0, 540.0, 680.0, 430.0]
+
 /// A picture, a page or the file's icon in the middle of a box `w` by `h`.
 fn art(mut v: ui.View<Msg>, key: str, n: Node, id: u64, w: f32, h: f32) {
     if n.kind.is_picture() {
-        let fit = std.num.min(w / 4.0, h / 3.0)
-        let (pw, ph) = ((fit * 4.0).round(), (fit * 3.0).round())
+        let shot = n.name.contains("Screenshot")
+        let (own_w, own_h) = (if shot { 580.0f32 } else { STUDY_WIDTHS[id % 8] }, 420.0f32)
+        let fit = std.num.min(w / own_w, h / own_h)
+        let (pw, ph) = ((fit * own_w).round(), (fit * own_h).round())
         kit.place_at(mut v, key, ((w - pw) / 2.0).round(), ((h - ph) / 2.0).round()) { mut v =>
             v.stack("picture", ui.Box { w: .Fixed(pw), h: .Fixed(ph) }) { mut v =>
                 kit.fill(mut v, ui.Rect.new(-0.5, -0.5, pw + 1.0, ph + 1.0), v.look().colors.label.with_alpha(0.15), 2.5)
-                kit.images.paint(mut v, if n.name.contains("Screenshot") { "window-1" } else { "ridge-${id % 48}" }, pw, ph)
+                kit.images.paint(mut v, if shot { "window-1" } else { "ridge-${id % 48}" }, pw, ph)
             }
         }
         v.decorative()

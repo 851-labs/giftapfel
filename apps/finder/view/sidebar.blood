@@ -44,7 +44,7 @@ priv fn section_head(s: State, i: u64, w: f32, mut v: ui.View<Msg>) {
     let id = v.scope_id().child(key)
     let shut = s.folded & bit(i) != 0
     let g = v.open_stack(key, ui.Box { h: .Fixed(HEAD_H) })
-    words(mut v, SECTIONS[i], 16.0, 13.0, w - 60.0, font(11.0, SEMIBOLD), ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if look.dark { 0.35 } else { 0.43 }))
+    words(mut v, SECTIONS[i], 16.0, 13.0, w - 60.0, font(11.0, SEMIBOLD), ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if look.dark { if look.active { 0.35 } else { 0.22 } } else if look.active { 0.43 } else { 0.29 }))
     // The arrow shows under the pointer, and always on a closed section.
     if v.hover_within(id) || shut {
         symbol_at(mut v, "arrow", if shut { "chevron.right" } else { "chevron.down" }, w - 17.5, 9.5, 10.0, ui.SYMBOL_BOLD, look.colors.secondary_label)

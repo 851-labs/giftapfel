@@ -112,3 +112,28 @@ test "a window in the gallery always has a file, and forgets what is somewhere e
     let _ = on(mut s, .Show(.Gallery), ui.Cmds.new<Msg>())
     assert s.choice.one() == .Some(s.order()[0])
 }
+test "a right click chooses what is under it, and keeps a choice that it is in" {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
+    let inside = s.files.inside(DOCUMENTS)
+    s.choice.all([inside[0], inside[1]])
+    let _ = on(mut s, .Menu { id: .Some(inside[1]), pointer: true }, ui.Cmds.new<Msg>())
+    assert s.choice.ids.len() == 2
+    let _ = on(mut s, .Menu { id: .Some(inside[2]), pointer: true }, ui.Cmds.new<Msg>())
+    assert s.choice.one() == .Some(inside[2])
+    let _ = on(mut s, .Menu { id: .None, pointer: true }, ui.Cmds.new<Msg>())
+    assert s.choice.ids.is_empty()
+}
+test "what a menu does: a copy, a tag, the trash and a new folder to name" {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
+    let n = s.files.inside(DOCUMENTS).len()
+    let first = s.files.inside(DOCUMENTS)[3]
+    s.choice.only(first)
+    let _ = on(mut s, .Tag(3), ui.Cmds.new<Msg>())
+    assert s.files.all[first].tags & bit(3) != 0
+    let _ = on(mut s, .Do(.Duplicate), ui.Cmds.new<Msg>())
+    assert s.files.inside(DOCUMENTS).len() == n + 1 && s.choice.one() != .Some(first)
+    let _ = on(mut s, .Do(.Trash), ui.Cmds.new<Msg>())
+    assert s.files.inside(DOCUMENTS).len() == n && s.choice.ids.is_empty()
+    let _ = on(mut s, .Do(.NewFolder), ui.Cmds.new<Msg>())
+    assert s.naming is .Some(_) && s.files.inside(DOCUMENTS).len() == n + 1
+}
