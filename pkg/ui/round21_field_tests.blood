@@ -209,7 +209,6 @@ test "Round 21: end-to-end View.field IME activates UTF-16 ImeCursor, paints spl
 }
 
 test "Round 21: macOS UiMetalView NSTextInputClient activates from blood_ui_set_ime_cursor and roundtrips setMarkedText + insertText" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_round21_ime")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -232,7 +231,6 @@ test "Round 21: macOS UiMetalView NSTextInputClient activates from blood_ui_set_
 }
 
 test "Round 21: macOS IME inbox preserves cancellation clears and pairs composed commits across poll caps" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_round21_ime_q")?
         defer std.r#test.TempDir.close_quiet(move td)

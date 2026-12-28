@@ -70,7 +70,6 @@ priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { 
 }
 
 test "a package adds symbols as outlines, with either fill rule and with one drawing for all weights" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let folder = std.r#test.TempDir.with_prefix("ui_outlines")?
         defer std.r#test.TempDir.close_quiet(move folder)

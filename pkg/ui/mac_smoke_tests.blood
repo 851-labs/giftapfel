@@ -13,7 +13,6 @@ priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { 
 }
 
 test "Mac hosts compile under Apple clang with current and macOS 14 SDK availability and refuse to build without ARC" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_sdk_math_mode")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -51,7 +50,6 @@ test "the embedded macOS Metal library is current with both its ABI and its shad
 }
 
 test "shaders.metal.inc compiles under xcrun metal -Wall -Werror" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_smoke_metal")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -63,7 +61,6 @@ test "shaders.metal.inc compiles under xcrun metal -Wall -Werror" {
 }
 
 test "the headless Mac host renders fonts, an uploaded image and moving strokes, and keeps, replaces, drops and fires hotkeys, through real Metal into a checked PNG" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_smoke")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -104,7 +101,6 @@ test "the headless Mac host renders fonts, an uploaded image and moving strokes,
 }
 
 test "macOS Metal drops clip-needing text runs and clipped icons when MAX_CLIPS is exhausted while preserving fitting/deduped runs and unclipped icons" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_clip_exhaust")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -126,7 +122,6 @@ test "macOS Metal drops clip-needing text runs and clipped icons when MAX_CLIPS 
     }
 }
 test "macOS Metal centers RUN_TRIM_CAP text on cap height within 1 px and caps explicit-pt SF Symbol scale" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_trim_cap")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -150,7 +145,6 @@ test "macOS Metal centers RUN_TRIM_CAP text on cap height within 1 px and caps e
 }
 
 test "macOS Metal interleaves overlay quads and images by ascending draw band across sorted and unsorted direct frames" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_ov_band")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -173,7 +167,6 @@ test "macOS Metal interleaves overlay quads and images by ascending draw band ac
 }
 
 test "macOS blood_ui_field_offsets matches CTLineGetOffsetForStringIndex across scripts, boundaries, and scales linearly on long lines" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_field_offsets")?
         defer std.r#test.TempDir.close_quiet(move td)

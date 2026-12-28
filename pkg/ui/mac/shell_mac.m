@@ -51,10 +51,6 @@
 #include "../ui_ime.h"
 #include "../ui_inbox.h"
 #include "probe_mac.h"
-#include "pane_wire_mac.h"
-
-// On an EV_MOVE on its way to panes_take_locked, which takes it off.
-#define PANE_POINTER_FREE (1u << 30)
 
 #define INBOX_CAP 256
 #define BENCH_MAX 512
@@ -140,12 +136,6 @@ typedef struct MacShell {
     // The widths at the left and right edge that native panes cover, kept clear of content_bg.
     CGFloat            pane_left, pane_right;
     NSView            *metal_view;
-    // It is the first window of an app that runs in a pane of another process, and has none itself (guest_mac.inc).
-    bool               in_pane;
-    // What the app asked of the display link, which panes keep running too.
-    bool               link_app;
-    // Apps of other processes that show in this window (panes_mac.inc), or NULL.
-    struct ShellPanes *panes;
     // Lazily created transparent CAMetalLayer above hosted sibling NSViews. Once
     // overlay_hits_explicit is set via blood_ui_set_overlay_hits, only overlay_hits_* capture
     // input while decorative blocks_input: false overlays keep painting on top.
@@ -235,7 +225,6 @@ typedef struct MacShell {
     _Atomic uint32_t   cursor_kind;
     UiMacA11y         *a11y;
     UiImeCursor        ime_cursor;
-    UiImeCursor        ime_sent;         // What the window around a pane has.
     bool               secure_input;
     char               ime_preedit[UI_IME_BUF_CAP];
     uint32_t           ime_preedit_len;
@@ -313,53 +302,6 @@ typedef struct LivePollScope {
 } LivePollScope;
 
 static _Thread_local LivePollScope tl_live_poll = { 0 };
-
-// guest_mac.inc and panes_mac.inc
-static void guest_want_ticks(bool active);
-static double guest_shows_at(void);
-static double guest_hz(void);
-static NSAppearanceName guest_appearance(void);
-static uint32_t guest_look_flags(void);
-static void guest_look_asked(uint64_t host);
-static void guest_missed(void);
-static bool guest_waits(void);
-static bool guest_open(MacShell *s, uint64_t handle);
-static void guest_close(MacShell *s);
-static void guest_shows_window(void);
-static bool guest_asks_front(void);
-static bool guest_is_lost(void);
-static void guest_asks_alone(uint64_t host, uint32_t token, NSData *wire);
-static void guest_window_gone(void);
-static bool guest_say(PaneSays says, const void *bytes, size_t len);
-static bool panes_take_locked(MacShell *s, HostEvent *ev);
-static bool panes_leave_key(const MacShell *s, uint32_t key, uint32_t mods);
-static void panes_settle(MacShell *s);
-static void panes_tick(MacShell *s, double shows_at);
-static bool panes_move(const MacShell *s);
-static void panes_drew(MacShell *s, bool shown);
-static void panes_close(MacShell *s);
-static bool panes_keep_cursor(MacShell *s, uint32_t kind);
-static bool panes_keep_caret(MacShell *s, const UiImeCursor *cursor);
-static bool panes_keep_spots(MacShell *s, const UiTextSpot *spots, uint64_t count);
-static void panes_sync_covered(MacShell *s);
-static void guest_spots(MacShell *s, const UiTextSpot *spots, size_t count);
-static uint64_t window_host(uint64_t host);
-static bool tell_pane(uint64_t host, HostEvent ev);
-static bool give_pane(uint64_t host, uint32_t token, NSData *paths);
-static void panes_let_go(MacShell *s);
-static bool pane_owns_key(const MacShell *s, uint32_t key, uint32_t mods);
-static bool guest_has_board(void);
-// pane_access_mac.inc
-static uint64_t guest_access(MacShell *s, const UiA11yNode *nodes, uint64_t node_count, const uint64_t *removed, uint64_t removed_count,
-                             const uint8_t *text, uint64_t text_len, uint64_t focus, bool focus_changed);
-static uint64_t guest_announce(MacShell *s, const uint8_t *text, uint64_t len, bool polite);
-static void guest_access_restart(MacShell *s);
-static struct Pane *pane_with_keys(MacShell *s);
-static UiMacA11y *access_with_keys(MacShell *s);
-static id access_focus(MacShell *s);
-static NSArray *panes_access_children(MacShell *s);
-static id panes_access_hit(MacShell *s, NSPoint point);
-static void panes_access_scaled(MacShell *s);
 
 // menu_mac.inc
 static void run_appkit_pump(uint64_t wait_ms, void (^pump)(void));
@@ -812,7 +754,7 @@ static uint64_t inbox_drain_locked(MacShell *s, HostEvent *ev_buf, uint64_t ev_c
     uint64_t written = 0u;
     HostEvent ev;
     while (inbox_pop_paired_locked(s, written, ev_cap, INBOX_CAP, false, &ev) > 0u) {
-        if (!panes_take_locked(s, &ev)) ev_buf[written++] = ev;
+        ev_buf[written++] = ev;
     }
     written = ui_inbox_finish_drain_quit(&s->quit_pending, &s->quit_pending_mods, &s->quit_pending_ns, s->inbox_head, s->inbox_tail, ev_buf, written, ev_cap);
     if (s->quit_pending) (void)inbox_flush_quit_locked(s);
@@ -1124,13 +1066,6 @@ static void trim_later(MacShell *s) {
 
 static void set_display_link_active(MacShell *s, bool active) {
     if (!s || s->headless) return;
-    s->link_app = active;
-    active = active || panes_move(s);
-    if (s->in_pane) {
-        if (active != s->link_running) guest_want_ticks(active);
-        s->link_running = active;
-        return;
-    }
     if (!s->display_link) return;
     if (@available(macOS 14.0, *)) {
         CADisplayLink *dl = (CADisplayLink *)s->display_link;
@@ -1881,14 +1816,13 @@ static bool is_title_press(NSEvent *e) {
 - (NSArray *)accessibilityChildren {
     BORROW_SHELL(s, self.shellHandle);
     if (!s || !s->a11y) return @[];
-    NSArray *kids = (__bridge NSArray *)ui_mac_a11y_root_children(s->a11y);
-    return [kids ?: @[] arrayByAddingObjectsFromArray:panes_access_children(s)];
+    return (__bridge NSArray *)ui_mac_a11y_root_children(s->a11y) ?: @[];
 }
 
 - (id)accessibilityFocusedUIElement {
     {
         BORROW_SHELL(s, self.shellHandle);
-        id el = s ? access_focus(s) : nil;
+        id el = s && s->a11y ? (__bridge id)ui_mac_a11y_focused_element(s->a11y) : nil;
         if (el) return el;
     }
     return [super accessibilityFocusedUIElement];
@@ -1897,8 +1831,6 @@ static bool is_title_press(NSEvent *e) {
 - (id)accessibilityHitTest:(NSPoint)point {
     {
         BORROW_SHELL(s, self.shellHandle);
-        id over = s ? panes_access_hit(s, point) : nil;
-        if (over) return over;
         if (s && s->a11y) {
             id hit = (__bridge id)ui_mac_a11y_hit_test(s->a11y, (float)point.x, (float)point.y);
             if (hit) return hit;
@@ -2130,8 +2062,7 @@ static bool is_title_press(NSEvent *e) {
     snapshot_ime_preedit(s, &snap);
     // Without marked text the document is what the text area shows.
     if (snap.len == 0u) {
-        UiMacA11y *tree = access_with_keys(s);
-        NSString *text = tree ? (__bridge NSString *)ui_mac_a11y_focused_text(tree) : nil;
+        NSString *text = s->a11y ? (__bridge NSString *)ui_mac_a11y_focused_text(s->a11y) : nil;
         NSRange in = NSIntersectionRange(range, NSMakeRange(0, text.length));
         if (in.length == 0u) return nil;
         in = [text rangeOfComposedCharacterSequencesForRange:in];
@@ -2598,8 +2529,6 @@ static void sync_displays(void) {
     BORROW_SHELL(s, self.shellHandle);
     if (!s || !s->link_running) return;
     s->paced = false;
-    if (@available(macOS 14.0, *)) { if (s->panes) panes_tick(s, ((CADisplayLink *)link).targetTimestamp); }
-    if (s->panes && !s->link_app) return;
     if (s->link_lingers) {
         pthread_mutex_lock(&s->mu);
         bool waiting = s->inbox_head != s->inbox_tail;
@@ -2611,9 +2540,7 @@ static void sync_displays(void) {
         return;
     }
     double target_s = 0.0;
-    if (s->in_pane) {
-        target_s = guest_shows_at() - (double)atomic_load_explicit(&g_ui_clock_skew_ns, memory_order_relaxed) / 1e9;
-    } else if (@available(macOS 14.0, *)) {
+    if (@available(macOS 14.0, *)) {
         CADisplayLink *dl = (CADisplayLink *)link;
         if (dl) target_s = dl.targetTimestamp - (double)atomic_load_explicit(&g_ui_clock_skew_ns, memory_order_relaxed) / 1e9;
     }
@@ -2666,7 +2593,6 @@ static void detach_appkit(MacShell *s) {
         [s->window setFrameAutosaveName:@""];  // The next window of its kind takes the place.
         [s->window orderOut:nil];
         [s->window close];
-        guest_window_gone();
     }
     s->display_link = nil;
     s->delegate = nil;
@@ -2815,7 +2741,7 @@ static void ensure_app_initialized(void) {
     NSWindow.allowsAutomaticWindowTabbing = NO;
     // A program without a bundle comes to the front when it finishes launching, even as an accessory.
     // Only a prohibited one leaves the person's app in front, and its windows still show.
-    [NSApp setActivationPolicy:getenv("GIFTAPFEL_BACKGROUND") || guest_waits() ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
+    [NSApp setActivationPolicy:getenv("GIFTAPFEL_BACKGROUND") ? NSApplicationActivationPolicyProhibited : NSApplicationActivationPolicyRegular];
     g_app_delegate = [[UiAppDelegate alloc] init];
     [NSApp setDelegate:g_app_delegate];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:g_app_delegate selector:@selector(screensDidWake:)
@@ -2959,22 +2885,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         if (!tstr || tstr.length == 0) tstr = [[NSProcessInfo processInfo] processName];
         ensure_app_initialized();
         s->launch_prev_pid = g_launch_prev_pid;
-
-        if (guest_waits() && base_kind == UI_WINDOW_STANDARD) {
-            if (guest_open(s, handle)) {
-                (void)blood_ui_set_title(handle, title, title_len);
-                ui_shell_core_set_visible(&s->core, !start_hidden);
-                return handle;
-            }
-            detach_appkit(s);
-            (void)ui_host_table_release(&g_shells, handle, wake_shell_for_close);
-            if (s->metal) ui_metal_destroy(s->metal);
-            pthread_cond_destroy(&s->cv);
-            pthread_mutex_destroy(&s->a11y_mu);
-            pthread_mutex_destroy(&s->mu);
-            free(s);
-            return 0;
-        }
 
         UiWinDelegate *del = [[UiWinDelegate alloc] init];
         del.shellHandle = handle;
@@ -3166,9 +3076,8 @@ uint64_t blood_ui_set_visible(uint64_t host, uint64_t visible) {
             s->window.animationBehavior = NSWindowAnimationBehaviorNone;
             [s->window orderBack:nil];
         } else {
-            guest_shows_window();
             [s->window makeKeyAndOrderFront:nil];
-            if (!guest_asks_front()) [NSApp activate];
+            [NSApp activate];
         }
         if (visible && !s->no_key && s->metal_view) [s->window makeFirstResponder:s->metal_view];
     }
@@ -3188,7 +3097,6 @@ uint64_t blood_ui_set_title(uint64_t host, const uint8_t *title, uint64_t title_
         if (tl > 0u) memcpy(buf, title, tl);
     }
     buf[tl] = '\0';
-    if (s->in_pane) return guest_say((PaneSays){ .kind = PANE_TITLE }, buf, tl);
     if (s->headless || !s->window) return 1;
     @autoreleasepool {
         NSString *ns = [[NSString alloc] initWithBytes:buf length:tl encoding:NSUTF8StringEncoding];
@@ -3526,11 +3434,11 @@ static NSView *shell_hit_view(const MacShell *s, NSPoint win_pt) {
 }
 
 static bool owns_key(const MacShell *s, NSEvent *e, uint32_t mods) {
-    if (s->own_key_n == 0u && !s->panes) return false;
+    if (s->own_key_n == 0u) return false;
     int32_t named = named_key_code(e.keyCode);
     uint32_t key = named != 0 ? (uint32_t)named : chord_key(e);
     for (uint32_t i = 0; i < s->own_key_n; i++) if (s->own_keys[i] == (key | mods << 24)) return true;
-    return pane_owns_key(s, key, mods);
+    return false;
 }
 
 // Takes what waits in a window's inbox, unless the window still waits for its last frame to show:
@@ -3544,7 +3452,6 @@ static uint64_t drain_shell(uint64_t host, HostEvent *ev_buf, uint64_t ev_cap) {
     bool more_fd = s->fd_overflow && written > 0u;
     pthread_mutex_unlock(&s->mu);
     if (more_fd) flush_fd_overflow(host, s);
-    panes_settle(s);
     return written;
 }
 
@@ -3655,9 +3562,7 @@ static uint64_t blood_ui_poll_impl(
                             if (dst->metal_view && !sibling_drag) {
                                 dst->pointer_on_sibling = false;
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                // A menu or a move of the window can keep a release, so panes learn that no button is down.
-                                uint32_t free_mods = dst->panes && t == NSEventTypeMouseMoved ? PANE_POINTER_FREE : 0u;
-                                inbox_push(dst, (HostEvent){ .kind = 3u, .mods = free_mods, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
                             }
                             // Forward standard-window motion to AppKit (matching LeftMouseDown/Up and
                             // RightMouse*) so native resize-edge tracking, titlebar hover, and cursor
@@ -3845,10 +3750,8 @@ static uint64_t blood_ui_poll_impl(
                             // it leaves alone comes back through doCommandBySelector:. Then the app gets it as is.
                             bool composing = dst->ime_preedit_len > 0u;
                             bool offered = (mods & 1u) == 0 && (composing || !quotes_next_key(e));
-                            // The caret can be a pane's, whose input method doesn't get the window's shortcuts.
-                            bool own = !composing && panes_leave_key(dst, named != 0 ? (uint32_t)named : chord_key(e), mods);
-                            commands = !own && (dst->ime_cursor.active & UI_IME_COMMANDS) != 0u;
-                            bool ime_on = dst->ime_cursor.active != 0u && !waits && !commands && !own && (bound || offered);
+                            commands = (dst->ime_cursor.active & UI_IME_COMMANDS) != 0u;
+                            bool ime_on = dst->ime_cursor.active != 0u && !waits && !commands && (bound || offered);
                             // Default to true so candidate-panel navigation keys consumed silently by
                             // the IME without calling insertText:/setMarkedText:/doCommandBySelector:
                             // never leak through to the app; doCommandBySelector: clears it to false.
@@ -3968,7 +3871,6 @@ uint64_t blood_ui_set_own_keys(uint64_t host, const uint32_t *keys, uint64_t n) 
     if (!s || n > OWN_KEYS_MAX || (n > 0uLL && !keys)) return 0uLL;
     if (n > 0uLL) memcpy(s->own_keys, keys, (size_t)n * sizeof *keys);
     s->own_key_n = (uint32_t)n;
-    if (s->in_pane) (void)guest_say((PaneSays){ .kind = PANE_OWN_KEYS }, keys, (size_t)n * sizeof *keys);
     return 1uLL;
 }
 
@@ -4132,8 +4034,8 @@ uint64_t blood_ui_present_frame(
     bool pace = !offscreen_only && on_main && !s->headless && ui_metal_uses_layer_contents(s->metal)
         && !s->in_live_resize && !tl_live_poll.in_callback;
     if (pace) {
-        NSInteger hz = s->in_pane ? (NSInteger)guest_hz() : s->window.screen.maximumFramesPerSecond;
-        s->paced = s->display_link != nil || s->in_pane;
+        NSInteger hz = s->window.screen.maximumFramesPerSecond;
+        s->paced = s->display_link != nil;
         s->paced_until_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 2000000000uLL / (uint64_t)(hz > 0 ? hz : 60);
     }
     if (!offscreen_only) {
@@ -4216,11 +4118,6 @@ uint64_t blood_ui_present_frame(
         side_w,
         frame_flags
     );
-
-    if (!offscreen_only && on_main) {
-        if (s->in_pane && mus == 0uLL) guest_missed();
-        if (s->panes) panes_drew(s, mus > 0uLL);
-    }
 
     uint64_t sync_flush_ns = 0uLL;
     bool sync_flushed = false;
@@ -4824,7 +4721,6 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
     {
         BORROW_SHELL(s, host);
         if (!s) return 0u;
-        if (panes_keep_cursor(s, kind)) return 1u;
         pthread_mutex_lock(&s->mu);
         uint32_t prev = atomic_load_explicit(&s->cursor_kind, memory_order_relaxed);
         bool changed = (prev != kind);
@@ -4834,7 +4730,6 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
         }
         pthread_mutex_unlock(&s->mu);
         if (!changed) return 1u;
-        if (s->in_pane) return guest_say((PaneSays){ .kind = PANE_CURSOR, .a = kind }, NULL, 0);
         has_win = (s->window != nil && s->metal_view != nil);
     }
     if (!has_win) return 1u;
@@ -4963,7 +4858,6 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
     pthread_mutex_lock(&s->a11y_mu);
     if (s->a11y) ui_mac_a11y_set_ui_scale(s->a11y, next_ui);
     pthread_mutex_unlock(&s->a11y_mu);
-    panes_access_scaled(s);
     if (s->headless) {
         if (s->metal) ui_metal_resize(s->metal, s->w_pt, s->h_pt, s->scale * s->ui_scale);
         return 1u;
@@ -5157,7 +5051,6 @@ uint64_t blood_ui_a11y_update(
 ) {
     BORROW_SHELL(s, host);
     if (!s) return 0u;
-    if (s->in_pane) return guest_access(s, nodes, node_count, removed, removed_count, text_bytes, text_len, focus_id, focus_changed != 0uLL);
     pthread_mutex_lock(&s->a11y_mu);
     UiMacA11y *a = s->a11y;
     uint64_t ok = 0u;
@@ -5174,7 +5067,6 @@ uint64_t blood_ui_a11y_update(
 uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t text_len, uint64_t polite) {
     BORROW_SHELL(s, host);
     if (!s || !text || text_len == 0u) return 0u;
-    if (s->in_pane) return guest_announce(s, text, text_len, polite != 0uLL);
     pthread_mutex_lock(&s->a11y_mu);
     UiMacA11y *a = s->a11y;
     uint64_t ok = (a && ui_mac_a11y_announce(a, text, text_len, polite != 0uLL)) ? 1u : 0u;
@@ -5185,11 +5077,6 @@ uint64_t blood_ui_a11y_announce(uint64_t host, const uint8_t *text, uint64_t tex
 uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint64_t count) {
     BORROW_SHELL(s, host);
     if (!s || !cursor || count == 0u) return 0u;
-    if (panes_keep_caret(s, cursor)) return 1u;
-    if (s->in_pane && memcmp(&s->ime_sent, cursor, sizeof *cursor) != 0) {
-        s->ime_sent = cursor[0];
-        (void)guest_say((PaneSays){ .kind = PANE_CARET }, cursor, sizeof *cursor);
-    }
     UiImeCursor next = cursor[0];
     bool holds_keys = (next.active & UI_IME_HOLDS_KEYS) != 0u;
     next.active &= ~UI_IME_HOLDS_KEYS;
@@ -5220,7 +5107,7 @@ uint64_t blood_ui_set_ime_cursor(uint64_t host, const UiImeCursor *cursor, uint6
     }
     if (elsewhere) caret_moved(host);
     if (moved && !s->headless) {
-        id field = access_focus(s);
+        id field = s->a11y ? (__bridge id)ui_mac_a11y_focused_element(s->a11y) : nil;
         if (field) NSAccessibilityPostNotification(field, NSAccessibilitySelectedTextChangedNotification);
     }
     return 1u;
@@ -5254,8 +5141,6 @@ uint64_t blood_ui_ime_commit(uint64_t host, uint8_t *out, uint64_t out_cap) {
 uint64_t blood_ui_set_text_spots(uint64_t host, const UiTextSpot *spots, uint64_t count) {
     BORROW_SHELL(s, host);
     if (!s || count > UINT32_MAX / sizeof(UiTextSpot) || (count > 0u && !spots)) return 0u;
-    if (panes_keep_spots(s, spots, count)) return 1u;
-    if (s->in_pane) guest_spots(s, spots, (size_t)count);
     pthread_mutex_lock(&s->mu);
     UiTextSpot *grown = count > 0u ? realloc(s->text_spots, (size_t)count * sizeof(UiTextSpot)) : NULL;
     if (grown) {
@@ -5744,8 +5629,6 @@ uint64_t blood_ui_close(uint64_t host) {
         end_menu_tracking();
         // A resize that goes on without its window can't end it anymore.
         unshare_loop_for_resize(host);
-        BORROW_SHELL(s, host);
-        if (s) { panes_close(s); guest_close(s); }
         forget_answers(host);
     }
     (void)ui_host_table_close(&g_shells, host, wake_shell_for_close, finish_close_shell_cb);
@@ -5783,7 +5666,6 @@ uint64_t blood_ui_adopt(uint64_t host) {
     pthread_mutex_lock(&s->a11y_mu);
     UiMacA11y *fresh_a11y = ui_mac_a11y_create(s->headless ? NULL : (__bridge void *)s->metal_view, on_a11y_action, s);
     if (fresh_a11y) ui_mac_a11y_set_ui_scale(fresh_a11y, s->ui_scale);
-    if (fresh_a11y) ui_mac_a11y_set_away(fresh_a11y, pane_with_keys(s) != NULL);
     pthread_mutex_lock(&s->mu);
     if (ui_shell_core_is_closing(&s->core) || ui_shell_core_live_active(&s->core)) {
         pthread_mutex_unlock(&s->mu);
@@ -5834,7 +5716,6 @@ uint64_t blood_ui_adopt(uint64_t host) {
     pthread_mutex_unlock(&s->mu);
     if (old_a11y) ui_mac_a11y_destroy(old_a11y);
     pthread_mutex_unlock(&s->a11y_mu);
-    if (s->in_pane) guest_access_restart(s);
 
     @autoreleasepool {
         if (!s->headless) {
@@ -7319,13 +7200,16 @@ bool ui_shell_test_modal_present_no_glyph_budget(void) {
 uint64_t blood_ui_capabilities(void) { return UI_CAP_MAC_ALL; }
 uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_now_ns(NULL); }
 
+// Draws the window again, without anything new from the app.
+static void pane_repaint(MacShell *s) {
+    pthread_mutex_lock(&s->mu);
+    s->repaint_pending = true;
+    (void)inbox_flush_repaint_locked(s);
+    pthread_mutex_unlock(&s->mu);
+    post_wakeup_event();
+}
 #include "native_mac.inc"
 #include "place_mac.inc"
 #include "look_mac.inc"
 #include "menu_mac.inc"
-#include "guest_mac.inc"
-#include "panes_mac.inc"
-#include "pane_menus_mac.inc"
 #include "drag_mac.inc"
-#include "pane_access_mac.inc"
-#include "panels_mac.inc"

@@ -249,10 +249,8 @@ static NSString *wire_text(Wire *w, size_t bytes) {
 
 // ---- Menus
 
-// To a window's app, or to the one in a pane.
 static void push_answer(uint64_t host, uint32_t kind, uint32_t id, uint32_t token) {
     HostEvent answer = { .kind = UI_INBOX_EV_MENU, .mods = kind, .a = (int32_t)id, .b = (int32_t)token, .t_ns = shell_now_ns(NULL) };
-    if (tell_pane(host, answer)) return;
     {
         BORROW_SHELL(s, host);
         if (!s) return;
@@ -276,13 +274,8 @@ static struct { NSMenu *menu; uint64_t host; uint32_t token; bool wanted, answer
 
 static void paint_menu_item(NSMenuItem *item, UiMenuPick *pick, bool red);
 
-// pane_menus_mac.inc
-static bool pane_chose(uint64_t pane, uint32_t id, uint32_t token);
-static bool bar_waits(UiMenuPick *pick);
-static void set_menu_bar(uint64_t host, uint32_t token, NSData *wire);
-
 static NSWindow *host_window(uint64_t host) {
-    BORROW_SHELL(s, window_host(host));
+    BORROW_SHELL(s, host);
     return s ? s->window : nil;
 }
 
@@ -310,14 +303,13 @@ static bool has_sheet(uint64_t host) {
         if (g_popup.answered || pick.token != g_popup.token) return;
         g_popup.answered = true;
     }
-    if (pick.kind == UI_ANSWER_BAR && pane_chose(pick.host, pick.number, pick.token)) return;
     push_answer(pick.kind == UI_ANSWER_BAR ? bar_host(pick) : pick.host, pick.kind, pick.number, pick.token);
 }
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     UiMenuPick *pick = item.representedObject;
     if (![pick isKindOfClass:[UiMenuPick class]]) return YES;
     // A sheet has to be answered before anything else happens in its window.
-    return pick.enabled && (pick.kind != UI_ANSWER_BAR || pick.app_wide || !bar_waits(pick));
+    return pick.enabled && (pick.kind != UI_ANSWER_BAR || pick.app_wide || !has_sheet(bar_host(pick)));
 }
 // Red would be hard to read on the selection, so the chosen row takes the menu's own color.
 - (void)menu:(NSMenu *)menu willHighlightItem:(NSMenuItem *)item {
@@ -446,7 +438,7 @@ static NSMenu *read_menu(Wire *w, NSString *title, uint64_t host, uint32_t kind,
         } else if (tag == 3) {
             NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:wire_text(w, 2) action:nil keyEquivalent:@""];
             item.image = menu_symbol(wire_text(w, 2), nil);
-            bool names_app = kind == UI_ANSWER_BAR && window_host(host) == host && title.length == 0 && menu.numberOfItems == 0;
+            bool names_app = kind == UI_ANSWER_BAR && title.length == 0 && menu.numberOfItems == 0;
             if (names_app) g_declared_name = item.title;
             item.submenu = read_menu(w, item.title, host, kind, token);
             [menu addItem:item];
@@ -521,12 +513,11 @@ static void sheet_opens(uint64_t host) {
     if (!watcher) watcher = [NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidEndSheetNotification object:nil queue:nil
         usingBlock:^(NSNotification *n) { (void)n; if (g_errands.count) post_wakeup_event(); }];
     if (!g_sheets) g_sheets = [NSMutableDictionary dictionary];
-    g_sheets[@(window_host(host))] = @(host);
+    g_sheets[@(host)] = @(host);
 }
 
 static void sheet_answers(uint64_t host, uint32_t id, uint32_t token) {
-    // The pane may be gone by now, and nobody knows its window any more.
-    [g_sheets removeObjectsForKeys:[g_sheets allKeysForObject:@(host)]];
+    [g_sheets removeObjectForKey:@(host)];
     push_answer(host, UI_ANSWER_DIALOG, id, token);
 }
 
@@ -551,9 +542,8 @@ static void run_popup(void) {
 
 // The pointer moved while the menu had it.
 static void push_pointer(uint64_t host) {
-    BORROW_SHELL(s, window_host(host));
+    BORROW_SHELL(s, host);
     if (!s || !s->metal_view) return;
-    panes_let_go(s);
     NSPoint screen = NSEvent.mouseLocation;
     NSPoint pt = [s->metal_view convertPoint:s->window.mouseLocationOutsideOfEventStream fromView:nil];
     bool over = NSPointInRect(pt, s->metal_view.bounds) && [NSWindow windowNumberAtPoint:screen belowWindowWithWindowNumber:0] == s->window.windowNumber;
@@ -568,7 +558,7 @@ static void open_popup(uint64_t host, uint32_t token, uint32_t style, NSRect at,
     NSView *view = nil;
     CGFloat scale = 1;
     {
-        BORROW_SHELL(s, window_host(host));
+        BORROW_SHELL(s, host);
         if (s) { view = s->metal_view; scale = s->ui_scale > 0.0f ? s->ui_scale : 1.0f; }
     }
     NSMenu *menu = view ? menu_from_wire(wire, host, UI_ANSWER_POPUP, token) : nil;
@@ -603,7 +593,7 @@ enum { UI_ASKED_MENU_MS = 500 };
 
 static void ask_for_menu(NSMenu *menu, UiControlBox *box, NSInteger part) {
     if (g_popup.wanted || g_asked.waits) return;
-    uint64_t host = window_host(box.shellHandle), until = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + UI_ASKED_MENU_MS * 1000000uLL;
+    uint64_t host = box.shellHandle, until = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + UI_ASKED_MENU_MS * 1000000uLL;
     g_asked = (typeof(g_asked)){ .host = host, .waits = true };
     [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .b = (int32_t)part }];
     while (g_appkit.running && !g_asked.wire && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) < until) yield_to_caller();
@@ -634,31 +624,23 @@ static void asked_menu_closed(UiControlBox *box) {
 
 static bool popup_menu_for(uint64_t host, uint64_t token, uint64_t style, float x, float y, float w, float h, const uint8_t *bytes, uint64_t len) {
     {
-        BORROW_SHELL(s, window_host(host));
+        BORROW_SHELL(s, host);
         if (!s || s->headless || !s->window || !bytes || ![NSThread isMainThread] || g_popup.wanted || (loop_is_shared() && !g_asked.waits)) return 0;
     }
     watch_menu_tracking();
     NSData *wire = [NSData dataWithBytes:bytes length:len];
     g_popup = (typeof(g_popup)){ .host = host, .token = (uint32_t)token, .wanted = true };
-    if (g_asked.waits && g_asked.host == window_host(host)) { g_asked.wire = wire; return 1; }
+    if (g_asked.waits && g_asked.host == host) { g_asked.wire = wire; return 1; }
     g_open_popup = ^{ open_popup(host, (uint32_t)token, (uint32_t)style, NSMakeRect(x, y, w, h), wire); };
     return 1;
 }
 
 uint64_t blood_ui_popup_menu(uint64_t host, uint64_t token, uint64_t style, float x, float y, float w, float h, const uint8_t *bytes, uint64_t len) {
-    {
-        BORROW_SHELL(s, host);
-        if (s && s->in_pane && bytes && len <= PANE_BYTES - 4u * sizeof(float)) {
-            NSMutableData *all = [NSMutableData dataWithBytes:(float[]){ x, y, w, h } length:4u * sizeof(float)];
-            [all appendBytes:bytes length:(NSUInteger)len];
-            return guest_say((PaneSays){ .kind = PANE_POPUP, .a = (int64_t)token, .b = (int64_t)style }, all.bytes, all.length);
-        }
-    }
     return popup_menu_for(host, token, style, x, y, w, h, bytes, len);
 }
 
 uint64_t blood_ui_pick_menu_item(uint64_t host, uint64_t number) {
-    if (![NSThread isMainThread] || !g_popup.menu || window_host(g_popup.host) != host) return 0;
+    if (![NSThread isMainThread] || !g_popup.menu || g_popup.host != host) return 0;
     NSMenuItem *item = number ? find_item(g_popup.menu, (uint32_t)number) : nil;
     if (item) [item.menu performActionForItemAtIndex:[item.menu indexOfItem:item]];
     [g_popup.menu cancelTracking];
@@ -710,13 +692,24 @@ static void install_bar(NSMenu *bar) {
     if (services) NSApp.servicesMenu = services;
 }
 
+// The app has set its bar. One that is there already stays as it is.
+static void set_menu_bar(uint64_t host, uint32_t token, NSData *wire) {
+    static uint64_t set_by;
+    static uint32_t set_token;
+    if (host == set_by && token == set_token) return;
+    NSMenu *bar = menu_from_wire(wire, host, UI_ANSWER_BAR, token);
+    if (!bar) return;
+    set_by = host;
+    set_token = token;
+    install_bar(bar);
+}
+
 // ---- Alerts and file panels
 
 // The files that a person chose, by window and then by question: every window counts its questions from one.
 static NSMutableDictionary<NSNumber *, NSMutableDictionary<NSNumber *, NSData *> *> *g_answers;
 
 static void keep_answer(uint64_t host, uint32_t token, NSData *paths) {
-    if (give_pane(host, token, paths)) return;
     BORROW_SHELL(s, host);
     if (!s) return;
     if (!g_answers) g_answers = [NSMutableDictionary dictionary];
@@ -807,7 +800,7 @@ static void open_files(uint64_t host, uint32_t token, NSData *wire) {
 
 static bool ask_for(uint64_t host, uint64_t kind, uint64_t token, const uint8_t *bytes, uint64_t len) {
     {
-        BORROW_SHELL(s, window_host(host));
+        BORROW_SHELL(s, host);
         if (!s || s->headless || !s->window || !bytes || ![NSThread isMainThread]) return 0;
     }
     if (kind == UI_ASK_SHEET) {
@@ -818,7 +811,7 @@ static bool ask_for(uint64_t host, uint64_t kind, uint64_t token, const uint8_t 
     }
     watch_menu_tracking();
     NSData *wire = [NSData dataWithBytes:bytes length:len];
-    add_errand(kind == UI_ASK_BAR ? 0 : window_host(host), ^{
+    add_errand(kind == UI_ASK_BAR ? 0 : host, ^{
         if (kind == UI_ASK_BAR) set_menu_bar(host, (uint32_t)token, wire);
         else if (kind == UI_ASK_ALERT) open_alert(host, (uint32_t)token, wire);
         else if (kind == UI_ASK_FILES) open_files(host, (uint32_t)token, wire);
@@ -827,15 +820,6 @@ static bool ask_for(uint64_t host, uint64_t kind, uint64_t token, const uint8_t 
 }
 
 uint64_t blood_ui_ask(uint64_t host, uint64_t kind, uint64_t token, const uint8_t *bytes, uint64_t len) {
-    {
-        BORROW_SHELL(s, host);
-        if (s && s->in_pane && bytes && kind == UI_ASK_ALERT && guest_is_lost()) {
-            NSData *wire = [NSData dataWithBytes:bytes length:len];
-            add_errand(0, ^{ guest_asks_alone(host, (uint32_t)token, wire); });
-            return 1;
-        }
-        if (s && s->in_pane && bytes) return guest_say((PaneSays){ .kind = PANE_ASK, .a = (int64_t)kind, .b = (int64_t)token }, bytes, (size_t)len);
-    }
     return ask_for(host, kind, token, bytes, len);
 }
 

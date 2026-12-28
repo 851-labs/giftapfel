@@ -466,8 +466,6 @@ struct UiMetal {
     uint64_t                   glass_host;
     uint32_t                   glass_idle_frames;
     CAMetalLayer              *layer;
-    // Set in place of a layer when a window of another process shows the frames.
-    struct UiShare            *share;
     // Optional transparent overlay CAMetalLayer drawn above hosted sibling NSViews when live.
     // What the window shows where nothing is drawn. Glass sees it too.
     MTLClearColor              clear;
@@ -5358,8 +5356,6 @@ void ui_metal_set_clear(UiMetal *m, double r, double g, double b) {
     atomic_store(&m->offscreen_fresh, false);
 }
 
-static void share_rest(UiMetal *m, uint32_t spare);
-
 uint32_t ui_metal_frame(const UiMetal *m) { return m ? m->frame_ix : 0u; }
 
 // Windowed callers must invoke on the main thread (matches AppKit/CoreAnimation layer ownership).
@@ -5418,7 +5414,6 @@ uint32_t ui_metal_trim_layer_contents(UiMetal *m) {
 
 void ui_metal_rest(UiMetal *m, uint32_t frame) {
     if (!m || m->frame_ix != frame) return;
-    if (m->share) share_rest(m, 0u);
     if (!m->layer_contents) {
         // A command buffer keeps what it still reads.
         glass_release(m);
@@ -6442,11 +6437,6 @@ void ui_metal_test_reset_icon_atlas_idle(UiMetal *m) {
 }
 #endif
 
-static bool replay_frame(UiMetal *m);
-static bool frame_is_wide(UiMetal *m, const UiLastFrame *f, bool post_pass_on);
-#include "share_mac.inc"
-#include "replay_mac.inc"
-
 // The host only borrows the input slices. Every submitted instance belongs
 // to this frame's ring slot.
 uint64_t ui_metal_render_frame(
@@ -6651,7 +6641,7 @@ uint64_t ui_metal_render_frame(
         UiCaretPlan caret = { 0 };
         uint32_t caret_ix = UINT32_MAX;
         QuadInst caret_quad = { 0 };
-        for (uint32_t i = qn; !use_offscreen && !m->share && i > 0u; i--) {
+        for (uint32_t i = qn; !use_offscreen && i > 0u; i--) {
             if ((qdst[i - 1u].flags & QUAD_CARET) == 0u) continue;
             QuadInst *q = &qdst[i - 1u];
             bool on_overlay = i - 1u >= ov_q_start;
@@ -6956,7 +6946,6 @@ uint64_t ui_metal_render_frame(
         id<CAMetalDrawable> drawable = nil;
         id<CAMetalDrawable> ov_drawable = nil;
         id<MTLTexture> target_tex = nil;
-        uint32_t shared_ix = 0u;
         id<MTLTexture> overlay_tex = nil;
         bool skip_overlay_on_base = false;
         uint64_t overlay_look = 0u;
@@ -6970,12 +6959,6 @@ uint64_t ui_metal_render_frame(
                 return drop_frame(m);
             }
             target_tex = m->offscreen_tex;
-        } else if (m->share) {
-            target_tex = share_next(m, lf.wide, &shared_ix);
-            if (!target_tex) {
-                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
-                return drop_frame(m);
-            }
         } else {
             m->layer.presentsWithTransaction = sync_transaction ? YES : NO;
             layer_widen(m->layer, lf.wide);
@@ -7134,10 +7117,7 @@ uint64_t ui_metal_render_frame(
             release_windowed_offscreen(m, false);
             // The ring hands its texture to the layer itself, and nothing reports when that is shown.
             ui_probe_frame(cb, m->layer_contents ? nil : drawable);
-            if (m->share) {
-                share_present(m, cb, shared_ix);
-                [cb commit];
-            } else if (m->layer_contents) {
+            if (m->layer_contents) {
                 [cb commit];
                 uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;
                 [cb waitUntilScheduled];
@@ -7528,7 +7508,6 @@ void ui_metal_destroy(UiMetal *m) {
     for (uint32_t i = 0; i < UI_MAX_MATERIALS; i++) m->materials.state[i] = nil;
     m->materials.any = false;
     glass_release(m);
-    share_destroy(m);
     for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
     layer_ring_reset(&m->caret.ring);
     layer_ring_reset(&m->ring);

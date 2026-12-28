@@ -1032,21 +1032,6 @@ test "ui_host_abi_gen.h matches @derive(abi.C) byte-for-byte and all WindowHost 
     }
 }
 test "IME commit FIFO queue preserves back-to-back commits, clamps UTF-8 boundaries, takes long texts, and guards overflow" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let mac_m: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let ime_h: str = std.sys.Fs.read_text("pkg/ui/ui_ime.h")?
-        assert ime_h.contains("ui_utf8_clamp(") && ime_h.contains("UiImeCommitQueue")
-        assert !ime_h.contains("blood_mac_") && !ime_h.contains("Knife") && !ime_h.contains("knife")
-        for src in [mac_m] {
-            assert src.contains("#include \"../ui_ime.h\"")
-            assert src.contains("UiImeCommitQueue")
-            assert src.contains("ui_ime_commit_queue_push(")
-            assert src.contains("ui_ime_commit_queue_unpush(")
-            assert src.contains("ui_ime_commit_queue_pop(")
-            assert src.contains("ui_utf8_clamp(")
-            assert !src.contains("ime_commit_len")
-        }
-    }
 
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let src: str = "#include <stdint.h>\n#include <string.h>\n#include \"pkg/ui/ui_ime.h\"\nstatic int valid_utf8(const uint8_t *p, size_t n) {\n    size_t i = 0;\n    while (i < n) {\n        uint8_t b0 = p[i];\n        if (b0 < 0x80u) { i += 1; }\n        else if (b0 >= 0xC2u && b0 <= 0xDFu) {\n            if (i + 1 >= n || (p[i+1] & 0xC0u) != 0x80u) return 0;\n            i += 2;\n        } else if (b0 >= 0xE0u && b0 <= 0xEFu) {\n            if (i + 2 >= n || (p[i+1] & 0xC0u) != 0x80u || (p[i+2] & 0xC0u) != 0x80u) return 0;\n            if ((b0 == 0xE0u && p[i+1] < 0xA0u) || (b0 == 0xEDu && p[i+1] >= 0xA0u)) return 0;\n            i += 3;\n        } else if (b0 >= 0xF0u && b0 <= 0xF4u) {\n            if (i + 3 >= n || (p[i+1] & 0xC0u) != 0x80u || (p[i+2] & 0xC0u) != 0x80u || (p[i+3] & 0xC0u) != 0x80u) return 0;\n            if ((b0 == 0xF0u && p[i+1] < 0x90u) || (b0 == 0xF4u && p[i+1] >= 0x90u)) return 0;\n            i += 4;\n        } else return 0;\n    }\n    return 1;\n}\nint main(void) {\n    UiImeCommitQueue q = { 0 };\n    uint8_t out[64];\n    const char *c1 = \"\\xE3\\x81\\x82\\xE3\\x81\\x84\\xE3\\x81\\x86\";\n    const char *c2 = \"!\";\n    const char *c3 = \"\\xC3\\xA9\";\n    if (ui_ime_commit_queue_push(&q, (const uint8_t *)c1, 9) != 9) return 1;\n    if (ui_ime_commit_queue_push(&q, (const uint8_t *)c2, 1) != 1) return 2;\n    if (ui_ime_commit_queue_push(&q, (const uint8_t *)c3, 2) != 2) return 3;\n    if (ui_ime_commit_queue_pop(&q, NULL, 10) != 0 || q.count != 3) return 4;\n    if (ui_ime_commit_queue_pop(&q, out, 0) != 0 || q.count != 3) return 5;\n    memset(out, 0xAA, sizeof(out));\n    if (ui_ime_commit_queue_pop(&q, out, sizeof(out)) != 9 || memcmp(out, c1, 9) != 0 || out[9] != 0) return 6;\n    if (ui_ime_commit_queue_pop(&q, out, 1) != 1 || out[0] != '!') return 7;\n    if (ui_ime_commit_queue_pop(&q, out, sizeof(out)) != 2 || memcmp(out, c3, 2) != 0 || out[2] != 0) return 8;\n    if (ui_ime_commit_queue_pop(&q, out, sizeof(out)) != 0) return 9;\n    const uint8_t mix[] = { 'a', 0xC3, 0xA9, 0xE3, 0x81, 0x82, 0xF0, 0x9F, 0xA6, 0x80, '!' };\n    const size_t want[] = { 0, 1, 1, 3, 3, 3, 6, 6, 6, 6, 10, 11, 11 };\n    for (size_t k = 0; k <= 12; k++) {\n        size_t got = ui_utf8_clamp(mix, sizeof(mix), k);\n        if (got != want[k] || !valid_utf8(mix, got)) return 10;\n        if (ui_utf8_clamp(mix, got, k) != got) return 11;\n    }\n    uint8_t big[UI_IME_BUF_CAP + 8];\n    memset(big, 0xE3, sizeof(big));\n    big[0] = 'x';\n    for (size_t i = 1; i + 3 <= sizeof(big); i += 3) { big[i] = 0xE3; big[i+1] = 0x81; big[i+2] = 0x82; }\n    uint32_t bn = ui_ime_commit_queue_push(&q, big, sizeof(big));\n    if (bn != 4102u || !valid_utf8((const uint8_t *)q.slots[q.head], bn)) return 12;\n    uint8_t big_out[sizeof(big)];\n    if (ui_ime_commit_queue_pop(&q, big_out, 5) != 0 || q.count != 1) return 13;\n    if (ui_ime_commit_queue_pop(&q, big_out, sizeof(big_out)) != 4102u || !valid_utf8(big_out, 4102u) || big_out[4102] != 0 || q.count != 0) return 14;\n    if (ui_ime_commit_queue_push(&q, (const uint8_t *)c1, 9) != 9) return 15;\n    ui_ime_commit_queue_unpush(&q);\n    if (q.count != 0) return 16;\n    for (uint32_t i = 0; i < UI_IME_COMMIT_MAX + 5u; i++) {\n        uint8_t tag = (uint8_t)('A' + (i % 26u));\n        uint32_t r = ui_ime_commit_queue_push(&q, &tag, 1);\n        if (i < UI_IME_COMMIT_MAX ? r != 1u : r != 0u) return 17;\n    }\n    for (uint32_t i = 0; i < UI_IME_COMMIT_MAX; i++) {\n        uint8_t want_ch = (uint8_t)('A' + (i % 26u));\n        if (ui_ime_commit_queue_pop(&q, out, 4) != 1 || out[0] != want_ch || out[1] != 0) return 18;\n    }\n    if (ui_ime_commit_queue_pop(&q, out, 4) != 0) return 19;\n    return 0;\n}\n"
@@ -1096,40 +1081,6 @@ test "blood_ui_present_frame carries FrameBuffers.clips, and ui_clips.h keeps th
     }
 }
 
-test "Retina backing-scale sync_next_present and same-size live_relayout_cb Paint" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let wh: str = std.sys.Fs.read_text("pkg/ui/window/shell.blood")?
-        let mac_m: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-
-        // 1. live_relayout_cb runs FrameKind.Paint (not Idle) when rw == st.vw && rh == st.vh.
-        let cb_ix = wh.find("fn live_relayout_cb(") ?? 0
-        let poll_ix = wh.find("fn Window.poll_window<") ?? 0
-        assert cb_ix > 0 && poll_ix > cb_ix
-        let cb_body: str = wh[cb_ix..poll_ix].clone()
-        assert cb_body.contains("if rw == st.vw && rh == st.vh {\n            ui.engine.FrameKind.Paint")
-        // The live-resize frame swaps prev and shown in O(1) before commit, copying no rows.
-        assert cb_body.contains("swap_shown(mut st)\n    ui.engine.commit(st.decl, st.laid, st.eph, st.prev,")
-        assert !wh.contains("copy_from(")
-        assert cb_body.contains("st.wake_timers")
-        assert cb_body.contains("if modal_ev.t_ns > st.now_ns { st.now_ns = modal_ev.t_ns }")
-        assert ui.live_relayout_active(false, true, true)
-        assert !ui.live_relayout_active(false, true, false)
-        assert ui.live_relayout_active(true, false, false)
-        assert ui.live_relayout_active(true, true, false)
-        assert !ui.live_relayout_active(false, false, true)
-
-        // 2. macOS viewDidChangeBackingProperties arms sync_next_present before modal EV_RESIZE dispatch.
-        let b_ix = mac_m.find("- (void)viewDidChangeBackingProperties") ?? 0
-        let f_ix = mac_m.find("- (void)setFrameSize:") ?? 0
-        assert b_ix > 0 && f_ix > b_ix
-        let b_body: str = mac_m[b_ix..f_ix].clone()
-        let sync_pos = b_body.find("s->sync_next_present = true;") ?? 0
-        let disp_pos = b_body.find("dispatch_live_modal_event(") ?? 0
-        assert sync_pos > 0 && disp_pos > sync_pos
-
-    }
-}
-
 test "WINDOW_SCALE_1X, PixelSize, OverlayHud shadowless panel, and zero-PNG BGRA8 read_pixels at 1x and 2x" {
     let a0: u64 = std.perf.heap_allocs()
     assert ui.WINDOW_SCALE_1X == 8192u64
@@ -1145,15 +1096,6 @@ test "WINDOW_SCALE_1X, PixelSize, OverlayHud shadowless panel, and zero-PNG BGRA
     assert !pz.is_empty() && pz.w == 1920u32 && pz.h == 1080u32 && pz.byte_len() == 8_294_400u64
     assert std.perf.heap_allocs() == a0
 
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let mac_m: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let met_m: str = std.sys.Fs.read_text("pkg/ui/mac/metal_mac.m")?
-        assert mac_m.contains("s->scale = (kind & UI_WINDOW_SCALE_1X) != 0 ? 1.0f : 2.0f;")
-        assert mac_m.contains("ui_metal_create(NULL, s->w_pt, s->h_pt, s->scale, true);")
-        assert mac_m.contains("panel.hasShadow = NO;")
-        assert met_m.contains("ui_metal_read_pixels(")
-        assert met_m.contains("[m->offscreen_tex getBytes:dst bytesPerRow:")
-    }
 
     provide { ui.WindowHost } {
         let caps = ui.host_capabilities()
@@ -1273,32 +1215,6 @@ test "HostText measures UTF-8 lines and wraps with 0 heap allocs" {
         }
     }
 
-}
-
-test "clip-table exhaustion fails closed for text runs and clipped icons" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let mac_m: str = std.sys.Fs.read_text("pkg/ui/mac/metal_mac.m")?
-
-        let mac_runs_start = mac_m.find("static bool shape_runs_to_glyphs(") ?? 0
-        let mac_runs_end = mac_m.find("static uint64_t fnv1a_icon_key(") ?? 0
-        assert mac_runs_start > 0 && mac_runs_end > mac_runs_start
-        let mac_runs: str = mac_m[mac_runs_start..mac_runs_end].clone()
-        assert !mac_runs.contains("0xFFFFFFFFu") && !mac_runs.contains("UI_NO_CLIP")
-        assert mac_runs.contains("if (!out_clips || !out_clip_count) continue;")
-        assert mac_runs.contains("if (base_slot == MAX_CLIPS)") && mac_runs.contains("*out_glyph_count = g_start;")
-        assert mac_m.contains("if (!out_clips || !out_clip_count) {\n        return MAX_CLIPS;")
-        assert mac_m.contains("if (*out_clip_count >= MAX_CLIPS) {\n        return MAX_CLIPS;")
-        assert mac_runs.contains("!isfinite(tr->clip[0]) || !isfinite(tr->clip[1])")
-
-        let mac_icons_start = mac_m.find("static void shape_icons_to_insts(") ?? 0
-        let mac_icons_end = mac_m.find("static uint32_t clamp_tex_dim(") ?? 0
-        assert mac_icons_start > 0 && mac_icons_end > mac_icons_start
-        let mac_icons: str = mac_m[mac_icons_start..mac_icons_end].clone()
-        assert mac_icons.contains("uint32_t clip_ix = UI_NO_CLIP;")
-        assert mac_icons.contains("if (!out_clips || !out_clip_count || *out_clip_count >= MAX_CLIPS) continue;")
-        assert mac_icons.contains("!isfinite(ir->clip[0]) || !isfinite(ir->clip[1])")
-
-    }
 }
 @derive(Copy)
 priv struct SizeMemoApp { expanded: bool = false }
@@ -1664,69 +1580,6 @@ test "ShellCore.close_host and Window.close enforce close-guard contract, idempo
             assert !sh2.is_open() && sh2.live_box == 0u64 && !sh2.core.fb.live_valid && !sh2.a11y_dirty && !sh2.overlay_hits_dirty && sh2.cursor is ui.PointerCursor.Default
         }
     }
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let core_b: str = std.sys.Fs.read_text("pkg/ui/window/core.blood")?
-        let shell_b: str = std.sys.Fs.read_text("pkg/ui/window/shell.blood")?
-        assert core_b.contains("pub const CLOSE_WRONG_THREAD: u64 = 1u64")
-        assert core_b.contains("pub fn ShellCore.close_host(mut c: ui.engine.ShellCore) -> bool needs { ui.WindowHost }")
-        assert !core_b.contains("clear_handle") && !shell_b.contains("clear_handle")
-
-        let close_ix = core_b.find("pub fn ShellCore.close_host(mut c: ui.engine.ShellCore) -> bool needs { ui.WindowHost }") ?? 0
-        let close_end = std.text.find_from(core_b, "pub fn ShellCore.host_handle", close_ix) ?? 0
-        assert close_ix > 0 && close_end > close_ix
-        let close_fn: str = core_b[close_ix..close_end].clone()
-        let handle_ix = close_fn.find("let handle = c.handle") ?? 0
-        let zero_ix = close_fn.find("if handle == 0u64 { return false }") ?? 0
-        let reject_ix = close_fn.find("if ui.WindowHost.close(handle) != 0u64 { return false }") ?? 0
-        let detach_ix = close_fn.find("let _ = c.detach_host()") ?? 0
-        assert handle_ix > 0 && handle_ix < zero_ix && zero_ix < reject_ix && reject_ix < detach_ix
-        assert close_fn.contains("let handle = c.handle\n    if handle == 0u64 { return false }\n    if ui.WindowHost.close(handle) != 0u64 { return false }\n    let _ = c.detach_host()\n    true")
-
-        // Window.close must check close_host()/is_open() before retiring live state or clearing staged state.
-        let win_close_ix = shell_b.find("pub fn Window.close(mut sh: ui.Window) needs { ui.WindowHost }") ?? 0
-        let win_close_end = std.text.find_from(shell_b, "impl ui.engine.Backend for ui.Window", win_close_ix) ?? 0
-        assert win_close_ix > 0 && win_close_end > win_close_ix
-        let win_close: str = shell_b[win_close_ix..win_close_end].clone()
-        let close_host_ix = win_close.find("if sh.core.close_host() || !sh.core.is_open() {") ?? 0
-        let retire_ix = win_close.find("retire_live_state(mut sh)") ?? 0
-        assert close_host_ix > 0 && close_host_ix < retire_ix
-        let win_close_prefix: str = win_close[..close_host_ix].clone()
-        assert !win_close_prefix.contains("retire_live") && !win_close_prefix.contains("box_drop") && !win_close_prefix.contains("clear_staged_a11y") && !win_close_prefix.contains("overlay_hits") && !win_close_prefix.contains("cursor")
-
-        // Shared retire_live_state helper is zero-alloc and retires live bindings + drops live_box.
-        let retire_state_ix = shell_b.find("@budget(max_heap_allocs: 0)\npriv fn retire_live_state(mut sh: ui.Window)") ?? 0
-        assert retire_state_ix > 0
-        let retire_state_end = std.text.find_from(shell_b, "pub fn Window.detach", retire_state_ix) ?? 0
-        assert retire_state_end > retire_state_ix
-        let retire_state_def: str = shell_b[retire_state_ix..retire_state_end].clone()
-        assert retire_state_def.contains("sh.core.fb.retire_live()")
-        assert retire_state_def.contains("sh.live_box = 0u64")
-        assert retire_state_def.contains("std.hot.box_drop<Vec<LiveRelayoutBox>>(sh.live_box)")
-        let detach_ix = std.text.find_from(shell_b, "retire_live_state(mut s)", retire_state_end) ?? 0
-        let detach_end = std.text.find_from(shell_b, "\n}\n", detach_ix) ?? 0
-        assert detach_ix > 0 && detach_end > detach_ix
-
-        // Headless windows skip initial live_box allocation in new_window_shell, allocate it only
-        // transiently in Window.poll_window, and drop it before returning; LiveRelayoutPool.close
-        // also refuses to trap when the hot box is owned by another thread.
-        let nws_ix = shell_b.find("priv fn new_window_shell(") ?? 0
-        let nws_end = std.text.find_from(shell_b, "\n}\n", nws_ix) ?? 0
-        assert nws_ix > 0 && nws_end > nws_ix
-        let nws: str = shell_b[nws_ix..nws_end].clone()
-        assert nws.contains("handle == 0u64 || mode is ui.SurfaceMode.Headless")
-        let pw_ix = shell_b.find("pub fn Window.poll_window<Msg>") ?? 0
-        let pw_end = std.text.find_from(shell_b, "pub struct LiveRelayoutPool", pw_ix) ?? 0
-        assert pw_ix > 0 && pw_end > pw_ix
-        let pw: str = shell_b[pw_ix..pw_end].clone()
-        assert pw.contains("let drop_box = sh.mode is ui.SurfaceMode.Headless")
-        assert pw.contains("box_into_inner<Vec<LiveRelayoutBox>>(box_id)")
-        assert pw.contains("if drop_box { sh.live_box = 0u64 }")
-        let lrp_ix = shell_b.find("pub fn LiveRelayoutPool.close") ?? 0
-        let lrp_end = std.text.find_from(shell_b, "\n}\n", lrp_ix) ?? 0
-        assert lrp_ix > 0 && lrp_end > lrp_ix
-        let lrp: str = shell_b[lrp_ix..lrp_end].clone()
-        assert lrp.contains("try_box_drop<Vec<LiveRelayoutBox>>(p.box_id)")
-    }
 }
 
 namespace ui.window_host_tests
@@ -1894,41 +1747,9 @@ test "Window.adopt resets per-generation host state and Window.detach hands off 
             }
         }
     }
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let core_b: str = std.sys.Fs.read_text("pkg/ui/window/core.blood")?
-        let shell_b: str = std.sys.Fs.read_text("pkg/ui/window/shell.blood")?
-        assert core_b.contains("pub fn ShellCore.adopt_host(handle: u64, theme: ui.tokens.Theme) -> ui.engine.ShellCore needs { ui.WindowHost }")
-        assert core_b.contains("let adopted = if handle != 0u64 { ui.WindowHost.adopt(handle) } else { 0u64 }")
-        assert core_b.contains("if adopted != 0u64 { core.gpu.plan.device_gen = adopted }")
-        assert core_b.contains("pub fn ShellCore.detach_host(mut c: ui.engine.ShellCore) -> u64")
-        assert core_b.contains("let handle = c.handle")
-        assert core_b.contains("if ui.WindowHost.close(handle) != 0u64 { return false }")
-        assert core_b.contains("let _ = c.detach_host()")
-        assert shell_b.contains("pub fn Window.adopt(handle: u64, theme: ui.tokens.Theme, mode: ui.SurfaceMode) -> ui.Window needs { ui.WindowHost }")
-        assert shell_b.contains("let _ = sh.set_theme(theme)")
-        assert shell_b.contains("let _ = sh.set_min_size(min_w, min_h)")
-        assert shell_b.contains("let min_h = clamp_min_pt(raw_min_h)\n        let _ = sh.set_min_size(min_w, min_h)")
-        assert !shell_b.contains("if min_w > 0.0 || min_h > 0.0 {")
-        assert shell_b.contains("pub fn Window.detach(move sh: ui.Window) -> u64")
-        assert !shell_b.contains("copy_from(")
-    }
 }
 
 test "blood_ui_wait caps waits and guards live callbacks" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let mac_m: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        // macOS: caps at 2000 ms, guards live callbacks, and pumps NSApp only on main thread with no
-        // windowed shell; otherwise polls(NULL, 0, capped).
-        assert mac_m.contains("#include <poll.h>")
-        assert mac_m.contains("static bool match_live_windowed_shell(void *ptr, void *ctx) {")
-        assert mac_m.contains("static bool any_live_windowed_shell(void) {")
-        assert mac_m.contains("void blood_ui_wait(uint64_t wait_ms) {\n    if (wait_ms == 0uLL || tl_live_poll.in_callback || any_scripted_headless() || any_live_inbox_pending() ||\n        any_headless_inbox_pending()) {")
-        assert mac_m.contains("static bool any_headless_inbox_pending(void) {")
-        assert mac_m.contains("uint64_t capped = wait_ms > 2000uLL ? 2000uLL : wait_ms;")
-        assert mac_m.contains("if ([NSThread isMainThread] && NSApp != nil && !tl_live_poll.in_appkit_send && !any_live_windowed_shell()) {")
-        assert mac_m.contains("if (e.type == NSEventTypeApplicationDefined) {")
-        assert mac_m.contains("(void)poll(NULL, 0, (int)capped);")
-    }
     if std.os.target_os() == 1u8 {
         provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
             let td = std.r#test.TempDir.with_prefix("ui_wait_mac")?

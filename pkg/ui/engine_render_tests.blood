@@ -190,7 +190,6 @@ test "replace_image and release_image cannot change an external slot between pla
 }
 
 test "Metal offscreen flush binds a texture, refuses the pre-resize plan and completes the replacement" {
-    if std.os.target_os() != 1u8 { return }
     provide { ui.WindowHost } {
         let app = Surface { slot: ui.ExternalSlot { raw: 4 } }
         let w = ui.Scene.open<u64>(16, 300.0, 160.0)

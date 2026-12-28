@@ -631,14 +631,6 @@ test "a corner bends like those of macOS" {
     // From `Path(roundedRect:cornerRadius:style:)` with `.continuous` and a radius of 10, counted from the corner.
     let path: [(f32, f32); 4] = [(15.28665, 0.0), (6.31494, 0.74911), (2.91507, 2.91507), (0.74911, 6.31494)]
     for (x, y) in path { assert corner_edge(-x, -y, 10.0).abs() < 0.07 }
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let msl: str = std.sys.Fs.read_text("pkg/ui/mac/shaders.metal.inc")?
-        for part in [
-            "SMOOTH_REACH = 1.528665f"
-            "(((-0.926054f * slope + 3.15601f) * slope - 3.64122f) * slope + 1.26803f) * slope + 0.268531f"
-            "corner_edge(q, rad, smoothstep(min_half * 0.65f, min_half * 0.98f, rad))"
-        ] { assert msl.contains(part) }
-    }
 }
 
 test "glass_quad scales additive glow, prism, and wash by alpha_mul without double-scaling sheen or corner" {

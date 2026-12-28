@@ -9,7 +9,6 @@ priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { 
 }
 
 test "macOS shell_display_link_ns bounds, CACurrentMediaTime clock domain, and EV_TICK/EV_RESIZE monotonicity" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_dl_ts")?
         defer std.r#test.TempDir.close_quiet(move td)

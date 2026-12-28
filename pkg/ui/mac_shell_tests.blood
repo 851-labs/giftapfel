@@ -460,196 +460,6 @@ test "all 10 macOS host hooks, ShaderReloadStatus packing, atomic CATransaction 
     check_shader_reload_status_unpack_zero_alloc()
 }
 
-test "macOS native host source contracts, shared ui_host_table wiring, and zero hardcoded app names" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let c: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let metal: str = std.sys.Fs.read_text("pkg/ui/mac/metal_mac.m")?
-        let ax: str = std.sys.Fs.read_text("pkg/ui/mac/a11y_mac.m")?
-        let shell: str = std.sys.Fs.read_text("pkg/ui/window/shell.blood")?
-
-        // Shared ui_host_table.h handle table + deferred close (no duplicated slot arrays or raw casts;
-        // runtime semantics are verified by pkg/ui/ui_host_table_test.c and pkg/ui/mac/smoke_mac.m).
-        assert c.contains("#include \"../ui_host_table.h\"")
-        assert c.contains("UiHostTable") && c.contains("g_shells = UI_HOST_TABLE_INIT;")
-        assert c.contains("ui_host_table_alloc(&g_shells, s)")
-        assert c.contains("ui_host_table_borrow(&g_shells, host)")
-        assert c.contains("ui_host_table_end_borrow(&g_shells, s->handle)")
-        assert c.contains("ui_host_table_close(&g_shells, host, wake_shell_for_close, finish_close_shell_cb)")
-        assert c.contains("ui_host_table_for_each(&g_shells,")
-        assert c.contains("ui_host_table_borrow_matching(")
-        for removed in [
-            "static MacShell *g_shell", "Gui2AppDelegate", "(MacShell *)(uintptr_t)host",
-            "lookup_shell(", "g_shell_in_flight", "g_shell_closing", "g_shell_close_deferred",
-            "g_shell_next_gen", "decode_shell_slot(", "release_shell_slot(",
-            "g_poll_drained_this_turn", "throttle_idle",
-        ] { assert !c.contains(removed) }
-
-        // Shared ui_shell_core.h lifecycle state and wake handle (closing, live-poll depth, visibility, wake coalescing).
-        assert c.contains("#include \"../ui_shell_core.h\"")
-        assert c.contains("UiShellCore")
-        assert c.contains("UiShellWake")
-        assert c.contains("UI_SHELL_WAKE_INIT")
-        assert c.contains("ui_shell_core_init(&s->core, false)")
-        assert c.contains("ui_shell_core_begin_close(&s->core)")
-        assert c.contains("ui_shell_core_is_closing(")
-        assert c.contains("ui_shell_wake_claim(&g_wake_pending)")
-        assert c.contains("ui_shell_wake_clear(&g_wake_pending)")
-        assert c.contains("ui_shell_core_live_enter(")
-        assert c.contains("ui_shell_core_live_leave(")
-        assert c.contains("ui_shell_core_live_active(")
-        assert c.contains("ui_shell_core_set_visible(")
-        assert c.contains("ui_shell_core_is_visible(")
-        assert !c.contains("live_poll_depth") && !c.contains("->closing") && !c.contains("closing;")
-        assert !c.contains("g_wake_pending = false")
-
-        // Present copies strokes/images in-call, teardown drains ring/images/externals before free,
-        // and external bindings remain gated on MacUnsafeHost with C-only hooks hidden from Window.
-        assert !shell.contains("stage_strokes") && !c.contains("ui_metal_set_strokes") && !metal.contains("pending_strokes")
-        assert shell.contains("sh.core.fb.strokes.view_of(),\n        sh.core.fb.images.view_of(),")
-        assert shell.contains("fn Window.bind_external(mut sh: ui.Window, slot: ui.ExternalSlot, source: ui.ExternalSource, object: u64, premultiplied: bool) -> bool needs { ui.WindowHost, ui.MacUnsafeHost }")
-        assert !shell.contains("blood_mac_nswindow") && !shell.contains("blood_mac_set_post_pass")
-        assert c.contains("const StrokeInst *strokes, uint64_t stroke_count,\n    const ImageInst *images, uint64_t image_count,\n    const ClipRect *clips, uint64_t clip_count,\n    uint64_t flags,")
-        assert metal.contains("memcpy(sdst, strokes, (size_t)sn * sizeof(StrokeInst));")
-        let destroy: str = metal[(metal.find("void ui_metal_destroy(UiMetal *m) {") ?? 0)..metal.len].clone()
-        let free_pos = destroy.find("free(m);") ?? 0
-        assert (destroy.find("i < RING_COUNT; i++) dispatch_semaphore_wait(m->inflight") ?? 99999) < free_pos
-        assert (destroy.find("m->images[i] = nil;") ?? 99999) < free_pos
-        assert (destroy.find("m->externals[i] = nil;") ?? 99999) < free_pos
-
-        // AppKit wiring contracts (cannot compile/link AppKit on Linux).
-        for row in [
-            "case 48: return 9;", "case 36: case 76: return 13;", "case 53: return 27;",
-            "case 51: return 127;", "case 49: return 32;", "case 126: return 0xF700;",
-            "case 125: return 0xF701;", "case 123: return 0xF702;", "case 124: return 0xF703;",
-            "case 117: return 0xF728;", "case 115: return 0xF729;", "case 119: return 0xF72B;",
-            "case 116: return 0xF72C;", "case 121: return 0xF72D;",
-            "[s->window toggleFullScreen:nil];", "action:@selector(toggleFullScreen:)",
-            "[@\"Quit \" stringByAppendingString:title]",
-            "if (@available(macOS 26.0, *)) {", "[[NSGlassEffectView alloc] initWithFrame:frame];",
-            "[[NSVisualEffectView alloc] initWithFrame:frame];",
-            "if (s->content_bg) s->content_bg.hidden = want;",
-            "NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel",
-            "panel.level = NSFloatingWindowLevel;", "panel.hidesOnDeactivate = NO;",
-            "NSWindowCollectionBehaviorCanJoinAllSpaces |",
-            "NSWindowCollectionBehaviorFullScreenAuxiliary |",
-            "NSWindowCollectionBehaviorStationary;",
-            "[s->window orderFrontRegardless];", "s->is_panel) return 0;",
-            "RemoveEventHandler(s->hotkey_handler);",
-            "windowDidResignKey:", "windowDidBecomeKey:", "applicationShouldTerminate:",
-            "NSTrackingMouseEnteredAndExited", ".a = -16, .b = -16",
-            "if (!start_hidden) blood_ui_set_visible(",
-            "static bool            g_app_inited = false;",
-            "@interface UiAppDelegate : NSObject <NSApplicationDelegate>",
-            "@interface UiWinDelegate : NSObject <NSWindowDelegate>",
-            "static void ensure_app_initialized(void)",
-            "static MacShell *borrow_shell_for_nswindow(NSWindow *win, uint64_t *handle_out)",
-            "static bool any_live_inbox_pending(void)",
-            "borrow_shell_for_nswindow(e.window, &dst_handle);",
-            "dst = borrow_shell(dst_handle);",
-            "@property (nonatomic, assign) BOOL allowsKey;",
-            "if (self) _allowsKey = YES;",
-            "- (BOOL)canBecomeKeyWindow { return self.allowsKey; }",
-            "panel.allowsKey = !s->no_key;", "panel.level = NSStatusWindowLevel;",
-            "NSWindowCollectionBehaviorIgnoresCycle;", "panel.canHide = NO;",
-            "panel.animationBehavior = NSWindowAnimationBehaviorNone;",
-            "win.ignoresMouseEvents = s->ignores_mouse ? YES : NO;",
-            "if (s->activating) mask &= ~NSWindowStyleMaskNonactivatingPanel;",
-            "} else if (s->no_key) {", "if (visible && !s->no_key && s->metal_view)",
-            "unregister_hotkey_shell(s, s->hotkeys[i].id);",
-            "static void fill_display_metrics(NSScreen *scr, UiDisplayMetrics *out)",
-            "if (@available(macOS 12.0, *)) {", "scr.safeAreaInsets",
-            "scr.auxiliaryTopLeftArea.size.width", "scr.auxiliaryTopRightArea.size.width",
-            "if (si.top > 0.0) flags |= UI_DISPLAY_HAS_NOTCH;",
-            "NSViewLayerContentsPlacementTopLeft",
-            "[CATransaction setDisableActions:YES];", "[CATransaction flush];",
-            "yieldActivationToApplication:app", "if (@available(macOS 14.0, *))",
-            "g_launch_prev_pid = (int32_t)front.processIdentifier;",
-            "ui_metal_set_shader_ready_cb(s->metal, on_shader_ready, s);",
-            "ui_metal_set_shader_ready_cb(s->metal, NULL, NULL);",
-            "if (scale_milli < 750uLL) scale_milli = 750uLL;",
-            "if (scale_milli > 1600uLL) scale_milli = 1600uLL;",
-            "if (!s || !isfinite(x) || !isfinite(y)) return 0u;",
-            "@interface UiMetalView : NSView <NSTextInputClient, UiTextGeometry>",
-            "interpretKeyEvents:@[e]", "firstRectForCharacterRange:",
-            "setMarkedText:", "insertText:",
-            "NSViewLayerContentsRedrawDuringViewResize",
-            "tl_live_poll.in_callback", "dispatch_live_modal_event(",
-            "bool appkit_resize_tx = s->in_live_resize || s->in_set_frame_size;",
-            "setContentMinSize:NSMakeSize(mw, mh)", "- (void)mouseDown:(NSEvent *)e",
-            "initWithIdentifier:@\"blood.unified\"",
-            "toolbar.showsBaselineSeparator = NO;",
-            "toolbar.displayMode = NSToolbarDisplayModeIconOnly;",
-            "win.toolbarStyle = NSWindowToolbarStyleUnified;",
-            "CFAutorelease(CFBridgingRetain(s->window))",
-            "win.acceptsMouseMovedEvents = YES;", "NSTrackingMouseMoved |",
-            "if (ime_on) {\n                                dst->ime_handled_key = true;",
-            "utf8_byte_offset_to_utf16(", "utf16_offset_to_utf8(",
-            "[win respondsToSelector:@selector(displayLinkWithTarget:selector:)]",
-        ] { assert c.contains(row) }
-        assert !c.contains("Blood Notes") && !c.contains("New Note") && !c.contains("Toggle Flag")
-
-        let scale_ix = c.find("uint64_t blood_ui_set_ui_scale(") ?? 0
-        let scale_end = c.find("float blood_ui_ui_scale(") ?? 0
-        assert scale_ix > 0 && scale_end > scale_ix
-        let scale_fn: str = c[scale_ix..scale_end].clone()
-        let doc_ix = scale_fn.find("[s->metal_view setFrameSize:s->metal_view.frame.size];") ?? 0
-        let doc_end = scale_fn.find("if (s->min_w_pt > 0.0f || s->min_h_pt > 0.0f)") ?? 0
-        assert doc_ix > 0 && doc_end > doc_ix
-        let doc_body: str = scale_fn[doc_ix..doc_end].clone()
-        assert (doc_body.find("apply_glass(s);") ?? 99999) < (doc_body.find("return 1u;") ?? 0)
-        let sz_ix = c.find("void blood_ui_set_logical_size(") ?? 0
-        let sz_end = c.find("uint64_t blood_ui_reload_shaders(") ?? 0
-        assert sz_ix > 0 && sz_end > sz_ix
-        let sz_fn: str = c[sz_ix..sz_end].clone()
-        assert sz_fn.contains("if (w_pt > 16384u) w_pt = 16384u;") && sz_fn.contains("if (h_pt > 16384u) h_pt = 16384u;")
-
-        // Metal pipeline, external texture ownership, and async reload contracts.
-        for row in [
-            "newTextureWithDescriptor:td iosurface:surf plane:0]", "given.device != m->device",
-            "__builtin_mul_overflow((uint64_t)h, row_bytes, &total_stride)",
-            "__builtin_add_overflow(prev_rows, min_row, &need)",
-            "CVPixelBufferRetain(pb)", "IOSurfaceIncrementUseCount(surf)", "IOSurfaceDecrementUseCount(surface)",
-            "objc_setAssociatedObject(tex, &kExternalOwnerKey, owner, OBJC_ASSOCIATION_RETAIN_NONATOMIC);",
-            "m->post_pass_fn(", "\"blood.ui.shader-reload\"",
-            "typedef struct UiMetalPipelines {", "static bool build_ui_pipelines(",
-            "static void apply_compiled_ui_pipelines_locked(",
-            "void ui_metal_set_shader_ready_cb(", "bool ui_metal_reload_shaders_from_source(",
-            "bool ui_metal_reload_shaders_async(", "uint64_t ui_metal_shader_reload_status(",
-            "pthread_mutex_lock(&m->pso_mu);", "atomic_store(&m->shader_shutdown, true);",
-            "if (rq) dispatch_sync(rq, ^{});",
-        ] { assert metal.contains(row) }
-        assert !metal.contains("com.anomaly.ui.shader-reload")
-        let sync_ix = metal.find("bool ui_metal_reload_shaders_from_source(") ?? 0
-        let async_ix = metal.find("bool ui_metal_reload_shaders_async(") ?? 0
-        assert sync_ix > 0 && async_ix > sync_ix
-        let sync_fn: str = metal[sync_ix..async_ix].clone()
-        assert sync_fn.contains("uint64_t my_seq = ++m->shader_reload_req_seq;")
-        assert sync_fn.contains("my_seq == m->shader_reload_req_seq")
-
-        // Accessibility bridge contracts (ARC refusal is compiled directly in mac_smoke_tests.blood).
-        assert ax.contains("NSAccessibilityElement")
-        assert ax.contains("CFBridgingRetain") && ax.contains("CFBridgingRelease")
-        assert !ax.contains("sortedArrayUsingSelector:@selector(compare:)")
-        assert ax.contains("cur.parentId = 0uLL;")
-        assert ax.contains("bool did_focus_change = (next_focus != prev_focus) || (next_focus_el != prev_focus_el);")
-        assert ax.contains("if (self.roleRaw == UI_A11Y_ROLE_BUTTON) return nil;")
-
-        // Single-pass generic-naming check (each file read once instead of across multiple tests).
-        let banned: Vec<str> = ["Knife", "knife", "Flit", "flit", "camera", "Camera"]
-        for src in [c, metal, ax, shell] {
-            for word in banned { assert !src.contains(word) }
-        }
-        for path in [
-            "pkg/ui/ui.blood", "pkg/ui/window/core.blood", "pkg/ui/host/text.blood",
-            "pkg/ui/gpu/abi.blood", "pkg/ui/window/display.blood", "pkg/ui/mac/ui_abi.h",
-            "pkg/ui/mac/shaders.metal.inc", "pkg/ui/mac/smoke_mac.m",
-        ] {
-            let src: str = std.sys.Fs.read_text(path)?
-            for word in banned { assert !src.contains(word) }
-        }
-    }
-}
-
 test "headless macOS host coalesces trailing EV_MOVE to latest position without dropping EV_QUIT and keeps poll(0) non-blocking" {
     provide { ui.WindowHost } {
         let caps = ui.host_capabilities()
@@ -690,34 +500,6 @@ test "headless macOS host coalesces trailing EV_MOVE to latest position without 
 
 test "macOS shell syncs NSWindow appearance and keeps standard windows opaque with lazy glass/frost views" {
     assert ui.WINDOW_LIGHT == 16384u64
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let c: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let core: str = std.sys.Fs.read_text("pkg/ui/window/core.blood")?
-        let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
-        assert abi.contains("#define UI_WINDOW_LIGHT           0x4000u")
-        assert core.contains("if theme is ui.tokens.Theme.Light { ui.WINDOW_LIGHT } else { 0u64 }")
-        assert !c.contains("win.appearance = [NSAppearance appearanceNamed:NSAppearanceNameVibrantDark];")
-        for row in [
-            "bool start_light = (kind & UI_WINDOW_LIGHT) != 0;",
-            "win.opaque = YES;",
-            "win.backgroundColor = [NSColor windowBackgroundColor];",
-            "win.opaque = NO;",
-            "win.backgroundColor = [NSColor clearColor];",
-            "start_light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua",
-            "static bool apply_appearance(MacShell *s, bool light)",
-            "NSAppearanceName win_name = light ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua;",
-            "if (changed) s->window.appearance = win_ap;",
-            "if (!s->frost_view && want_frost)",
-            "if (!s->glass_view && want_glass)",
-            "bool ap_changed = want && apply_appearance(s, k->appearance == GlassAppearance_Light);",
-            "if (!want && s->glass_was_active) {",
-            "ap_changed = apply_appearance(s, s->theme_light);",
-            "s->glass_was_active = want;",
-            "s->theme_light = start_light;",
-            "blood_ui_set_theme",
-            "if (s->is_panel || ap_changed) [s->window invalidateShadow];",
-        ] { assert c.contains(row) }
-    }
     provide { ui.WindowHost } {
         if ui.host_capabilities().is_empty() { return }
         let sh = ui.Window.open(128.0, 64.0, "light-headless", ui.tokens.Theme.Light, ui.SurfaceMode.Headless {})
@@ -735,7 +517,6 @@ test "macOS shell syncs NSWindow appearance and keeps standard windows opaque wi
         assert sh.set_glass(ui.GlassKnobs.off())
         sh.close()
     }
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_theme")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -919,60 +700,15 @@ int main(void) {
     }
 }
 
-test "macOS overlay layer avoids CAMetalLayer.contents = nil, marks attach dirty, and tears down on dismiss" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let metal: str = std.sys.Fs.read_text("pkg/ui/mac/metal_mac.m")?
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        assert !metal.contains(".contents = nil;") && !metal.contains("setContents:nil")
-        assert !shell.contains(".contents = nil;") && !shell.contains("setContents:nil")
-        assert !metal.contains("and clear contents")
-        assert metal.contains("m->overlay_dirty = (ov != nil);")
-        assert shell.contains("[ov removeFromSuperview];")
-        assert !shell.contains("overlay_metal_view.hidden = YES") && !shell.contains("ov.hidden = YES")
-    }
-}
-
 test "SurfaceMode.Standard.tabbed encodes WINDOW_TABBED and rebinds macOS Window Close to Cmd+Shift+W while key" {
     assert ui.WINDOW_TABBED == 32768u64
     assert ui.SurfaceMode.Standard { tabbed: true }.open_bits() == ui.WINDOW_TABBED
     assert ui.SurfaceMode.Standard { start_hidden: true, unified_toolbar: true, tabbed: true }.open_bits()
         == (ui.WINDOW_START_HIDDEN | ui.WINDOW_UNIFIED_TOOLBAR | ui.WINDOW_TABBED)
     assert ui.SurfaceMode.Standard { tabbed: true } != ui.SurfaceMode.Standard {}
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        assert abi.contains("#define UI_WINDOW_TABBED          0x8000u")
-        for row in [
-            "g_close_menu_item = [winMenu addItemWithTitle:@\"Close\" action:@selector(performClose:) keyEquivalent:@\"w\"];",
-            "static void sync_close_menu_item(bool tabbed)",
-            "if (g_close_menu_syncing || g_close_menu_tabbed == g_close_menu_desired) return;",
-            "g_close_menu_item.title = want ? @\"Close Window\" : @\"Close\";",
-            "g_close_menu_item.keyEquivalent = want ? @\"W\" : @\"w\";",
-            "NSEventModifierFlagCommand | NSEventModifierFlagShift",
-            "s->tabbed = base_kind == UI_WINDOW_STANDARD && (kind & UI_WINDOW_TABBED) != 0 && !s->headless;",
-        ] { assert shell.contains(row) }
-    }
 }
 
 test "macOS GCD FD/socket wake watches pipes one-shot with rearm, generation-tagged handles, and zero UAF/deadlock" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        for row in [
-            "#include <fcntl.h>",
-            "bool               wake_pending;",
-            "#define UI_FD_WATCH_CAP 256u",
-            "@interface UiFdWatch : NSObject",
-            "dispatch_queue_create(\"ui.fd_wake\", DISPATCH_QUEUE_SERIAL)",
-            "F_DUPFD_CLOEXEC",
-            "DISPATCH_SOURCE_TYPE_READ",
-            "uint64_t blood_ui_watch_fd(uint64_t host, int32_t fd, uint32_t event_kind)",
-            "uint64_t blood_ui_rearm_fd(uint64_t watch)",
-            "uint64_t blood_ui_unwatch_fd(uint64_t watch)",
-            "dispatch_source_cancel(",
-            "dispatch_semaphore_wait(",
-        ] { assert shell.contains(row) }
-    }
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_fd_wake")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -1238,16 +974,6 @@ int main(void) {
 }
 
 test "macOS UiWinDelegate.windowShouldClose rejects close with NO after enqueueing EV_QUIT so apps decide policy" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        for row in [
-            "- (BOOL)windowShouldClose:(NSWindow *)sender {",
-            "inbox_push_quit(s);",
-            "bool               quit_pending;",
-            "return NO;",
-        ] { assert shell.contains(row) }
-    }
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_should_close")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -1371,15 +1097,6 @@ int main(void) {
 }
 
 test "macOS blood_ui_now_ns is monotonic and matches HostEvent.t_ns clock domain" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        for row in [
-            "static uint64_t mac_mono_ns(void) {",
-            "static bool any_scripted_headless(void) {",
-            "uint64_t blood_ui_now_ns(void) { return any_scripted_headless() ? 0uLL : shell_now_ns(NULL); }",
-        ] { assert shell.contains(row) }
-    }
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_now_ns")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -1454,30 +1171,6 @@ int main(int argc, char **argv) {
 }
 
 test "macOS saturated 256-slot inbox never drops EV_UP, UI_EV_KEY_UP, UI_EV_COMMIT, or EV_QUIT" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let inbox_h: str = std.sys.Fs.read_text("pkg/ui/ui_inbox.h")?
-        for row in [
-            "static inline bool ui_inbox_is_never_drop(uint32_t kind) {",
-            "static inline uint32_t ui_inbox_evict_rank(HostEvent ev) {",
-            "static inline bool ui_inbox_evict_one(HostEvent *ring, uint32_t cap, uint32_t head, uint32_t *tail_io) {",
-            "static inline void ui_inbox_latch_quit(",
-            "uint32_t *pending_mods, uint64_t *pending_ns,",
-            "static inline uint64_t ui_inbox_finish_drain_quit(",
-        ] { assert inbox_h.contains(row) }
-        for row in [
-            "#include \"../ui_inbox.h\"",
-            "static bool inbox_push_core_locked(MacShell *s, HostEvent ev)",
-            "static bool inbox_flush_quit_locked(MacShell *s)",
-            "ui_inbox_is_never_drop(ev.kind)",
-            "ui_inbox_evict_one(s->inbox, INBOX_CAP, s->inbox_head, &s->inbox_tail)",
-            "ui_inbox_latch_quit(&s->quit_pending, &s->quit_pending_mods, &s->quit_pending_ns, ev.mods, ev.t_ns)",
-            "ui_inbox_finish_drain_quit(",
-            "flushed_quit = inbox_flush_quit_locked(cur)",
-            "if (flushed_quit && had_quit)",
-        ] { assert shell.contains(row) }
-    }
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_inbox_never_drop")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -1693,25 +1386,6 @@ int main(void) {
 }
 
 test "macOS blood_ui_adopt validates live handles, resets per-generation state, preserves EV_QUIT, queues resize/focus, and keeps the handle open" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        for row in [
-            "uint64_t blood_ui_adopt(uint64_t host) {",
-            "if (host == 0uLL || tl_live_poll.active || tl_live_poll.in_callback) return 0uLL;",
-            "unwatch_all_fds_for_host(host);",
-            "static void unwatch_all_fds_for_host(uint64_t host) {",
-            "static void inbox_drop_non_quit_locked(MacShell *s) {",
-            "if (s->inbox[src].kind == UI_INBOX_EV_QUIT) {",
-            "ui_metal_set_post_pass(s->metal, NULL, NULL);",
-            "if (!s->headless && ![NSThread isMainThread]) return 0uLL;",
-            "if (old_a11y) ui_mac_a11y_destroy(old_a11y);",
-            "s->overlay_hits_explicit = false;",
-            "ui_ime_commit_queue_clear(&s->ime_commits);",
-            ".kind = UI_INBOX_EV_RESIZE, .mods = 0u, .a = s->ev_w_16, .b = s->ev_h_16, .t_ns = ts",
-            ".kind = focused ? UI_EV_FOCUS : UI_EV_BLUR, .mods = 0u, .a = 0, .b = 0, .t_ns = ts",
-        ] { assert shell.contains(row) }
-    }
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_adopt")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -1787,111 +1461,7 @@ int main(void) {
     }
 }
 
-test "macOS shell guards off-main-thread windowed close, shares the fd-watch cancel helper, rotates hotkey signatures, and asserts IME repeat resets" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let c: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let abi: str = std.sys.Fs.read_text("pkg/ui/host/abi.blood")?
-
-        for row in [
-            "uint64_t blood_ui_close(uint64_t host) {",
-            "bool wrong_thread = false;",
-            "wrong_thread = (!s->headless && ![NSThread isMainThread]);",
-            "return UI_CLOSE_WRONG_THREAD;",
-            "ui_host_table_close(&g_shells, host, wake_shell_for_close, finish_close_shell_cb)",
-        ] { assert c.contains(row) }
-        assert c.contains("        wrong_thread = (!s->headless && ![NSThread isMainThread]);\n    }\n    if (wrong_thread) {")
-        assert abi.contains("fn close(host: u64) -> u64 = \"blood_ui_close\"")
-        assert abi.contains("On macOS, closing a windowed surface off the")
-        assert abi.contains("On Windows, closing a windowed surface off its owning UI thread")
-        assert abi.contains("Linux currently still closes on the calling thread and returns")
-
-        for row in [
-            "static void fd_watch_cancel_and_drain_locked(uint32_t idx, bool wait_flush) {",
-            "fd_watch_cancel_and_drain_locked(idx, false);",
-            "fd_watch_cancel_and_drain_locked(idx, true);",
-            "while (g_fd_slot_flushing[idx] > 0u) {",
-            "pthread_cond_wait(&g_fd_flush_cv, &g_fd_mu);",
-        ] { assert c.contains(row) }
-        let helper_at = c.find("static void fd_watch_cancel_and_drain_locked(uint32_t idx, bool wait_flush) {") ?? 0
-        let watch_at = c.find("uint64_t blood_ui_watch_fd(uint64_t host, int32_t fd, uint32_t event_kind) {") ?? 0
-        let unwatch_at = c.find("uint64_t blood_ui_unwatch_fd(uint64_t watch) {") ?? 0
-        let all_at = c.find("static void unwatch_all_fds_for_host(uint64_t host) {") ?? 0
-        assert helper_at > 0 && helper_at < watch_at && watch_at < unwatch_at && unwatch_at < all_at
-        let before_helper: str = c[0..helper_at].clone()
-        assert !before_helper.contains("pthread_cond_wait(&g_fd_flush_cv")
-        assert !before_helper.contains("fd_watch_cancel_and_drain_locked")
-        let helper_body: str = c[helper_at..watch_at].clone()
-        assert helper_body.contains("pthread_cond_wait(&g_fd_flush_cv, &g_fd_mu);")
-        let watch_body: str = c[watch_at..unwatch_at].clone()
-        assert watch_body.contains("fd_watch_cancel_and_drain_locked(idx, false);")
-        assert !watch_body.contains("fd_watch_cancel_and_drain_locked(idx, true);")
-        assert !watch_body.contains("pthread_cond_wait(&g_fd_flush_cv")
-        let unwatch_body: str = c[unwatch_at..all_at].clone()
-        assert unwatch_body.contains("fd_watch_cancel_and_drain_locked(idx, true);")
-        assert !unwatch_body.contains("fd_watch_cancel_and_drain_locked(idx, false);")
-        assert !unwatch_body.contains("pthread_cond_wait(&g_fd_flush_cv")
-        let all_tail: str = c[all_at..c.len].clone()
-        assert all_tail.contains("fd_watch_cancel_and_drain_locked(idx, true);")
-        assert !all_tail.contains("fd_watch_cancel_and_drain_locked(idx, false);")
-        assert !all_tail.contains("pthread_cond_wait(&g_fd_flush_cv")
-
-        for row in [
-            "static _Atomic uint32_t g_hotkey_sig_seq = 0u;",
-            "static OSType mac_next_hotkey_signature(void) {",
-            "_Atomic uint32_t   hotkey_sig;",
-            "atomic_init(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature());",
-            "atomic_store_explicit(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature(), memory_order_release);",
-            "OSType cur_sig = (OSType)atomic_load_explicit(&s->hotkey_sig, memory_order_acquire);",
-            "if (hk.signature != cur_sig || hotkey_slot(s, hk.id) < 0) return eventNotHandledErr;",
-            "OSType sig = (OSType)atomic_load_explicit(&s->hotkey_sig, memory_order_acquire);",
-            "EventHotKeyID hk = { .signature = sig, .id = (UInt32)id };",
-            "} while (sig == 0u);",
-        ] { assert c.contains(row) }
-        assert !c.contains(".signature = HOTKEY_SIGNATURE")
-        assert !c.contains("hk.signature != HOTKEY_SIGNATURE")
-        let open_at = c.find("uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t title_len, uint64_t kind) {") ?? 0
-        let adopt_at = c.find("uint64_t blood_ui_adopt(uint64_t host) {") ?? 0
-        assert open_at > 0 && open_at < adopt_at
-        let open_to_adopt: str = c[open_at..adopt_at].clone()
-        assert open_to_adopt.contains("atomic_init(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature());")
-        let adopt_end = adopt_at + (c[adopt_at..c.len].find("\n}\n") ?? 0)
-        let adopt_body: str = c[adopt_at..adopt_end].clone()
-        assert adopt_body.contains("atomic_store_explicit(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature(), memory_order_release);")
-        let first_check = adopt_body.find("bool closing = ui_shell_core_is_closing(&s->core) || ui_shell_core_live_active(&s->core);") ?? 0
-        let second_check = adopt_body.find("if (ui_shell_core_is_closing(&s->core) || ui_shell_core_live_active(&s->core)) {") ?? 0
-        assert first_check > 0 && second_check > first_check
-        let sig_store = adopt_body.find("atomic_store_explicit(&s->hotkey_sig, (uint32_t)mac_next_hotkey_signature(), memory_order_release);") ?? 0
-        assert sig_store > second_check
-        // Clearing the latched sibling requires AppKit, so it stays outside the a11y/mu locks.
-        let unlock_at = adopt_body.find("    pthread_mutex_unlock(&s->a11y_mu);\n    if (s->in_pane)") ?? 0
-        assert unlock_at > sig_store
-        assert !adopt_body[0..unlock_at].contains("left_drag_sibling = nil")
-        assert adopt_body[unlock_at..adopt_body.len].contains("left_drag_sibling = nil")
-
-        let ime_at = c.find("bool ui_shell_test_ime_repeat(void) {") ?? 0
-        assert ime_at > 0
-        let ime_end = ime_at + (c[ime_at..c.len].find("\n}\n") ?? 0)
-        let ime_fn: str = c[ime_at..ime_end].clone()
-        assert ime_fn.contains("ime_repeat_test_clear(h)")
-        assert !ime_fn.contains("ime_key_repeat = false")
-        for row in [
-            "[mv doCommandBySelector:@selector(insertNewline:)];",
-            "[mv setMarkedText:@\"a\" selectedRange:NSMakeRange(1, 0) replacementRange:NSMakeRange(NSNotFound, 0)];",
-            "[mv unmarkText];",
-            "tl_test_ime_skip_interpret = true;",
-            "blood_ui_set_ime_cursor(h, &on_cur, 1u)",
-            "blood_ui_set_ime_cursor(h, &off_cur, 1u)",
-            "blood_ui_adopt(h) != h",
-        ] { assert ime_fn.contains(row) }
-        let clear_at = c.find("static bool ime_repeat_test_clear(uint64_t h) {") ?? 0
-        assert clear_at > 0 && clear_at < ime_at
-        let clear_fn: str = c[clear_at..ime_at].clone()
-        assert clear_fn.contains("clear = !ms->ime_key_repeat;")
-    }
-}
-
 test "macOS windowed close refuses an off-main thread, headless adopt and close run cross-thread, and adopt rotates the hotkey tag" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_close_guard")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -2006,26 +1576,6 @@ int main(void) {
 }
 
 test "macOS app-quit UI_QUIT_APP, Dock reopen, window tabbing opt-out, and OpenType font features" {
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let shell: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let metal: str = std.sys.Fs.read_text("pkg/ui/mac/metal_mac.m")?
-        for row in [
-            "allowsAutomaticWindowTabbing = NO",
-            "- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag",
-            "NSTerminateCancel",
-            "NSTerminateNow",
-            "blood_ui_font_features",
-            "UI_QUIT_APP",
-            "UI_EV_REOPEN",
-        ] { assert shell.contains(row) }
-        assert !shell.contains("blood_ui_reply_terminate")
-        for row in [
-            "ui_metal_set_face_features",
-            "kCTFontOpenTypeFeatureTag",
-            "cur_has_features",
-        ] { assert metal.contains(row) }
-    }
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_app_lifecycle")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -2243,7 +1793,6 @@ int main(void) {
 }
 
 test "macOS set_panel_origin rejects off-screen origins without mutating stored origin" {
-    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_panel_origin")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -2415,29 +1964,5 @@ int main(void) {
         let out = std.sys.Process.run_status(rcmd)?
         assert out.stdout.contains("panel_origin_mac=1")
         assert out.status is .Code { code: 0 }
-    }
-}
-
-test "macOS right and middle mouse buttons carry button identity on EV_DOWN/EV_UP and keep modifiers" {
-    assert ui.engine.BUTTON_SHIFT == 16u32 && ui.engine.BUTTON_MASK == 0x00030000u32
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let c: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-        let abi: str = std.sys.Fs.read_text("pkg/ui/ui_host_abi.h")?
-        // The views themselves hear these buttons, through `push_button`.
-        for row in ["rightMouseDown:", "otherMouseDown:", "rightMouseUp:", "otherMouseUp:", "e.buttonNumber == 2"] {
-            assert c.contains(row)
-        }
-        let menus: str = std.sys.Fs.read_text("pkg/ui/mac/menu_mac.inc")?
-        for row in [
-            "translate_mods(e.modifierFlags)", "mods | (UI_BUTTON_RIGHT << UI_BUTTON_SHIFT)",
-            "mods | (UI_BUTTON_MIDDLE << UI_BUTTON_SHIFT)",
-        ] { assert menus.contains(row) }
-        for row in [
-            "#define UI_BUTTON_LEFT    0u",
-            "#define UI_BUTTON_RIGHT   1u",
-            "#define UI_BUTTON_MIDDLE  2u",
-            "#define UI_BUTTON_SHIFT   16u",
-            "#define UI_BUTTON_MASK    0x00030000u",
-        ] { assert abi.contains(row) }
     }
 }

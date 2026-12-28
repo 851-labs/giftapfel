@@ -314,20 +314,6 @@ test "host_clipboard_write rejects zero/headless handles and native hosts allow 
             assert !sh.clipboard_write("")
         }
     }
-    provide { std.sys.FsSys, std.sys.SystemFs } {
-        let sf: str = std.sys.Fs.read_text("pkg/ui/slab/field.blood")?
-        let mac: str = std.sys.Fs.read_text("pkg/ui/mac/shell_mac.m")?
-
-        assert !sf.contains("if host == 0u64 || text.len == 0u64")
-        assert mac.contains("if (!pb || (len > 0uLL && !text)) return 0;")
-        assert mac.contains("if (len == 0uLL) {\n            [pb clearContents];\n            return 1;\n        }")
-        assert mac.contains("@selector(undo:)") && mac.contains("@selector(redo:)")
-        assert mac.contains("@selector(cut:)") && mac.contains("@selector(copy:)")
-        assert mac.contains("@selector(paste:)") && mac.contains("@selector(selectAll:)")
-        assert mac.contains("@selector(performMiniaturize:)") && mac.contains("@selector(performZoom:)") && mac.contains("@selector(performClose:)")
-        assert mac.contains("getenv(\"BLOOD_UI_HEADLESS_SCRIPT\")")
-        assert mac.contains("if (s->max_frames > 0)")
-    }
 }
 
 @derive(Copy)

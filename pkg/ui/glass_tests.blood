@@ -173,7 +173,6 @@ test "vibrant ink keeps its strength and its color, in the room that a color has
 }
 
 test "vibrant ink adds light when it is light and takes light away when it is dark, in words and symbols" {
-    if std.os.target_os() != 1u8 { return }
     provide { ui.WindowHost } {
         let light = shown(ui.Color.from_rgb(0xFFFFFF, 0.2).vibrant())
         let dark = shown(ui.Color.from_rgb(0x000000, 0.2).vibrant())

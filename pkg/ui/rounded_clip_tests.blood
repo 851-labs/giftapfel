@@ -1173,7 +1173,6 @@ priv fn bar_differs(s: Framed, scale: ui.BackingScale) -> i32 needs { ui.WindowH
 }
 
 test "a bar fills the corners of a squircle up to its border, as it does round ones" {
-    if std.os.target_os() != 1u8 { return }
     provide { ui.WindowHost } {
         let scales: [ui.BackingScale; 2] = [.Scale1x, .Retina2x]
         let bars: [BarKind; 3] = [.Fill, .Frost, .Glass]

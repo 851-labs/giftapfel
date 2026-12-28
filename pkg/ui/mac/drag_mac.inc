@@ -5,7 +5,6 @@
 #import <ImageIO/ImageIO.h>
 #include <sys/stat.h>
 #include "ui_pictures.h"
-#include "pane_blob_mac.h"
 
 // The numbers of `drop.blood`.
 enum { UI_PARCEL_IMAGE = 0u, UI_PARCEL_TEXT = 1u, UI_PARCEL_FOLDER = 2u, UI_PARCEL_OTHER = 3u, UI_PARCEL_WORDS = 4u };
@@ -41,7 +40,7 @@ static NSPasteboard *g_private_board;
 // the real one.
 static NSPasteboard *clipboard_board(const MacShell *s) {
     if (g_private_board) return g_private_board;
-    return (s->window && !s->headless) || (s->in_pane && guest_has_board()) ? NSPasteboard.generalPasteboard : nil;
+    return s->window && !s->headless ? NSPasteboard.generalPasteboard : nil;
 }
 
 // For tests: from now on everything uses a board of its own, which holds `bytes` as `type`. Without a type
@@ -50,7 +49,6 @@ uint64_t blood_ui_private_board(const uint8_t *type, uint64_t type_len, const ui
     if (type_len == 0uLL) {
         [g_private_board releaseGlobally];
         g_private_board = nil;
-        unsetenv("GIFTAPFEL_PANE_BOARD");
         return 1;
     }
     NSString *name = [[NSString alloc] initWithBytes:type length:type_len encoding:NSUTF8StringEncoding];
@@ -58,8 +56,6 @@ uint64_t blood_ui_private_board(const uint8_t *type, uint64_t type_len, const ui
     // Not pasteboardWithUniqueName: its names are clock ticks, and two tests that start together got the same board.
     if (!g_private_board) {
         g_private_board = [NSPasteboard pasteboardWithName:[@"blood-ui-test-" stringByAppendingString:NSUUID.UUID.UUIDString]];
-        // Apps in the panes of this one share it.
-        setenv("GIFTAPFEL_PANE_BOARD", g_private_board.name.UTF8String, 1);
     }
     if (more == 0uLL) [g_private_board clearContents];
     NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
@@ -339,15 +335,6 @@ static NSData *paths_on(id source, NSPasteboard *board);
 static NSArray<NSFilePromiseReceiver *> *all_promises_on(NSPasteboard *board);
 static bool await_files(uint64_t host, NSArray<NSFilePromiseReceiver *> *promises);
 
-// pane_drops_mac.inc
-static bool pane_drag_over(uint64_t shell, NSPasteboard *board, id source, uint32_t how, NSInteger number, int32_t x, int32_t y);
-static void pane_drag_left(uint64_t shell);
-static bool pane_drag_lands(uint64_t shell, NSPasteboard *board, id source, bool *landed);
-static bool pane_arrival(uint64_t pane, uint32_t phase, uint32_t number);
-static void pane_lent_end(uint64_t pane, uint64_t number, uint32_t takes);
-static bool guest_lend_one(uint64_t host, UiCarried *what, NSRect at, CGFloat radius);
-static uint64_t guest_lend_files(MacShell *s, uint64_t host, bool movable, const uint8_t *bytes, uint64_t len);
-
 // One pointer, so one drag. `takes` is what the app said about the place the pointer was at last, a UI_TAKES,
 // and `how` has UI_DROP_OWN and UI_DROP_COPY.
 static struct { uint64_t host; NSInteger number; int32_t x, y; uint32_t how, takes; bool over, promised; } g_drop;
@@ -381,7 +368,6 @@ static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, uint32_
         if (s->ui_scale > 0.0f) scale = 1.0 / (double)s->ui_scale;
     }
     int32_t x = (int32_t)lround(at.x * scale * 16.0), y = (int32_t)lround(at.y * scale * 16.0);
-    if (pane_drag_over(host, board, source, how, number, x, y)) return drop_takes();
     bool same = g_drop.over && g_drop.host == host && g_drop.number == number;
     how |= drag_origin(source, host) | (same && g_drop.promised ? UI_DROP_PROMISED : 0u);
     if (same && g_drop.x == x && g_drop.y == y && g_drop.how == how) return drop_takes();
@@ -402,7 +388,6 @@ static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, uint32_
 }
 
 static void drop_left(uint64_t host) {
-    pane_drag_left(host);
     if (!g_drop.over || g_drop.host != host) return;
     g_drop.over = false;
     g_drop.takes = UI_TAKES_NOT;
@@ -470,7 +455,6 @@ static NSData *received_parcel(NSURL *url, uint32_t kind, bool written) {
 }
 
 static void push_arrival(uint64_t host, uint32_t phase, uint32_t number) {
-    if (pane_arrival(host, phase, number)) return;
     BORROW_SHELL(s, host);
     if (s) inbox_push(s, (HostEvent){ .kind = UI_EV_DROP, .mods = phase, .a = (int32_t)number, .t_ns = shell_now_ns(s) });
 }
@@ -559,8 +543,6 @@ uint64_t blood_ui_arrive_private(uint64_t wait_ms) {
 }
 
 static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
-    bool landed = false;
-    if (pane_drag_lands(host, board, source, &landed)) return landed;
     if (!g_drop.over || g_drop.host != host || !drop_takes()) { drop_left(host); return false; }
     bool paths = (g_drop.takes & UI_TAKES_PATHS) != 0;
     g_drop.over = false;
@@ -580,8 +562,6 @@ static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
 uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes) {
     if (!g_drop.over || g_drop.host != host) return 0;
     g_drop.takes = (takes & ~(uint64_t)UI_TAKES_PATHS) <= UI_TAKES_LINK ? (uint32_t)takes : UI_TAKES_NOT;
-    BORROW_SHELL(s, host);
-    if (s && s->in_pane) (void)guest_say((PaneSays){ .kind = PANE_TAKES, .a = g_drop.takes, .b = g_drop.number }, NULL, 0);
     return 1;
 }
 
@@ -931,7 +911,6 @@ static bool lend_privately(uint64_t host, UiCarried *what) {
 
 static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radius) {
     BORROW_SHELL(s, host);
-    if (s && s->in_pane) return guest_lend_one(host, what, at, radius);
     if (s && s->headless && g_private_board) return lend_privately(host, what);
     // Without a pressed button there is nothing to hold on to, and a menu has the pointer for itself.
     if (!s || s->headless || !s->window || !s->metal_view || (NSEvent.pressedMouseButtons & 1u) == 0 || menu_is_tracking()) return false;
@@ -980,4 +959,3 @@ uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h,
 }
 
 #include "file_drags_mac.inc"
-#include "pane_drops_mac.inc"

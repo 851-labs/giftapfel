@@ -715,7 +715,6 @@ test "BidiCluster restricts AN strong promotion to the 10 AN Prepend scalars" {
 }
 
 test "field_offsets: macOS WindowHost wiring handles empty text, duplicates, and 512+ heap table stops" {
-    if std.os.target_os() != 1u8 { return }
     provide { ui.WindowHost, Arena } {
         if ui.host_capabilities().is_empty() { return }
         let win = ui.Window.open(240.0, 100.0, "field-offsets-linear", .Dark, .Headless {})
