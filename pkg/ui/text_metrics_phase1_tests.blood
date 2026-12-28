@@ -79,28 +79,6 @@ test "txa headless HostText line and wrap Ink matches the pre-metrics formula bi
     }
 }
 
-test "txa host font metrics accept only four valid finite slots and otherwise fall back" {
-    let good: [f32; 4] = [12.5, 3.5, 2.0, 9.0]
-    let m = ui.engine.txa_metrics_from_host(4u64, good, 1.0)
-    assert m == ui.FontMetrics { ascent: 12.5, descent: 3.5, leading: 2.0, cap_height: 9.0 }
-    assert m.line_h() == 18.0 && m.base() == 13.5
-    assert m.ink(40.0, 2u64) == ui.engine.GlyphMetrics { w: 40.0, h: 36.0, base: 13.5, cap: 9.0 }
-
-    let fb = ui.FontMetrics.fallback(1.0)
-    assert ui.engine.txa_metrics_from_host(0u64, good, 1.0) == fb
-    assert ui.engine.txa_metrics_from_host(3u64, good, 1.0) == fb
-    assert ui.engine.txa_metrics_from_host(5u64, good, 1.0) == fb
-    let zero_ascent: [f32; 4] = [0.0, 3.0, 0.0, 9.0]
-    let neg_descent: [f32; 4] = [12.0, -1.0, 0.0, 9.0]
-    let nan_leading: [f32; 4] = [12.0, 3.0, 0.0 / 0.0, 9.0]
-    let inf_cap: [f32; 4] = [12.0, 3.0, 0.0, 1.0 / 0.0]
-    assert ui.engine.txa_metrics_from_host(4u64, zero_ascent, 1.0) == fb
-    assert ui.engine.txa_metrics_from_host(4u64, neg_descent, 1.0) == fb
-    assert ui.engine.txa_metrics_from_host(4u64, nan_leading, 1.0) == fb
-    assert ui.engine.txa_metrics_from_host(4u64, inf_cap, 1.0) == fb
-    assert ui.engine.txa_metrics_from_host(0u64, good, 1.5) == ui.FontMetrics.fallback(1.5)
-}
-
 test "txa a handle whose host answers no metrics falls back to headless Ink without allocating" {
     provide { ui.WindowHost } {
         let ht = ui.engine.HostText { handle: 42u64, fallback_adv: 8.0 }

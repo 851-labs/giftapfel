@@ -83,23 +83,6 @@ pub fn View.is_pressed<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
     !id.is_none() && (t.tap == id || over && t.press == id)
 }
 
-/// How far right of its start a drag on `id` is. It stays 0 until the pointer has been `slop` away.
-pub fn View.dragged<Msg>(mut v: ui.View<Msg>, id: ui.Id, slop: f32) -> f32 {
-    let t = reads(mut v)
-    if t.press == id && !id.is_none() && t.strayed >= slop { t.slide } else { 0.0 }
-}
-
-/// Whether `id` is held down, wherever the pointer went since: a slider's thumb during a drag.
-pub fn View.is_held<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).press == id && !id.is_none() }
-
-/// Whether `id` has been held down for `ns`. It draws again until then, so that a control can open its menu.
-pub fn View.is_held_for<Msg>(mut v: ui.View<Msg>, id: ui.Id, ns: u64) -> bool {
-    if !v.is_held(id) { return false }
-    let long = v.now_ns >= v.touch.since + ns
-    if !long { v.keep_moving() }
-    long
-}
-
 /// Whether the content of the scroll view `id` has gone up past its top. It draws again when that changes, and not
 /// while it only scrolls on.
 pub fn View.is_scrolled<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
@@ -110,4 +93,3 @@ pub fn View.is_scrolled<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
 
 /// Whether `id` has the focus, from a click or from the keyboard.
 pub fn View.is_focused<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).focus == id && !id.is_none() }
-

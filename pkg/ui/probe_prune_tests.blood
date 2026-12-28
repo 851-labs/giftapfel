@@ -342,30 +342,6 @@ test "scope forwarding, had_reply satisfied skipping, and rollback keep probe tr
     assert w.last_probe_nodes == 4u64
 }
 
-priv fn auto_stack_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
-    v.vstack(2.0, |mut v| {
-        v.hstack(2.0, |mut v| {
-            filler_rows(mut v, 20u64, 1.0)
-        })
-        v.hstack(2.0, |mut v| {
-            filler_rows(mut v, 20u64, 1.0)
-        })
-        v.hstack(2.0, |mut v| {
-            text_col(mut v, "target", ui.Box { w: .Fixed(200.0), h: .Fixed(200.0) }, 1u64)
-            on_wheel_hit(mut v)
-        })
-    })
-}
-
-test "auto-keyed containers keep sibling ordinals when earlier probe bodies are skipped" {
-    let app = HitApp {}
-    let w = open_stepped(256u64, 400.0, 300.0, app, auto_stack_probe_draw)
-    assert w.slab.v.decl.len() == 86u64
-    w.input_with(mut app, ui.Input.Wheel { x: 20.0, y: 100.0, dy: 24.0 }, auto_stack_probe_draw, hit_on)
-    assert app.hits == 1u64
-    assert w.last_probe_nodes == 5u64
-}
-
 priv fn escape_hatch_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
     v.col("shell", ui.Box { w: .Fixed(300.0), h: .Fixed(200.0) }, |mut v| {
         let g = v.open_col("esc", ui.Box { w: .Fixed(80.0), h: .Fixed(30.0) })
@@ -538,7 +514,7 @@ priv fn rev_ctx_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
         v.col_rev("left_rev", 1u64, ui.Box { h: .Fixed(60.0) }, |mut v| {
             filler_rows(mut v, 15u64, 1.0)
         })
-        v.col_ctx("mid_ctx", ui.Box { h: .Fixed(40.0) }, 7u64) { mut v, _tag =>
+        v.col("mid", ui.Box { h: .Fixed(40.0) }) { mut v =>
             filler_col(mut v, "target", ui.Box { w: .Fixed(100.0), h: .Fixed(40.0) }, 15u64, 1.0)
             on_wheel_take(mut v)
         }
@@ -548,7 +524,7 @@ priv fn rev_ctx_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
     })
 }
 
-test "col_rev, row_rev, and *_ctx containers prune sibling bodies and close memos and groups cleanly" {
+test "col_rev and row_rev containers prune sibling bodies and close memos and groups cleanly" {
     let app = HitApp {}
     let w = open_stepped(256u64, 400.0, 300.0, app, rev_ctx_probe_draw)
     assert w.slab.v.decl.len() == 95u64
@@ -677,30 +653,6 @@ priv fn col_rev_drag_probe_draw(_s: DragApp, mut v: ui.View<DragMsg>) {
 
 test "memoized col_rev post-close on_drag delivers drag start and move on a pruned probe" {
     assert_drag_probe(128u64, col_rev_drag_probe_draw, "memo_handle", .None, 4u64)
-}
-
-priv fn auto_zstack_probe_draw(_s: HitApp, mut v: ui.View<HitMsg>) {
-    v.zstack(|mut v| {
-        v.zstack(|mut v| {
-            filler_rows(mut v, 20u64, 1.0)
-        })
-        v.zstack(|mut v| {
-            filler_rows(mut v, 20u64, 1.0)
-        })
-        v.zstack(|mut v| {
-            text_col(mut v, "target", ui.Box { w: .Fixed(200.0), h: .Fixed(200.0) }, 1u64)
-            on_wheel_hit(mut v)
-        })
-    })
-}
-
-test "zstack preserves auto-key ordinals when earlier sibling zstack bodies are pruned" {
-    let app = HitApp {}
-    let w = open_stepped(256u64, 400.0, 300.0, app, auto_zstack_probe_draw)
-    assert w.slab.v.decl.len() == 86u64
-    w.input_with(mut app, ui.Input.Wheel { x: 20.0, y: 100.0, dy: 24.0 }, auto_zstack_probe_draw, hit_on)
-    assert app.hits == 1u64
-    assert w.last_probe_nodes == 5u64
 }
 
 @derive(Copy)

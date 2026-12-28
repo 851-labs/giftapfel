@@ -69,13 +69,6 @@ fn PaintRect.valid(p: PaintRect) -> bool {
 
 namespace ui.engine
 
-/// True when `kind` addresses a valid custom fragment material slot (`1..=MAX_MATERIALS`).
-@inline(always)
-@budget(max_heap_allocs: 0)
-pub fn is_material_kind(kind: u32) -> bool {
-    kind > QUAD_MATERIAL_BASE && kind <= QUAD_MATERIAL_BASE + MAX_MATERIALS
-}
-
 /// `own_clip` clips to the node's own outer rounded box even without `clip_children` (matching
 /// `gpu_encode`'s field text contract, so selection and caret marks never paint past the field's
 /// corners) and tags the quad with `QUAD_FIELD_MARK` for `Shown.field_paints`. Clipped group marks
@@ -113,7 +106,6 @@ fn emit_paint_rect(p: ui.PaintRect, i: u64, s: ui.engine.Shown, own_clip: bool, 
     fb.quads.push(apply_quad_clip(q, clip, clip_r, mut fb))
 }
 
-
 @derive(Copy)
 pub struct PaintAt { node: u32, mark: ui.PaintRect, caret_ink: bool = false }
 
@@ -139,14 +131,4 @@ pub fn View.paint_rect<Msg>(mut v: View<Msg>, mark: ui.PaintRect) -> bool {
         v.decl.paints.push(ui.engine.PaintAt { node, mark: norm })
     }
     true
-}
-
-/// Reserve the declaration and the draft used for input-driven updates.
-/// `count` is the maximum number of local marks on a single frame.
-pub fn Scene.reserve_paint<Msg>(mut w: Scene<Msg>, count: u64) {
-    let a = w.slab.v.decl.paints.len()
-    if count > a { w.slab.v.decl.paints.reserve(count - a) }
-    let b = w.draft.decl.paints.len()
-    if count > b { w.draft.decl.paints.reserve(count - b) }
-    if count > w.sidecars.paints { w.sidecars.paints = count }
 }

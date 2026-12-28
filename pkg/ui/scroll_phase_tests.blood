@@ -176,24 +176,3 @@ test "trackpad scroll gesture lifecycle preserves existing Scene scroll offset a
         }
     }
 }
-
-@derive(Copy)
-priv struct FillScrollApp { use_fill: bool = true }
-
-priv fn fill_scroll_app_draw(s: FillScrollApp, mut v: ui.View<ScrollMsg>) {
-    v.col("root", ui.Box {}, |mut v| {
-        v.scroll("list", ui.Box { w: .Fixed { pt: 160.0 }, h: .Fixed { pt: 80.0 } }, |mut v| {
-            if s.use_fill {
-                v.col("inner", ui.Box { w: .Fill, h: .Fill }, |mut v| {
-                    v.spacer("tall", ui.Sizing.Fixed { pt: 10.0 }, ui.Sizing.Fixed { pt: 300.0 })
-                })
-            } else {
-                v.spacer("tall", ui.Sizing.Fixed { pt: 10.0 }, ui.Sizing.Fixed { pt: 300.0 })
-            }
-        })
-    })
-}
-
-priv fn fill_scroll_app_on(mut _s: FillScrollApp, move _msg: ScrollMsg, move cmds: ui.Cmds<ScrollMsg>) -> ui.Cmds<ScrollMsg> {
-    cmds
-}

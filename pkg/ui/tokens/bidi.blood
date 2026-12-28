@@ -163,14 +163,6 @@ pub const BIDI_CLASS_MASK: u8 = 0x7Fu8
 /// `U+2066..=U+2069`).
 pub const BIDI_ORIG_L1_RESET: u8 = 0x80u8
 
-/// Maximum implicit embedding level produced by `bidi_resolve_implicit_in_place` (`I1`/`I2`
-/// without explicit embeddings, overrides, or isolates).
-pub const MAX_BIDI_LEVEL: u8 = 2u8
-
-/// Lowest scalar that `bidi_class` maps to `BIDI_R`, `BIDI_AL`, or `BIDI_AN`
-/// (Hebrew starts at `U+0590`, Arabic at `U+0600`).
-pub const BIDI_RTL_MIN_CP: u32 = 0x0590u32
-
 priv const BIDI_NONE: u8 = 0xFFu8
 
 /// Returns `true` when `cls` is one of the three strong UAX #9 classes (`L`, `R`, or `AL`).
@@ -589,22 +581,6 @@ priv fn bidi_reorder_l2<C: BidiL2>(mut seq: C) {
 /// `run.level >= lvl` from `max_level` down to the lowest odd level.
 pub fn bidi_reorder_runs_in_place(mut runs: Vec<BidiRun>) {
     bidi_reorder_l2(mut runs)
-}
-
-/// Reorder `items[base..base + levels.len()]` in-place per UAX #9 `L2` using parallel
-/// embedding `levels`; `levels` is also permuted into visual order so nested passes stay
-/// aligned. Returns silently when `base + levels.len() > items.len()`.
-priv fn bidi_reorder_by_levels<T: std.Storable>(mut items: Vec<T>, base: u64, mut levels: Vec<u8>) {
-    let n: u64 = levels.len()
-    if n <= 1u64 || base > items.len() || n > items.len() - base { return }
-    let seq = ParallelLevels<T> {
-        items: std.mem.replace(mut items, Vec.new<T>()),
-        base,
-        levels: std.mem.replace(mut levels, Vec.new<u8>()),
-    }
-    bidi_reorder_l2(mut seq)
-    items = move seq.items
-    levels = move seq.levels
 }
 
 /// Clear `runs`, append contiguous equal-level `BidiRun` slices from `levels`, and reorder them

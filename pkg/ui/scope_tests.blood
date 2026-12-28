@@ -81,37 +81,6 @@ priv fn run_empty_cmd_scope(mut c: ui.Cmds<ParentMsg>) -> u64 {
     sum
 }
 
-test "maps effects across all variants with non-Copy heap payloads" {
-    let long_a = "this payload is longer than twenty three inline bytes A"
-    let long_b = "this payload is longer than twenty three inline bytes B"
-    let target = ui.key("root").child("item")
-
-    let e_send: ui.Effect<ParentMsg> = ui.Effect<ChildMsg>.Send { msg: .Ping(long_a.clone()) }.map(|move m| ParentMsg.A(move m))
-    assert e_send is .Send { msg: .A(.Ping(s)) } && s == long_a
-
-    let e_after: ui.Effect<ParentMsg> = ui.Effect<ChildMsg>.After { delay_ns: 2500, msg: .Ping(long_b.clone()) }.map(|move m| ParentMsg.B(move m))
-    assert e_after is .After { delay_ns: 2500, msg: .B(.Ping(s)) } && s == long_b
-
-    let e_focus: ui.Effect<ParentMsg> = ui.Effect<ChildMsg>.Focus { key: target }.map(|move m| ParentMsg.A(move m))
-    assert e_focus is .Focus { key } && key == target
-
-    let e_anim: ui.Effect<ParentMsg> = ui.Effect<ChildMsg>.Animate { key: target, prop: .Alpha, to: 0.25, token: motion.SNAP }
-        .map(|move m| ParentMsg.A(move m))
-    assert e_anim is .Animate { key, prop: .Alpha, to, .. } && key == target && to == 0.25
-
-    let raw_quit: ui.Effect<ChildMsg> = .Quit
-    let e_quit: ui.Effect<ParentMsg> = raw_quit.map(|move m| ParentMsg.A(move m))
-    assert e_quit is .Quit
-
-    let raw_full: ui.Effect<ChildMsg> = .Fullscreen
-    let e_full: ui.Effect<ParentMsg> = raw_full.map(|move m| ParentMsg.A(move m))
-    assert e_full is .Fullscreen
-
-    let e_auth: ui.Effect<ParentMsg> = ui.Effect<ChildMsg>.Authority { change: .Revoke { id: target } }
-        .map(|move m| ParentMsg.A(move m))
-    assert e_auth is .Authority { change: .Revoke { id } } && id == target
-}
-
 test "scopes empty command body with zero heap allocations" {
     let cmds = ui.Cmds.new<ParentMsg>()
     let total = run_empty_cmd_scope(mut cmds)
@@ -377,7 +346,7 @@ test "preserves auto-key ordinals across scopes and closing inner containers" {
         v.scope("a", |move m: CopyChild| -> CopyParent { .A(m) }, |mut v| {
             v.label("a0")
             v.col("inner", ui.Box {}, |mut v| {
-                v.vstack(2.0, |mut v| {
+                v.col("stack", ui.Box { gap: 2.0 }, |mut v| {
                     v.label("in_l")
                     v.space()
                 })
@@ -387,7 +356,7 @@ test "preserves auto-key ordinals across scopes and closing inner containers" {
         v.scope("b", |move m: CopyChild| -> CopyParent { .B(m) }, |mut v| {
             v.label("b0")
             v.col("inner", ui.Box {}, |mut v| {
-                v.vstack(2.0, |mut v| {
+                v.col("stack", ui.Box { gap: 2.0 }, |mut v| {
                     v.label("in_l")
                     v.space()
                 })
@@ -1224,43 +1193,6 @@ test "same-frame duplicate shortcut ids keep first binding authority and retire 
     let lid = lv.decl.keys[0].id
     lmem.sync(mut lreg, 1, lv.decl, lv.fields)
     assert lreg.right(lid.bits) is .Some(lr) && !lr.enabled && lmem.shortcuts.len() == 66
-}
-
-test "poisons outer memo on scoped editor_in and truncates closed sibling memo run" {
-    let v = ui.View.new<CopyParent>(16, 300.0, 200.0)
-    let .Some(book) = ui.SharedDocument.new(ui.key("doc"), "Notes", ui.doc.HistoryLimit {}, 2) else { assert false; return }
-    let .Some(owner) = book.mount(ui.key("pane"), 2) else { assert false; return }
-    let runs: u64 = 0
-    for _i in 0..2 {
-        v.begin()
-        v.col_rev("outer", 1, ui.Box {}, |mut v| {
-            v.scope("s", wrap_copy_a, |mut v| {
-                runs += 1
-                v.editor_in("body", "Body", .Fill, .Fill, ui.Font.body(), book, owner)
-            })
-        })
-        v.finish_build()
-    }
-    assert runs == 2
-
-    let vr = ui.View.empty<CopyParent>(320.0, 200.0)
-    let sib_runs: u64 = 0
-    for _i in 0..2 {
-        vr.begin()
-        vr.col_rev("sib", 1, ui.Box {}, |mut v| {
-            sib_runs += 1
-            // saves_layout requires at least 8 nodes to record a MemoRun.
-            for _j in 0..8 { v.space() }
-        })
-        assert vr.memo.runs.len() == 1
-        vr.scope("s", wrap_copy_a, |mut v| {
-            let target = v.decl.len() - 1u64
-            v.memo_edit(target)
-        })
-        assert vr.memo.runs.len() == 0
-        vr.finish_build()
-    }
-    assert sib_runs == 1
 }
 
 @budget(max_heap_allocs: 0)

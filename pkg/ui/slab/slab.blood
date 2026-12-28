@@ -13,15 +13,6 @@ pub enum Sizing {
     Hug
 }
 
-@budget(max_heap_allocs: 0)
-pub fn Sizing.fixed(pt: f32) -> ui.Sizing { ui.Sizing.Fixed { pt } }
-
-@budget(max_heap_allocs: 0)
-pub fn Sizing.fill() -> ui.Sizing { ui.Sizing.Fill }
-
-@budget(max_heap_allocs: 0)
-pub fn Sizing.hug() -> ui.Sizing { ui.Sizing.Hug }
-
 /// Where a row puts its children across: at its top, centred, at its bottom, or with their
 /// first baselines on one line.
 @derive(Eq, Show, Copy)
@@ -51,15 +42,6 @@ pub enum GridTrack {
     Fr { n: f32 }
     Auto
 }
-
-@budget(max_heap_allocs: 0)
-pub fn GridTrack.fixed(pt: f32) -> ui.GridTrack { ui.GridTrack.Fixed { pt } }
-
-@budget(max_heap_allocs: 0)
-pub fn GridTrack.fr(n: f32) -> ui.GridTrack { ui.GridTrack.Fr { n } }
-
-@budget(max_heap_allocs: 0)
-pub fn GridTrack.auto() -> ui.GridTrack { ui.GridTrack.Auto }
 
 namespace ui.engine
 
@@ -111,10 +93,7 @@ pub const SYMBOL_REGULAR: u8 = 0u8
 pub const SYMBOL_MEDIUM: u8 = 1u8
 pub const SYMBOL_SEMIBOLD: u8 = 2u8
 pub const SYMBOL_BOLD: u8 = 3u8
-pub const SYMBOL_HEAVY: u8 = 4u8
-pub const SYMBOL_BLACK: u8 = 5u8
 pub const SYMBOL_LIGHT: u8 = 6u8
-pub const SYMBOL_THIN: u8 = 7u8
 pub const SYMBOL_ULTRALIGHT: u8 = 8u8
 /// Added to a weight: AppKit's large symbol scale, which is larger than the points say and has thinner strokes.
 pub const SYMBOL_LARGE: u8 = 16u8
@@ -494,19 +473,7 @@ pub fn Style.with_hover_bg(s: ui.Style, hover_bg: ui.Color) -> ui.Style { ui.Sty
 pub fn Style.with_pressed_bg(s: ui.Style, pressed_bg: ui.Color) -> ui.Style { ui.Style { pressed_bg: .Some(pressed_bg), ..s } }
 
 @budget(max_heap_allocs: 0)
-pub fn Style.with_hover_border(s: ui.Style, hover_border: ui.Color) -> ui.Style { ui.Style { hover_border: .Some(hover_border), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_pressed_border(s: ui.Style, pressed_border: ui.Color) -> ui.Style { ui.Style { pressed_border: .Some(pressed_border), ..s } }
-
-@budget(max_heap_allocs: 0)
 pub fn Style.with_color(s: ui.Style, color: ui.Color) -> ui.Style { ui.Style { color: .Some(color), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_hover_color(s: ui.Style, hover_color: ui.Color) -> ui.Style { ui.Style { hover_color: .Some(hover_color), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_pressed_color(s: ui.Style, pressed_color: ui.Color) -> ui.Style { ui.Style { pressed_color: .Some(pressed_color), ..s } }
 
 @budget(max_heap_allocs: 0)
 pub fn Style.with_pad(s: ui.Style, pad: ui.Insets) -> ui.Style { ui.Style { pad, ..s } }
@@ -517,18 +484,6 @@ pub fn Style.with_radius(s: ui.Style, radius: f32) -> ui.Style { ui.Style { radi
 @budget(max_heap_allocs: 0)
 pub fn Style.with_border(s: ui.Style, w: f32, c: ui.Color) -> ui.Style {
     ui.Style { border_w: w, border: .Some(c), ..s }
-}
-
-/// Sets uniform padding on all four edges (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
-pub fn Style.with_pad_all(s: ui.Style, pt: f32) -> ui.Style {
-    ui.Style { pad: ui.Insets.all(pt), ..s }
-}
-
-/// Sets symmetric horizontal and vertical padding (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
-pub fn Style.with_pad_xy(s: ui.Style, x: f32, y: f32) -> ui.Style {
-    ui.Style { pad: ui.Insets.xy(x, y), ..s }
 }
 
 @budget(max_heap_allocs: 0)
@@ -543,22 +498,8 @@ pub fn Style.with_corners(s: ui.Style, corners: ui.CornerShape) -> ui.Style {
 pub fn Style.with_opacity(s: ui.Style, opacity: f32) -> ui.Style { ui.Style { opacity, ..s } }
 
 @budget(max_heap_allocs: 0)
-pub fn Style.with_hover_opacity(s: ui.Style, hover_opacity: f32) -> ui.Style { ui.Style { hover_opacity: .Some(hover_opacity), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_pressed_opacity(s: ui.Style, pressed_opacity: f32) -> ui.Style { ui.Style { pressed_opacity: .Some(pressed_opacity), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_inherit_hover(s: ui.Style, inherit_hover: bool) -> ui.Style { ui.Style { inherit_hover, ..s } }
-
-@budget(max_heap_allocs: 0)
 pub fn Style.with_opacity_window(s: ui.Style, window: ui.OpacityWindow) -> ui.Style {
     ui.Style { opacity_window: window, ..s }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_focus_for(s: ui.Style, focus_for: ui.Id) -> ui.Style {
-    ui.Style { focus_for, ..s }
 }
 
 @budget(max_heap_allocs: 0)
@@ -634,28 +575,10 @@ pub fn Box.fixed(w: f32, h: f32) -> ui.Box {
 }
 
 @budget(max_heap_allocs: 0)
-pub fn Box.gap(gap: f32) -> ui.Box { ui.Box { gap } }
-
-@budget(max_heap_allocs: 0)
 pub fn Box.row(gap: f32) -> ui.Box { ui.Box { h: ui.Sizing.Hug, gap, align: ui.Align.Center } }
 
 @budget(max_heap_allocs: 0)
 pub fn Box.col(gap: f32) -> ui.Box { ui.Box { h: ui.Sizing.Hug, gap } }
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_size(b: ui.Box, w: ui.Sizing, h: ui.Sizing) -> ui.Box {
-    ui.Box {
-        style: b.style, w, h, gap: b.gap,
-        min_w: b.min_w, max_w: b.max_w, min_h: b.min_h, max_h: b.max_h,
-        align: b.align, justify: b.justify, snap: b.snap, pad: b.pad,
-    }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_w(b: ui.Box, w: ui.Sizing) -> ui.Box { ui.Box.with_size(b, w, b.h) }
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_h(b: ui.Box, h: ui.Sizing) -> ui.Box { ui.Box.with_size(b, b.w, h) }
 
 @budget(max_heap_allocs: 0)
 pub fn Box.with_gap(b: ui.Box, gap: f32) -> ui.Box {
@@ -710,23 +633,6 @@ pub fn Box.with_style(b: ui.Box, s: ui.StyleId) -> ui.Box {
         align: b.align, justify: b.justify, snap: b.snap, pad: b.pad,
     }
 }
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_pad(b: ui.Box, pad: ui.Insets) -> ui.Box {
-    ui.Box {
-        style: b.style, w: b.w, h: b.h, gap: b.gap,
-        min_w: b.min_w, max_w: b.max_w, min_h: b.min_h, max_h: b.max_h,
-        align: b.align, justify: b.justify, snap: b.snap, pad,
-    }
-}
-
-/// Sets uniform padding on all four edges (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
-pub fn Box.with_pad_all(b: ui.Box, pt: f32) -> ui.Box { ui.Box.with_pad(b, ui.Insets.all(pt)) }
-
-/// Sets symmetric horizontal and vertical padding (`Insets.specified = true`).
-@budget(max_heap_allocs: 0)
-pub fn Box.with_pad_xy(b: ui.Box, x: f32, y: f32) -> ui.Box { ui.Box.with_pad(b, ui.Insets.xy(x, y)) }
 
 namespace ui.engine
 
@@ -1111,13 +1017,6 @@ priv fn push_style_reserved(d: ui.engine.Decl, i: u64, mut dst: Vec<ui.Style>) {
     let slot = d.style[i].to_u64()
     let at = dst.len()
     std.buf.copy_from_slice(mut dst.items, at, d.styles, slot, 1u64)
-}
-
-/// Appends node `i`'s `ui.Style` directly into `dst`, reserving one slot first.
-@inline
-fn Decl.push_style_of(d: ui.engine.Decl, i: u64, mut dst: Vec<ui.Style>) {
-    dst.reserve(1u64)
-    push_style_reserved(d, i, mut dst)
 }
 
 /// Returns whether node `i` clips its children without materializing a full `ui.Style`.
@@ -1693,7 +1592,6 @@ pub fn Frame.new<Msg>(cap: u64, vw: f32, vh: f32) -> ui.engine.Frame<Msg> {
         ran: Vec.with_capacity<ui.engine.Phase>(if cap == 0u64 { 0u64 } else { 4u64 })
     }
 }
-
 
 namespace ui.engine
 

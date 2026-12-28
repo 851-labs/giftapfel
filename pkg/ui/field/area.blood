@@ -210,22 +210,6 @@ pub fn TextArea.reset(mut a: TextArea, text: str) {
     a.press = .None
 }
 
-/// Puts this editor in the place of `from`, where the same node draws it: another draft in the same
-/// field. It has the keyboard if `from` had it. An unfinished text of the input method stays in `from`.
-pub fn TextArea.take_over(mut a: TextArea, mut from: TextArea) {
-    from.take_marked()
-    a.epoch = from.epoch
-    a.beat = std.num.max(a.beat, from.beat)
-    a.bar_n = std.num.max(a.bar_n, from.bar_n) + 1u64
-    a.bar = false
-    a.focused = from.focused
-    a.press = .None
-    from.focused = false
-    from.press = .None
-    a.drop = std.mem.replace(mut from.drop, .None)
-    a.wake()
-}
-
 priv fn TextArea.remember(mut a: TextArea, run: AreaRun) {
     if a.run == run && !(run is .None) { return }
     a.past.push(AreaPast { text: a.text.clone(), anchor: a.anchor, head: a.head })

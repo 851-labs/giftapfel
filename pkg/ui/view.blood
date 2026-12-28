@@ -135,11 +135,6 @@ pub fn Scene.new<Msg>(vw: f32, vh: f32) -> ui.Scene<Msg> {
     ui.Scene.open<Msg>(64u64, vw, vh)
 }
 
-/// Opens a window with id `window` of `vw` by `vh` and the default initial node capacity (64).
-pub fn Scene.new_in<Msg>(window: u64, vw: f32, vh: f32) -> ui.Scene<Msg> {
-    ui.Scene.open_in<Msg>(window, 64u64, vw, vh)
-}
-
 /// Creates a `View` of `vw` by `vh` with the default initial node capacity (64).
 pub fn View.empty<Msg>(vw: f32, vh: f32) -> ui.View<Msg> {
     ui.View.new<Msg>(64u64, vw, vh)
@@ -718,36 +713,15 @@ pub fn View.open_row<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box) -> ui.Group 
     open_box_id(mut v, id, ui.engine.Kind.Row { align: b.align }, b.gap, b)
 }
 
-/// Opens a row keyed by a byte slice without allocating a `str`. Close with `View.end`.
-/// Produces the identical `Id` as [[View.open_row]] for identical UTF-8 bytes.
-pub fn View.open_row_bytes<Msg>(mut v: ui.View<Msg>, key: [u8], b: ui.Box) -> ui.Group {
-    let id = scope_id(v).child_bytes(key)
-    open_box_id(mut v, id, ui.engine.Kind.Row { align: b.align }, b.gap, b)
-}
-
 /// Opens a vertical column. Close with `View.end`.
 pub fn View.open_col<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box) -> ui.Group {
     let id = scope_id(v).child(key)
     open_box_id(mut v, id, ui.engine.Kind.Col { align: b.align }, b.gap, b)
 }
 
-/// Opens a vertical column keyed by a byte slice without allocating a `str`. Close with `View.end`.
-/// Produces the identical `Id` as [[View.open_col]] for identical UTF-8 bytes.
-pub fn View.open_col_bytes<Msg>(mut v: ui.View<Msg>, key: [u8], b: ui.Box) -> ui.Group {
-    let id = scope_id(v).child_bytes(key)
-    open_box_id(mut v, id, ui.engine.Kind.Col { align: b.align }, b.gap, b)
-}
-
 /// Opens a stack whose children lay over each other, back to front in declaration order. Close with `View.end`.
 pub fn View.open_stack<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box) -> ui.Group {
     let id = scope_id(v).child(key)
-    open_box_id(mut v, id, ui.engine.Kind.Stack, 0.0, b)
-}
-
-/// Opens a stack keyed by a byte slice without allocating a `str`. Close with `View.end`.
-/// Produces the identical `Id` as [[View.open_stack]] for identical UTF-8 bytes.
-pub fn View.open_stack_bytes<Msg>(mut v: ui.View<Msg>, key: [u8], b: ui.Box) -> ui.Group {
-    let id = scope_id(v).child_bytes(key)
     open_box_id(mut v, id, ui.engine.Kind.Stack, 0.0, b)
 }
 
@@ -792,15 +766,6 @@ pub fn View.row<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, body: |mut ui.Vie
     if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
 }
 
-/// Declares a scoped row keyed by a byte slice without allocating a `str`.
-/// Produces the identical `Id` as [[View.row]] for identical UTF-8 bytes.
-@inline
-pub fn View.row_bytes<Msg>(mut v: ui.View<Msg>, key: [u8], b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g: ui.Group = v.open_row_bytes(key, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
 /// Declares a scoped vertical column.
 /// During scratch event probes, container `body` closures outside the target's ancestor path
 /// (or after the probe is answered) are skipped; use explicit `open_*`/`end` when a probe must
@@ -812,28 +777,10 @@ pub fn View.col<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, body: |mut ui.Vie
     if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
 }
 
-/// Declares a scoped vertical column keyed by a byte slice without allocating a `str`.
-/// Produces the identical `Id` as [[View.col]] for identical UTF-8 bytes.
-@inline
-pub fn View.col_bytes<Msg>(mut v: ui.View<Msg>, key: [u8], b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g: ui.Group = v.open_col_bytes(key, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
 /// Declares a scoped stack whose children lay over each other, back to front in declaration order.
 @inline
 pub fn View.stack<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
     let g: ui.Group = v.open_stack(key, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares a scoped stack keyed by a byte slice without allocating a `str`.
-/// Produces the identical `Id` as [[View.stack]] for identical UTF-8 bytes.
-@inline
-pub fn View.stack_bytes<Msg>(mut v: ui.View<Msg>, key: [u8], b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g: ui.Group = v.open_stack_bytes(key, b)
     defer v.end(move g)
     if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
 }
@@ -862,38 +809,6 @@ pub fn View.col_ix<Msg>(mut v: ui.View<Msg>, ix: u64, b: ui.Box, body: |mut ui.V
     if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
 }
 
-/// Declares a scoped repeated stack keyed by `ix` (same identity domain as `item`).
-@inline
-pub fn View.stack_ix<Msg>(mut v: ui.View<Msg>, ix: u64, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g: ui.Group = v.open_stack_ix(ix, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares a scoped repeated row keyed by `(name, ix)` (`v.id_at(name, ix)`) without allocating a key string.
-@inline
-pub fn View.row_at<Msg>(mut v: ui.View<Msg>, name: str, ix: u64, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g: ui.Group = v.open_row_at(name, ix, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares a scoped repeated column keyed by `(name, ix)` (`v.id_at(name, ix)`) without allocating a key string.
-@inline
-pub fn View.col_at<Msg>(mut v: ui.View<Msg>, name: str, ix: u64, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g: ui.Group = v.open_col_at(name, ix, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares a scoped repeated stack keyed by `(name, ix)` (`v.id_at(name, ix)`) without allocating a key string.
-@inline
-pub fn View.stack_at<Msg>(mut v: ui.View<Msg>, name: str, ix: u64, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let g: ui.Group = v.open_stack_at(name, ix, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
 /// Declares a scoped grid whose columns are `cols`, filled row by row.
 @inline
 pub fn View.grid<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, cols: [ui.GridTrack], body: |mut ui.View<Msg>| -> ()) {
@@ -908,124 +823,6 @@ pub fn View.list<Msg>(mut v: ui.View<Msg>, key: str, b: ui.Box, at: ui.ListAt, b
     let g: ui.Group = v.open_list(key, b, at)
     defer v.end(move g)
     if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares an auto-keyed vertical column with `w: .Fill, h: .Hug` and child spacing `gap`.
-@inline
-pub fn View.vstack<Msg>(mut v: ui.View<Msg>, gap: f32, body: |mut ui.View<Msg>| -> ()) {
-    let id = next_auto_id(mut v)
-    let g: ui.Group = open_box_id(mut v, id, ui.engine.Kind.Col { align: ui.Align.Start }, gap, ui.Box { w: .Fill, h: .Hug, gap })
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares an auto-keyed horizontal row with `w: .Fill, h: .Hug, align: .Center` and child spacing `gap`.
-@inline
-pub fn View.hstack<Msg>(mut v: ui.View<Msg>, gap: f32, body: |mut ui.View<Msg>| -> ()) {
-    let id = next_auto_id(mut v)
-    let g: ui.Group = open_box_id(mut v, id, ui.engine.Kind.Row { align: .Center }, gap, ui.Box { w: .Fill, h: .Hug, gap, align: .Center })
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares an auto-keyed stack with `w: .Fill, h: .Fill`.
-@inline
-pub fn View.zstack<Msg>(mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
-    let id = next_auto_id(mut v)
-    let g: ui.Group = open_box_id(mut v, id, ui.engine.Kind.Stack, 0.0, ui.Box { w: .Fill, h: .Fill })
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares an auto-keyed vertical column configured by `b`.
-@inline
-pub fn View.vstack_box<Msg>(mut v: ui.View<Msg>, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let id = next_auto_id(mut v)
-    let g: ui.Group = open_box_id(mut v, id, ui.engine.Kind.Col { align: b.align }, b.gap, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares an auto-keyed horizontal row configured by `b`.
-@inline
-pub fn View.hstack_box<Msg>(mut v: ui.View<Msg>, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let id = next_auto_id(mut v)
-    let g: ui.Group = open_box_id(mut v, id, ui.engine.Kind.Row { align: b.align }, b.gap, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares an auto-keyed stack configured by `b`.
-@inline
-pub fn View.zstack_box<Msg>(mut v: ui.View<Msg>, b: ui.Box, body: |mut ui.View<Msg>| -> ()) {
-    let id = next_auto_id(mut v)
-    let g: ui.Group = open_box_id(mut v, id, ui.engine.Kind.Stack, 0.0, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v) }
-}
-
-/// Declares a scoped vertical column, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.col_ctx<Msg, C>(mut v: ui.View<Msg>, key: str, b: ui.Box, ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_col(key, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
-}
-
-/// Declares a scoped row, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.row_ctx<Msg, C>(mut v: ui.View<Msg>, key: str, b: ui.Box, ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_row(key, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
-}
-
-/// Declares a scoped stack, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.stack_ctx<Msg, C>(mut v: ui.View<Msg>, key: str, b: ui.Box, ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_stack(key, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
-}
-
-/// Declares a scoped scrollable vertical column, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.scroll_ctx<Msg, C>(mut v: ui.View<Msg>, key: str, b: ui.Box, ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_scroll(key, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
-}
-
-/// Declares a scoped grid whose columns are `cols`, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.grid_ctx<Msg, C>(mut v: ui.View<Msg>, key: str, b: ui.Box, cols: [ui.GridTrack], ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_grid(key, b, cols)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
-}
-
-/// Declares a scoped repeated column keyed by `ix`, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.col_ix_ctx<Msg, C>(mut v: ui.View<Msg>, ix: u64, b: ui.Box, ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_col_ix(ix, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
-}
-
-/// Declares a scoped repeated row keyed by `ix`, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.row_ix_ctx<Msg, C>(mut v: ui.View<Msg>, ix: u64, b: ui.Box, ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_row_ix(ix, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
-}
-
-/// Declares a scoped repeated stack keyed by `ix`, forwarding borrowed context `ctx` into `body`.
-@inline
-pub fn View.stack_ix_ctx<Msg, C>(mut v: ui.View<Msg>, ix: u64, b: ui.Box, ctx: C, body: |mut ui.View<Msg>, C| -> ()) {
-    let g: ui.Group = v.open_stack_ix(ix, b)
-    defer v.end(move g)
-    if !v.is_probe || ui.engine.probe_enter(v) { body(mut v, ctx) }
 }
 
 /// Declares a memoized vertical column keyed by `key`, rebuilding when `rev` changes.
@@ -1553,14 +1350,6 @@ pub fn View.item<Msg>(mut v: ui.View<Msg>, ix: u64, text: str, font: ui.Font) {
     let _ = put_id(mut v, id, ui.engine.Kind.Text, ui.Sizing.Fill, ui.Sizing.Hug, 0.0, Option<u32>.None, text, font)
 }
 
-/// Like `View.item`, attaching `style` (and reading `font` from it) upfront.
-pub fn View.item_styled<Msg>(mut v: ui.View<Msg>, ix: u64, text: str, style: ui.StyleId) {
-    let id = scope_id(v).index(ix)
-    let slot = resolve_style_slot(v.decl, style)
-    let font = v.decl.styles[slot.to_u64()].font
-    let _ = put_id_styled(mut v, id, ui.engine.Kind.Text, ui.Sizing.Fill, ui.Sizing.Hug, 0.0, Option<u32>.None, text, font, slot)
-}
-
 /// A button that sends `msg` when a press is released over it, or on Enter or Space while it has focus.
 pub fn View.button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
     v.button_box(key, label, .Hug, .Hug, ui.StyleId.none(), move msg)
@@ -1569,22 +1358,6 @@ pub fn View.button<Msg>(mut v: ui.View<Msg>, key: str, label: str, move msg: Msg
 /// Like `View.button`, attaching `style` (and its `font`) upfront.
 pub fn View.button_styled<Msg>(mut v: ui.View<Msg>, key: str, label: str, style: ui.StyleId, move msg: Msg) {
     v.button_box(key, label, .Hug, .Hug, style, move msg)
-}
-
-/// Auto-keyed button that sends `msg` when activated.
-pub fn View.action<Msg>(mut v: ui.View<Msg>, label: str, move msg: Msg) {
-    v.action_styled(label, ui.StyleId.none(), move msg)
-}
-
-/// Like `View.action`, attaching `style` (and its `font`) upfront.
-pub fn View.action_styled<Msg>(mut v: ui.View<Msg>, label: str, style: ui.StyleId, move msg: Msg) {
-    v.decl.has_routes = true
-    let at = v.msgs.len().to_u32()
-    v.msgs.push(move msg)
-    let id = next_auto_id(mut v)
-    let slot = resolve_style_slot(v.decl, style)
-    let font = v.decl.styles[slot.to_u64()].font
-    let _ = put_id_styled(mut v, id, .Button, .Hug, .Hug, 0.0, .Some(at), label, font, slot)
 }
 
 /// Like `View.text_box`, but the entire assigned box is the press and accessibility target.
@@ -1850,32 +1623,6 @@ pub fn View.on_input<Msg>(mut v: ui.View<Msg>, send: |move ui.InputEvent| -> ui.
             }
         }
     }
-}
-
-/// A headless toggle switch exposing `Role.Switch` and `CHECKED` state; sends
-/// `on_toggle(!checked)` when activated by pointer press, Enter or Space, or accessibility press.
-pub fn View.toggle<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, on_toggle: fn(bool) -> Msg) {
-    v.toggle_styled(key, label, checked, ui.StyleId.none(), on_toggle)
-}
-
-/// Like `View.toggle`, attaching `style` (and its `font`) upfront.
-pub fn View.toggle_styled<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, style: ui.StyleId, on_toggle: fn(bool) -> Msg) {
-    v.button_styled(key, label, style, on_toggle(!checked))
-    v.describe_switch(checked)
-}
-
-/// Same as `View.toggle`, accepting an inline or capturing closure instead of a `fn` pointer.
-@inline
-pub fn View.toggle_on<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, on_toggle: |bool| -> Msg) {
-    v.button(key, label, on_toggle(!checked))
-    v.describe_switch(checked)
-}
-
-/// Like `View.toggle_on`, attaching `style` (and its `font`) upfront.
-@inline
-pub fn View.toggle_on_styled<Msg>(mut v: ui.View<Msg>, key: str, label: str, checked: bool, style: ui.StyleId, on_toggle: |bool| -> Msg) {
-    v.button_styled(key, label, style, on_toggle(!checked))
-    v.describe_switch(checked)
 }
 
 namespace ui.engine
@@ -2986,23 +2733,6 @@ pub fn View.canvas_static<Msg>(
     for ci in c0..v.decl.canvases.len() { v.decl.canvases[ci].pure = true }
 }
 
-/// Like `View.canvas_static`, attaching `style` upfront.
-@inline
-pub fn View.canvas_static_styled<Msg>(
-    mut v: ui.View<Msg>,
-    key: str,
-    size: ui.Size,
-    style: ui.StyleId,
-    paint: |mut ui.canvas.Ctx| -> (),
-) {
-    let box = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, size.w, size.h), 0u64)
-    if !v.is_probe { paint(mut box) }
-    let (node, from) = ui.canvas_begin_styled(mut v, key, size, style)
-    let c0 = v.decl.canvases.len()
-    ui.canvas_finish(mut v.decl, node, from, box)
-    for ci in c0..v.decl.canvases.len() { v.decl.canvases[ci].pure = true }
-}
-
 /// A box `size` points large showing the uploaded image `image` stretched over it; it moves,
 /// clips and fades like any other node.
 pub fn View.image<Msg>(mut v: ui.View<Msg>, key: str, size: ui.Size, image: ui.ImageId) {
@@ -3050,8 +2780,6 @@ pub fn View.system_symbol<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, box_p
 pub fn View.system_symbol_styled<Msg>(mut v: ui.View<Msg>, key: str, symbol: str, box_pt: f32, pt_size: f32, weight: u8, tint: ui.IconTint, style: ui.StyleId) {
     v.icon_styled(key, symbol, ui.Size { w: box_pt, h: box_pt }, ui.IconSpec { kind: ui.IconKind.Symbol, weight, pt_size, tint }, style)
 }
-
-
 
 /// Sends `msg` when `key` is pressed with exactly `mods` held. Key order is matching `View.on_key`
 /// on the focused node, then non-`Hotkey` `View.on_input` (unless it returns `.Pass`), then an
@@ -3176,16 +2904,6 @@ pub fn View.decorative<Msg>(mut v: ui.View<Msg>) {
     })
     v.memo_edit(node.to_u64())
 }
-
-/// Tells a screen reader that the target node is number `pos`, from 1, of `count`. The rows of `v.list` say so
-/// by themselves.
-pub fn View.describe_place<Msg>(mut v: ui.View<Msg>, pos: u64, count: u64) {
-    let .Some(node) = last_scoped_node(v) else { return }
-    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark {
-        node, place: .Some((pos.to_u32(), count.to_u32())), flags: 0u8, value_at: 0u32, value_len: 0u32
-    })
-    v.memo_edit(node.to_u64())
-}
 /// Makes the target row of a list one that VoiceOver's rotor for that list stops at. The rotor has the list's name.
 pub fn View.describe_stop<Msg>(mut v: ui.View<Msg>) {
     let .Some(node) = last_scoped_node(v) else { return }
@@ -3270,13 +2988,6 @@ pub fn View.moves_window<Msg>(mut v: ui.View<Msg>) {
     v.memo_edit(node.to_u64())
 }
 
-/// The value a drag on the target control starts from. Its events carry it as `from`.
-pub fn View.drag_from<Msg>(mut v: ui.View<Msg>, value: f32) {
-    let .Some(node) = last_scoped_node(v) else { return }
-    ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, drag_from: .Some(value), flags: 0u8, value_at: 0u32, value_len: 0u32 })
-    v.memo_edit(node.to_u64())
-}
-
 priv fn push_describe_mark<Msg>(mut v: ui.View<Msg>, node: u32, flags: u8, value_at: u32, value_len: u32) {
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node, flags, value_at, value_len })
     v.memo_edit(node.to_u64())
@@ -3289,14 +3000,6 @@ pub fn View.describe<Msg>(mut v: ui.View<Msg>, flags: u8, value: str) {
     let .Some(node) = last_scoped_node(v) else { return }
     let at = v.decl.bytes.len().to_u32()
     std.buf.push_str(mut v.decl.bytes.items, value)
-    push_describe_mark(mut v, node, flags, at, value.len().to_u32())
-}
-
-/// Like `View.describe`, copying a UTF-8 byte slice directly into `Decl.bytes` in bulk.
-pub fn View.describe_bytes<Msg>(mut v: ui.View<Msg>, flags: u8, value: [u8]) {
-    let .Some(node) = last_scoped_node(v) else { return }
-    let at = v.decl.bytes.len().to_u32()
-    v.decl.bytes.push_bytes(value)
     push_describe_mark(mut v, node, flags, at, value.len().to_u32())
 }
 

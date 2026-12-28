@@ -219,12 +219,3 @@ pub fn View.paint_text<Msg>(mut v: ui.View<Msg>, text: str, mark: ui.PaintText) 
     }
     true
 }
-
-/// Reserve `Decl.paint_texts` on both the active declaration and the draft buffer.
-pub fn Scene.reserve_paint_text<Msg>(mut w: ui.Scene<Msg>, count: u64) {
-    let a = w.slab.v.decl.paint_texts.len()
-    if count > a { w.slab.v.decl.paint_texts.reserve(count - a) }
-    let b = w.draft.decl.paint_texts.len()
-    if count > b { w.draft.decl.paint_texts.reserve(count - b) }
-    if count > w.sidecars.paint_texts { w.sidecars.paint_texts = count }
-}

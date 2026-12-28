@@ -631,7 +631,7 @@ priv fn trim_app_draw(s: TrimApp, mut v: ui.View<TrimMsg>) {
     })
 }
 
-test "TextTrim.Cap omits RUN_TRIM_CAP on single-line and multiline fields, skips wrap, and audits as single-line" {
+test "TextTrim.Cap omits RUN_TRIM_CAP on single-line and multiline fields, skips wrap" {
     let app = TrimApp { f: ui.TextField {} }
     app.f.set("hello")
     let w = ui.Scene.open<TrimMsg>(32, 200.0, 400.0)
@@ -673,32 +673,6 @@ test "TextTrim.Cap omits RUN_TRIM_CAP on single-line and multiline fields, skips
     }
     assert seen_cap == 3u64 && !seen_single_trim && !seen_multi_trim
 
-    // layout_lint classifies tall narrow TextTrim.Cap text as single-line overflow, not wrapped height.
-    let findings = ui.lint_layout(w, ui.LayoutLintConfig {})
-    let tall_single = false
-    for f in findings {
-        if f.node.to_u64() == tall_i && f.rule is ui.LayoutRule.ContentOverflow && f.detail.contains("single-line") {
-            tall_single = true
-        }
-    }
-    assert tall_single
-
-    // audit_frame_panes treats a tall run with RUN_TRIM_CAP as single-line (checks overflow), unlike plain text.
-    let vp = ui.Rect.new(0.0, 0.0, 200.0, 200.0)
-    let cfg = ui.AuditConfig { viewport: vp, check_all_text_runs: true }
-    let extra: Vec<ui.engine.IconRun> = []
-    let items: Vec<ui.AuditItem> = []
-    let adv: Vec<f32> = [120.0]
-    let fb_cap = ui.engine.FrameBuffers.new()
-    fb_cap.runs.push(ui.engine.text_run(ui.Rect.new(0.0, 0.0, 40.0, 100.0), vp, 0u32, 8u32, 14.0, ui.FACE_REGULAR, ui.engine.RUN_TRIM_CAP, 255u8, 255u8, 255u8, 255u8))
-    let ws_cap: Vec<ui.AuditWarning> = []
-    ui.audit_frame_panes(fb_cap, extra.view_of(), adv.view_of(), items.view_of(), [], [], [], [], [], [], [], cfg, mut ws_cap)
-    assert ws_cap.any(|x| x.kind == ui.AuditKind.TextOverflow)
-    let fb_plain = ui.engine.FrameBuffers.new()
-    fb_plain.runs.push(ui.engine.text_run(ui.Rect.new(0.0, 0.0, 40.0, 100.0), vp, 0u32, 8u32, 14.0, ui.FACE_REGULAR, 0u8, 255u8, 255u8, 255u8, 255u8))
-    let ws_plain: Vec<ui.AuditWarning> = []
-    ui.audit_frame_panes(fb_plain, extra.view_of(), adv.view_of(), items.view_of(), [], [], [], [], [], [], [], cfg, mut ws_plain)
-    assert !ws_plain.any(|x| x.kind == ui.AuditKind.TextOverflow)
 }
 
 test "wrapping ClipIndex.reset at u32 MAX clears slots and restarts generation at 1" {

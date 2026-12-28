@@ -31,25 +31,6 @@ pub fn Pt.dist(a: ui.canvas.Pt, b: ui.canvas.Pt) -> f32 {
     std.f32.sqrt(dx * dx + dy * dy)
 }
 
-/// Shifts `p` by `(dx, dy)`.
-pub fn Pt.translate(p: ui.canvas.Pt, dx: f32, dy: f32) -> ui.canvas.Pt {
-    ui.canvas.Pt { x: p.x + dx, y: p.y + dy }
-}
-
-/// Rotates `p` around `center` by `rad` radians (matching `Ctx.arc`'s `(cos, sin)` orientation).
-pub fn Pt.rotate(p: ui.canvas.Pt, center: ui.canvas.Pt, rad: f32) -> ui.canvas.Pt {
-    let dx: f32 = p.x - center.x
-    let dy: f32 = p.y - center.y
-    let c: f32 = std.f32.cos(rad)
-    let s: f32 = std.f32.sin(rad)
-    ui.canvas.Pt { x: center.x + dx * c - dy * s, y: center.y + dx * s + dy * c }
-}
-
-/// Scales `p` about `center` by `(sx, sy)`.
-pub fn Pt.scale(p: ui.canvas.Pt, center: ui.canvas.Pt, sx: f32, sy: f32) -> ui.canvas.Pt {
-    ui.canvas.Pt { x: center.x + (p.x - center.x) * sx, y: center.y + (p.y - center.y) * sy }
-}
-
 /// How a stroke moves with the frame's present time once it is drawn, read again on every frame
 /// (`Paint` frames too, with no `draw`). Every motion is a function of the absolute time, so a
 /// rebuild in the middle of one never restarts it.
@@ -711,11 +692,6 @@ pub fn shifted(st: ui.engine.StrokeInst, dx: f32, dy: f32) -> ui.engine.StrokeIn
 
 namespace ui
 
-priv const TIME_NS_PER_SEC_F64: f64 = 1_000_000_000.0
-priv const TIME_NS_PER_MS_F64: f64 = 1_000_000.0
-/// Largest `f32` strictly below `1.0` (`1 - 2^-24`), keeping `Time.cycle_ns` inside `[0.0, 1.0)`.
-priv const TIME_CYCLE_MAX_F32: f32 = 0.99999994
-
 /// Frame timestamp in monotonic nanoseconds passed to `View.canvas` painters.
 @derive(Copy, Eq, Show)
 pub struct Time {
@@ -726,32 +702,6 @@ pub struct Time {
 pub fn Time.from_ns(ns: u64) -> ui.Time {
     ui.Time { ns }
 }
-
-/// Converts `t` to fractional seconds.
-pub fn Time.seconds(t: ui.Time) -> f64 {
-    t.ns.to_f64() / TIME_NS_PER_SEC_F64
-}
-
-/// Converts `t` to fractional milliseconds.
-pub fn Time.millis(t: ui.Time) -> f64 {
-    t.ns.to_f64() / TIME_NS_PER_MS_F64
-}
-
-/// Repeating phase in `[0.0, 1.0)` over `period_ns`. Returns `0.0` when `period_ns == 0`.
-pub fn Time.cycle_ns(t: ui.Time, period_ns: u64) -> f32 {
-    if period_ns == 0u64 { return 0.0 }
-    let rem: u64 = t.ns % period_ns
-    let v: f32 = (rem.to_f64() / period_ns.to_f64()).to_f32()
-    if v >= 1.0 { TIME_CYCLE_MAX_F32 } else { v }
-}
-
-/// Repeating phase in `[0.0, 1.0)` over `period_ms`, saturating to `u64.MAX` ns on overflow.
-/// Returns `0.0` when `period_ms == 0`.
-pub fn Time.cycle_ms(t: ui.Time, period_ms: u64) -> f32 {
-    if period_ms == 0u64 { return 0.0 }
-    ui.Time.cycle_ns(t, std.u64.saturating_mul(period_ms, 1_000_000u64))
-}
-
 
 namespace ui.canvas
 

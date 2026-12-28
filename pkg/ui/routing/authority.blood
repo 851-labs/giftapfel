@@ -669,16 +669,6 @@ pub fn Scene.release_occluded<Msg>(mut w: Scene<Msg>) -> bool {
     ui.engine.release_occluded_focus(w.slab.v.decl, w.slab.shown, mut w.eph)
 }
 
-/// Remove capture, hover and focus synchronously (unmounted/retired or occluded
-/// by an active modal backdrop). Prefer `release_unmounted` before `commit` and
-/// `release_occluded` right after `commit`.
-@budget(max_heap_allocs: 0)
-pub fn Scene.release_stale<Msg>(mut w: Scene<Msg>) {
-    let _ = w.release_unmounted()
-    let _ = w.release_occluded()
-}
-
-
 namespace ui.engine
 
 /// Fold explicit command disables into the declaration once. Hit, focus and

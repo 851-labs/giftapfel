@@ -22,10 +22,6 @@ priv fn box_app_draw(s: BoxApp, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn box_app_on(mut _s: BoxApp, move _msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
-    cmds
-}
-
 @budget(max_heap_allocs: 0)
 priv fn check_scene_queries_zero_alloc(w: ui.Scene<Msg>, chip_id: ui.Id, list_id: ui.Id) needs { std.r#test.Asserts } {
     assert w.rect_of(ui.Id.none()) is .None
@@ -98,50 +94,4 @@ test "Scene.step_host_deferred and step_host_with_deferred skip encoding until W
         assert !(k4 is .Idle)
         assert sh.core.fb.quads.len() == prev_quads
     }
-}
-
-test "Scene owns ui.motion.Clock synced from ticks and rebase_clock without perturbing now_ns or prefer" {
-    let app = BoxApp {}
-    let w = ui.Scene.open<Msg>(16, 200.0, 120.0)
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, box_app_draw)
-    assert w.now_ns == 0u64 && w.clock().now_ns() == 0u64 && !w.clock().is_paused() && w.clock().scale_milli() == 1000u32
-
-    // Prior Tick(0) followed by rebase_clock anchors raw time without jumping the motion clock.
-    w.input_with(mut app, ui.Input.Tick { now_ns: 0u64 }, box_app_draw, box_app_on)
-    let t0: u64 = 50_000_000_000u64
-    w.rebase_clock(t0)
-    assert w.now_ns == t0 && w.clock().now_ns() == 0u64 && !w.clock().is_paused()
-
-    // Forward tick advances clock; backward tick does not rewind it.
-    w.input_with(mut app, ui.Input.Tick { now_ns: t0 + 10_000_000u64 }, box_app_draw, box_app_on)
-    assert w.clock().now_ns() == 10_000_000u64
-    w.input_with(mut app, ui.Input.Tick { now_ns: t0 + 5_000_000u64 }, box_app_draw, box_app_on)
-    assert w.clock().now_ns() == 10_000_000u64
-
-    // Pause, step while paused, resume without jump, and toggle.
-    w.pause_motion()
-    assert w.clock().is_paused() && w.clock().is_frozen()
-    w.input_with(mut app, ui.Input.Tick { now_ns: t0 + 20_000_000u64 }, box_app_draw, box_app_on)
-    assert w.clock().now_ns() == 10_000_000u64
-    assert w.step_motion(16_666_667u64) == 26_666_667u64
-    assert w.clock().now_ns() == 26_666_667u64
-    w.resume_motion()
-    assert !w.clock().is_paused()
-    w.input_with(mut app, ui.Input.Tick { now_ns: t0 + 25_000_000u64 }, box_app_draw, box_app_on)
-    assert w.clock().now_ns() == 31_666_667u64
-    w.toggle_motion()
-    assert w.clock().is_paused()
-    w.toggle_motion()
-    assert !w.clock().is_paused()
-
-    // Scale clamps and halves elapsed motion time; Scene.prefer stays independent.
-    w.set_motion_scale(500u32)
-    assert w.clock().scale_milli() == 500u32
-    w.input_with(mut app, ui.Input.Tick { now_ns: t0 + 35_000_000u64 }, box_app_draw, box_app_on)
-    assert w.clock().now_ns() == 36_666_667u64
-    w.set_motion_scale(999_999u32)
-    assert w.clock().scale_milli() == ui.motion.CLOCK_MAX_SCALE_MILLI
-    w.prefer(.Reduced)
-    assert w.motion.pref is .Reduced && w.clock().now_ns() == 36_666_667u64
 }

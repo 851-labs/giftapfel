@@ -1226,17 +1226,6 @@ priv fn diff(mut a: ui.engine.Access) {
     }
 }
 
-/// Updates the sync-deferral latch and returns its prior value. While deferred, `Access.sync`
-/// returns early without latching a skipped `laid_out = true`, so callers must run
-/// `Access.begin()`, `Access.sync(..., laid_out)`, and `Backend.access` after restoring deferral.
-@inline(always)
-@budget(max_heap_allocs: 0)
-pub fn Access.swap_defer_sync(mut a: ui.engine.Access, deferred: bool) -> bool {
-    let prev = a.defer_sync
-    a.defer_sync = deferred
-    prev
-}
-
 /// Empties the update at the start of every frame, so an idle frame reports nothing.
 @budget(max_heap_allocs: 0)
 pub fn Access.begin(mut a: ui.engine.Access) {

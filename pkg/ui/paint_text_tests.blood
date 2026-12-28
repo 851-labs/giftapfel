@@ -6,8 +6,6 @@ namespace ui.paint_text_tests
 @derive(Copy)
 priv struct EmptyApp {}
 
-priv fn empty_app_draw(_s: EmptyApp, mut _v: ui.View<u64>) {}
-
 priv fn white() -> ui.Color { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) }
 priv fn black() -> ui.Color { ui.Color.srgb(0u8, 0u8, 0u8, 1.0) }
 priv fn mono14() -> ui.Font { ui.Font.sized(14.0, ui.FACE_MONO) }
@@ -68,7 +66,6 @@ test "View.paint_text rejects outside group, after child, and invalid inputs" {
 
 test "View.paint_text encodes TextRun fields, polarity, shift, pin, and draw order" {
     let w = ui.Scene.new<u64>(160.0, 40.0)
-    w.reserve_paint_text(16u64)
     assert w.sidecars.paint_texts == 16u64
 
     let fb = step_encode(mut w, |_s, mut v| {
@@ -172,7 +169,7 @@ test "View.paint_text handles 1000 dense runs with 1 retained node and memo repl
     assert fbm.runs.len() == 3u64
     assert run_text(wm.slab.v.decl.bytes.view_of(), fbm.runs[2u64]) == "memo-hello"
 
-    // Light backdrop resolves RUN_ON_LIGHT; off-clip mark is culled; trim resets paint_texts cap.
+    // Light backdrop resolves RUN_ON_LIGHT; off-clip mark is culled.
     let wl = ui.Scene.new<u64>(200.0, 100.0)
     let fbl = step_encode(mut wl, |_s, mut v| {
         let light_bg = v.style(ui.Style { bg: .Some(white()), clip_children: true })
@@ -184,14 +181,8 @@ test "View.paint_text handles 1000 dense runs with 1 retained node and memo repl
     assert fbl.runs.len() == 1u64
     assert (fbl.runs[0u64].align & ui.engine.RUN_ON_LIGHT) != 0u8
     assert run_text(wl.slab.v.decl.bytes.view_of(), fbl.runs[0u64]) == "dark"
-    wl.invalidate()
-    let _ = step_encode(mut wl, |_s, mut v| {
-        v.stack("box", ui.Box { w: .Fixed { pt: 60.0 }, h: .Fixed { pt: 20.0 } }, |mut _v| {})
-    })
-    wl.trim()
-    assert wl.sidecars.paint_texts == 0u64
-}
 
+}
 
 priv fn scale_draw(_s: EmptyApp, mut v: ui.View<u64>) {
     let st = v.style(ui.Style { scale: 0.5, anchor_x: 0.0, anchor_y: 0.0 })

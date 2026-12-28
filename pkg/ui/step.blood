@@ -322,47 +322,6 @@ pub fn Scene.prefer<Msg>(mut w: ui.Scene<Msg>, pref: ui.MotionPref) {
     w.motion.restrict(pref)
 }
 
-/// Returns a copy of the scene's motion clock, driven by `Input.Tick` and anchored by
-/// `Scene.rebase_clock` for app-owned `ui.motion` tracks. Internal `Tracks` (`w.motion`),
-/// `Cmds.after` timers, and scroll still sample `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
-pub fn Scene.clock<Msg>(w: ui.Scene<Msg>) -> ui.motion.Clock { w.clock }
-
-/// Pauses the scene's motion clock without jumping when resumed.
-/// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
-/// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
-/// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
-pub fn Scene.pause_motion<Msg>(mut w: ui.Scene<Msg>) { w.clock.pause() }
-
-/// Resumes the scene's motion clock at its current scale.
-/// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
-/// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
-/// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
-pub fn Scene.resume_motion<Msg>(mut w: ui.Scene<Msg>) { w.clock.resume() }
-
-/// Toggles the scene's motion clock between paused and running.
-/// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
-/// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
-/// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
-pub fn Scene.toggle_motion<Msg>(mut w: ui.Scene<Msg>) { w.clock.toggle() }
-
-/// Sets the scene's motion clock speed in thousandths (`1000` = `1x`, `0` = halted), clamped to `100_000`.
-/// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
-/// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
-/// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
-pub fn Scene.set_motion_scale<Msg>(mut w: ui.Scene<Msg>, scale_milli: u32) { w.clock.set_scale(scale_milli) }
-
-/// Explicitly steps the scene's motion clock by `dt_ns` (even while paused) and returns its new time.
-/// Affects only `Scene.clock()` (driven by `Input.Tick` / `rebase_clock` for app-owned
-/// `ui.motion` tracks); internal `Tracks` (`w.motion`), `Cmds.after` timers, and scroll
-/// continue sampling `w.now_ns` until wired in a follow-up.
-@budget(max_heap_allocs: 0)
-pub fn Scene.step_motion<Msg>(mut w: ui.Scene<Msg>, dt_ns: u64) -> u64 { w.clock.step(dt_ns) }
-
 /// Whether the shell must request the very next display refresh immediately: a frame is pending,
 /// a spring or scroll track is moving, or a canvas stroke drifts, or a deferred pointer-leave probe
 /// is queued. Unlike `wants_frame`, this stays
@@ -398,14 +357,6 @@ pub fn Scene.invalidate<Msg>(mut w: ui.Scene<Msg>) {
     w.hover_only_paint = false
     w.staged = false
     w.pending = w.pending.join(.Rebuild { cause: .Msg })
-}
-
-/// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood):
-/// advances `trim_gen` when `Scene.trim` shrinks rotating sidecars.
-@budget(max_heap_allocs: 0)
-fn Scene.note_trim<Msg>(mut w: ui.Scene<Msg>) {
-    w.hover_only_paint = false
-    w.trim_gen = w.trim_gen.wrapping_add(1u64)
 }
 
 /// Interns `s` into the scene's current declaration palette (`w.slab.v`), returning a `StyleId`
@@ -981,13 +932,6 @@ fn retry_unpruned_probe<Msg>(mut w: Scene<Msg>) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn Scene.is_dragging<Msg>(w: Scene<Msg>) -> bool {
     w.eph.drag is .Some(_)
-}
-
-/// Internal to `pkg/ui`: true when either a `View.on_drag` gesture or a `View.on_input`
-/// pointer capture is currently active on `w`.
-@budget(max_heap_allocs: 0)
-fn Scene.has_pointer_capture<Msg>(w: Scene<Msg>) -> bool {
-    w.eph.drag is .Some(_) || w.eph.input_grip is .Some(_)
 }
 
 /// Internal to `pkg/ui`: returns `id` only when the pointer can hover, else `ui.Id.none()`.
@@ -3856,13 +3800,6 @@ pub fn Scene.dispatch_pick_with<A, Msg: std.Clone + std.Storable>(
     done = true
 }
 
-/// Dispatch only a confirmed declaration's message, after live admission.
-/// No lookup ever interprets a displayed node in the current declaration.
-pub fn Scene.dispatch_pick<A: App<Msg>, Msg: std.Clone>(mut w: Scene<Msg>, mut app: A, p: ui.authority.Pick) {
-    let (drv, pump) = ui.engine.InputDriver.begin_pick(mut w, p)
-    pump_input_app(mut w, mut app, mut drv, move pump)
-}
-
 /// Internal to `pkg/ui`: starts a scratch single-line field edit request if `id` is admitted.
 fn begin_edit_field<Msg>(mut w: Scene<Msg>, id: ui.Id, change: ui.FieldChange) -> bool {
     w.hover_only_paint = false
@@ -3943,15 +3880,6 @@ pub fn Scene.edit_field_with<A, Msg: std.Clone + std.Storable>(
         }
     }
     done = true
-    drv.edited()
-}
-
-/// Bridge a single-line field constructor in the current image. The request
-/// is data only, already admitted by owner and epoch. Scratch owns its answer;
-/// it cannot change the frame's declaration, geometry, messages or focus.
-pub fn Scene.edit_field<A: App<Msg>, Msg: std.Clone>(mut w: Scene<Msg>, mut app: A, id: ui.Id, change: ui.FieldChange) -> bool {
-    let (drv, pump) = ui.engine.InputDriver.begin_edit(mut w, id, change)
-    pump_input_app(mut w, mut app, mut drv, move pump)
     drv.edited()
 }
 

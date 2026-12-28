@@ -697,26 +697,16 @@ test "messages that fail before anything is drawn do not lose where a spring was
     }
 }
 
-test "a handler that fails, or new code loaded, midway does not lose a slide" {
-    for reload in [false, true] {
-        let (w, s) = (opened(), Canvas {})
-        step_canvas(mut w, s)
-        w.input_with(mut s, .Tick { now_ns: MS }, draw_canvas, update_canvas)
-        ui.dispatch_with(mut w, mut s, .Toggle, draw_canvas, update_canvas)
-        if reload {
-            ask_canvas(mut w, mut s)
-            w.resume_morph([])
-            step_canvas(mut w, s)
-            // Again and again, with no frame in between.
-            for _ in 0..20u64 { w.resume_morph([]) }
-        } else {
-            let failed = try { ask_and_fail(mut w, mut s)?; false } catch { Boom {} => true }
-            assert failed && !w.staged
-        }
-        w.input_with(mut s, .Tick { now_ns: 60 * MS }, draw_canvas, update_canvas)
-        step_canvas(mut w, s)
-        assert side(w) > 0.0 && side(w) < WIDE && w.wants_frame_now()
-    }
+test "a handler that fails midway does not lose a slide" {
+    let (w, s) = (opened(), Canvas {})
+    step_canvas(mut w, s)
+    w.input_with(mut s, .Tick { now_ns: MS }, draw_canvas, update_canvas)
+    ui.dispatch_with(mut w, mut s, .Toggle, draw_canvas, update_canvas)
+    let failed = try { ask_and_fail(mut w, mut s)?; false } catch { Boom {} => true }
+    assert failed && !w.staged
+    w.input_with(mut s, .Tick { now_ns: 60 * MS }, draw_canvas, update_canvas)
+    step_canvas(mut w, s)
+    assert side(w) > 0.0 && side(w) < WIDE && w.wants_frame_now()
 }
 
 test "typing goes on when the preference changes mid-slide" {
@@ -820,19 +810,6 @@ test "arrow keys move the caret while something slides" {
     w.input_with(mut s, .Key { key: .Left }, draw_note, update_knob)
     let .Some(caret) = w.eph.caret else { assert false; return }
     assert caret.at == 4
-}
-
-test "resume_morph resets touch pointer to Away so a later Move hovers" {
-    let (w, s) = (opened(), Hot {})
-    let sh = ui.FakeShell {}
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hot)
-    w.input_serial_with(mut s, .Down { x: 10.0, y: 10.0 }, 5u64, draw_hot, update_hot)
-    assert w.eph.pointer is .Touches { .. }
-    w.resume_morph([])
-    assert w.eph.pointer is .Away
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_hot)
-    w.input_with(mut s, .Move { x: 10.0, y: 10.0 }, draw_hot, update_hot)
-    assert w.eph.pointer is .Hovers && !w.eph.hover.is_none()
 }
 
 test "touch Move does not set control hover in input_begin" {

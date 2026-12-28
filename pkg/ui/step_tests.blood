@@ -1621,7 +1621,7 @@ priv fn arm_fast_hover_pair(
     assert_hover_parity(w, r)
 }
 
-test "hover-only Paint falls back on other inputs, invalidate, prefer, trim, external step, and keeps theme parity" {
+test "hover-only Paint falls back on other inputs, invalidate, prefer, external step, and keeps theme parity" {
     let app = HoverApp { with_scroll: true }
     let ref_app = HoverApp { with_scroll: true }
     let w = ui.Scene.open<HoverMsg>(64u64, 240.0, 240.0)
@@ -1758,24 +1758,6 @@ test "hover-only Paint falls back on other inputs, invalidate, prefer, trim, ext
     step_forced_full_hover(mut r, mut ref_app, mut rsh, ax, ay)
     assert w.hover_fast_hits == h_pref + 3u64
         && has_hover_bit(w.slab.prev, b_ix) && has_hover_bit(w.slab.shown, a_ix)
-    assert_hover_parity(w, r)
-
-    // Scene.trim followed by reserve_paint back to the exact same sidecar caps still falls back via trim_gen.
-    w.prefer(.Instant)
-    r.prefer(.Instant)
-    w.reserve_paint(256u64)
-    r.reserve_paint(256u64)
-    arm_fast_hover_pair(mut w, mut app, mut sh, mut r, mut ref_app, mut rsh, a_ix, b_ix, ax, ay, bx, by)
-    let h_trim = w.hover_fast_hits
-    let caps_before = w.sidecars
-    w.trim()
-    w.reserve_paint(256u64)
-    w.reserve(64u64)
-    assert w.sidecars == caps_before
-    w.input_with(mut app, ui.Input.Move { x: bx, y: by }, hover_app_draw, hover_app_on)
-    assert w.step_with(app, mut sh, ui.OutlineText {}, hover_app_draw) is ui.engine.FrameKind.Paint
-    step_forced_full_hover(mut r, mut ref_app, mut rsh, bx, by)
-    assert w.hover_fast_hits == h_trim && has_hover_bit(w.slab.prev, a_ix)
     assert_hover_parity(w, r)
 
     // External step (e.g. synchronous live resize advancing w.frames) forces fallback.

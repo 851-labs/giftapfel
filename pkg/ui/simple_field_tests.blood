@@ -776,7 +776,7 @@ priv fn retire_app_on(mut s: RetireApp, move msg: RetireMsg, move cmds: ui.Cmds<
     cmds
 }
 
-test "P1-2: Cmds.retire wipes SimpleFieldBook entries on empty re-declare while revoke and morph preserve undo" {
+test "P1-2: Cmds.retire wipes SimpleFieldBook entries on empty re-declare while revoke preserves undo" {
     let w = ui.Scene.open<RetireMsg>(64u64, 320.0, 160.0)
     let sh = ui.Window.headless(.Dark)
     let app = RetireApp {}
@@ -827,9 +827,6 @@ test "P1-2: Cmds.retire wipes SimpleFieldBook entries on empty re-declare while 
     let _ = w.step_with(app, mut sh, text, retire_app_draw)
     assert app.a == ""
 
-    // resume_morph preserves undo history on "a".
-    let empty_samples: Vec<ui.handoff.MorphSnapshot> = []
-    w.resume_morph(empty_samples.view_of())
     let _ = w.step_with(app, mut sh, text, retire_app_draw)
     assert w.edit_field_with(mut app, id_a, ui.FieldChange {
         operation: .Undo, selection: ui.FieldSelection { anchor: 0u64, caret: 0u64 }

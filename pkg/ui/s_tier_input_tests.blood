@@ -45,42 +45,6 @@ test "P0-6: Cmds.animate moves the addressed property track and keeps the window
     assert x > 0.0 && x < 32.0
 }
 
-// ---- P1-10: retiring a SharedDocument owner revokes existing mounted panes ----
-
-struct DocApp {
-    book: ui.SharedDocument
-    pane: ui.authority.Owner
-}
-
-priv fn doc_app_draw(s: DocApp, mut v: ui.View<u64>) {
-    v.col("root", ui.Box {}, |mut v| {
-        v.editor("field", "Doc", s.book, s.pane)
-    })
-}
-
-test "P1-10: retiring the SharedDocument owner invalidates its live pane handles" {
-    let w = ui.Scene.open<u64>(32, 240.0, 100.0)
-    let sh = ui.Window.headless(.Dark)
-    let .Some(book) = ui.SharedDocument.new(ui.key("book"), "hello", ui.doc.HistoryLimit {}, 2) else {
-        assert false
-        return
-    }
-    let .Some(pane) = book.mount(ui.key("session"), 1) else { assert false; return }
-    let app = DocApp { book: move book, pane }
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, doc_app_draw)
-    let field = ui.key("root").child("field")
-    assert w.control(field) is Option.Some(_)
-    let owner = app.book.owner
-    assert app.book.lifetimes.retire(owner)
-    assert !app.book.pane_live(pane)
-    w.pending = ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg }
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, doc_app_draw)
-    assert w.control(field) is Option.None
-    let edit = ui.doc.Edit.Replace { selection: ui.doc.Selection { anchor: 0, caret: 0 }, text: "X" }
-    assert w.edit_document(mut app.book, field, 0, edit) is Option.None
-    assert app.book.doc.text() == "hello"
-}
-
 // ---- P1-11: Effect.Focus admits live controls and clears stale editing state ----
 
 @derive(Eq, Show, Copy)

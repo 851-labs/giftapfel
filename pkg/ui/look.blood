@@ -225,13 +225,6 @@ pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
     w.invalidate()
 }
 
-/// Gives the scene the colors of an app's theme for what the engine draws by itself. They stay when the Mac's look
-/// changes. Everything is drawn anew.
-pub fn Scene.set_dress<Msg>(mut w: ui.Scene<Msg>, dress: ui.Dress) {
-    let look = ui.Look { dress, ..w.slab.v.look }
-    w.set_look(look)
-}
-
 namespace ui.engine
 
 /// Reads the host's look into the scene. The run loop calls it at the start and on `EV_LOOK`.

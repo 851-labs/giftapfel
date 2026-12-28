@@ -40,161 +40,11 @@ priv fn make_heap_text(text: str) -> str {
     owned
 }
 
-priv fn assert_split_span(actual: (f32, f32, f32), head: f32, used: f32, rest: f32) {
-    assert actual.0 == head
-    assert actual.1 == used
-    assert actual.2 == rest
-}
-
 priv fn assert_outline_eq(actual: OutlineText, expected: OutlineText) {
     assert actual.advance == expected.advance
     assert actual.line == expected.line
     assert actual.ascent == expected.ascent
     assert actual.cap == expected.cap
-}
-
-@budget(max_heap_allocs: 0)
-priv fn exercise_ui_geometry_zero_alloc() {
-    let negative_zero = std.f32.from_bits(std.f32.SIGN)
-    let non_finite = [std.f32.NAN, std.f32.INFINITY, std.f32.NEG_INFINITY]
-
-    // nonneg_f32: non-finite, negative, and signed zero normalize to +0.0; large values cap.
-    for value in [
-        std.f32.NAN,
-        std.f32.INFINITY,
-        std.f32.NEG_INFINITY,
-        negative_zero,
-        0.0,
-        -12.5,
-        std.f32.MIN,
-    ] {
-        assert nonneg_f32(value).to_bits() == 0
-    }
-    assert nonneg_f32(0.25) == 0.25
-    assert nonneg_f32(MAX_LAYOUT_F32) == MAX_LAYOUT_F32
-    assert nonneg_f32(2.0e30) == MAX_LAYOUT_F32
-    assert nonneg_f32(std.f32.MAX) == MAX_LAYOUT_F32
-
-    // Rect.new and Rect.zero preserve exact coordinates without clamping.
-    let zero = Rect.zero()
-    assert zero.x == 0.0
-    assert zero.y == 0.0
-    assert zero.w == 0.0
-    assert zero.h == 0.0
-
-    let base = Rect.new(10.0, 20.0, 30.0, 40.0)
-    assert base.x == 10.0
-    assert base.y == 20.0
-    assert base.w == 30.0
-    assert base.h == 40.0
-
-    let negative_rect = Rect.new(-10.0, -5.0, -4.0, -2.0)
-    assert negative_rect.x == -10.0
-    assert negative_rect.y == -5.0
-    assert negative_rect.w == -4.0
-    assert negative_rect.h == -2.0
-
-    // Rect.contains: non-finite rect/point, non-positive extents, half-open edges, and f64 bounds.
-    let invalid_rects = [
-        Rect.new(std.f32.NAN, 0.0, 10.0, 10.0),
-        Rect.new(0.0, std.f32.INFINITY, 10.0, 10.0),
-        Rect.new(0.0, 0.0, std.f32.NEG_INFINITY, 10.0),
-        Rect.new(0.0, 0.0, 10.0, std.f32.NAN),
-        Rect.new(0.0, 0.0, 0.0, 10.0),
-        Rect.new(0.0, 0.0, -5.0, 10.0),
-        Rect.new(0.0, 0.0, 10.0, 0.0),
-        Rect.new(0.0, 0.0, 10.0, -5.0),
-    ]
-    for candidate in invalid_rects {
-        assert !candidate.contains(0.0, 0.0)
-    }
-    for bad in non_finite {
-        assert !base.contains(bad, 25.0)
-        assert !base.contains(15.0, bad)
-    }
-    assert base.contains(10.0, 20.0)
-    assert base.contains(25.0, 40.0)
-    assert !base.contains(9.5, 25.0)
-    assert !base.contains(40.0, 25.0)
-    assert !base.contains(45.0, 25.0)
-    assert !base.contains(15.0, 19.5)
-    assert !base.contains(15.0, 60.0)
-    assert !base.contains(15.0, 65.0)
-    // 16_777_216.0 + 0.5 rounds back to 16_777_216.0 in f32, and 3e38 + 3e38 overflows f32.
-    assert Rect.new(16_777_216.0, 16_777_216.0, 0.5, 0.5).contains(16_777_216.0, 16_777_216.0)
-    assert Rect.new(3.0e38, 0.0, 3.0e38, 10.0).contains(std.f32.MAX, 5.0)
-
-    assert base.right() == 40.0
-    assert base.bottom() == 60.0
-    let shifted_origin = Rect.new(-10.0, -5.0, 4.0, 2.0)
-    assert shifted_origin.right() == -6.0
-    assert shifted_origin.bottom() == -3.0
-    assert base.offset(5.0, -4.0) == Rect.new(15.0, 16.0, 30.0, 40.0)
-
-    // Rect.inset_xy and Rect.inset: shrink, expand, over-inset clamp, and non-finite guards.
-    assert base.inset_xy(4.0, 5.0) == Rect.new(14.0, 25.0, 22.0, 30.0)
-    assert base.inset_xy(-2.0, -3.0) == Rect.new(8.0, 17.0, 34.0, 46.0)
-    assert base.inset_xy(20.0, 25.0) == Rect.new(30.0, 45.0, 0.0, 0.0)
-    assert base.inset_xy(std.f32.NAN, std.f32.INFINITY) == base
-    assert Rect.new(10.0, 20.0, std.f32.INFINITY, -5.0).inset_xy(2.0, 3.0)
-        == Rect.new(12.0, 23.0, 0.0, 0.0)
-    assert Rect.new(std.f32.NAN, std.f32.INFINITY, 30.0, 40.0).inset_xy(2.0, 3.0)
-        == Rect.new(0.0, 0.0, 26.0, 34.0)
-    assert Rect.new(3.0e38, -3.0e38, 10.0, 40.0).inset_xy(3.0e38, -3.0e38) == zero
-    assert base.inset(5.0) == Rect.new(15.0, 25.0, 20.0, 30.0)
-    assert base.inset(50.0) == Rect.new(60.0, 70.0, 0.0, 0.0)
-    assert base.inset(std.f32.NAN) == base
-
-    // Rect.with_w and Rect.with_h clamp through nonneg_f32.
-    assert base.with_w(64.0) == Rect.new(10.0, 20.0, 64.0, 40.0)
-    assert base.with_w(-5.0) == Rect.new(10.0, 20.0, 0.0, 40.0)
-    assert base.with_w(std.f32.NAN) == Rect.new(10.0, 20.0, 0.0, 40.0)
-    assert base.with_w(std.f32.MAX) == Rect.new(10.0, 20.0, MAX_LAYOUT_F32, 40.0)
-    assert base.with_h(48.0) == Rect.new(10.0, 20.0, 30.0, 48.0)
-    assert base.with_h(-5.0) == Rect.new(10.0, 20.0, 30.0, 0.0)
-    assert base.with_h(std.f32.INFINITY) == Rect.new(10.0, 20.0, 30.0, 0.0)
-    assert base.with_h(std.f32.MAX) == Rect.new(10.0, 20.0, 30.0, MAX_LAYOUT_F32)
-
-    assert_split_span(split_span(100.0, 30.0, 10.0), 30.0, 40.0, 60.0)
-    assert_split_span(split_span(100.0, 80.0, 30.0), 80.0, 100.0, 0.0)
-    assert_split_span(split_span(40.0, 60.0, 10.0), 40.0, 40.0, 0.0)
-    assert_split_span(split_span(40.0, 60.0, 0.0), 40.0, 40.0, 0.0)
-    assert_split_span(split_span(-5.0, 10.0, 2.0), 0.0, 0.0, 0.0)
-    assert_split_span(split_span(50.0, std.f32.NAN, -4.0), 0.0, 0.0, 50.0)
-
-    let (left, left_rest) = base.split_left(12.0, 4.0)
-    assert left == Rect.new(10.0, 20.0, 12.0, 40.0)
-    assert left_rest == Rect.new(26.0, 20.0, 14.0, 40.0)
-    let (left_gap, left_gap_rest) = base.split_left(24.0, 10.0)
-    assert left_gap == Rect.new(10.0, 20.0, 24.0, 40.0)
-    assert left_gap_rest == Rect.new(40.0, 20.0, 0.0, 40.0)
-    let (left_over, left_over_rest) = base.split_left(50.0, 6.0)
-    assert left_over == base
-    assert left_over_rest == Rect.new(40.0, 20.0, 0.0, 40.0)
-
-    let (top, top_rest) = base.split_top(15.0, 5.0)
-    assert top == Rect.new(10.0, 20.0, 30.0, 15.0)
-    assert top_rest == Rect.new(10.0, 40.0, 30.0, 20.0)
-    let (top_gap, top_gap_rest) = base.split_top(32.0, 12.0)
-    assert top_gap == Rect.new(10.0, 20.0, 30.0, 32.0)
-    assert top_gap_rest == Rect.new(10.0, 60.0, 30.0, 0.0)
-    let (top_over, top_over_rest) = base.split_top(55.0, 6.0)
-    assert top_over == base
-    assert top_over_rest == Rect.new(10.0, 60.0, 30.0, 0.0)
-
-    // rect_intersect: overlap, contained, touching edge, and disjoint.
-    let overlap = Rect.new(25.0, 35.0, 30.0, 40.0)
-    assert rect_intersect(base, overlap) == Rect.new(25.0, 35.0, 15.0, 25.0)
-    let inner = Rect.new(15.0, 25.0, 10.0, 10.0)
-    assert rect_intersect(base, inner) == inner
-    assert rect_intersect(base, Rect.new(40.0, 25.0, 10.0, 10.0)) == Rect.new(40.0, 25.0, 0.0, 10.0)
-    assert rect_intersect(base, Rect.new(80.0, 90.0, 5.0, 5.0)) == Rect.new(80.0, 90.0, 0.0, 0.0)
-
-    assert base.scaled(2.5) == Rect.new(25.0, 50.0, 75.0, 100.0)
-    assert base.scaled(0.0) == zero
-    assert base.scaled(-0.5) == Rect.new(-5.0, -10.0, -15.0, -20.0)
-    assert base.scaled_xy(2.0, 0.5) == Rect.new(20.0, 10.0, 60.0, 20.0)
-    assert base.scaled_xy(0.0, -1.5) == Rect.new(0.0, -30.0, 0.0, -60.0)
 }
 
 @budget(max_heap_allocs: 0)
@@ -383,10 +233,6 @@ priv fn exercise_test_text_zero_alloc() {
             cap: MAX_LAYOUT_F32 * 0.5625,
         },
     )
-}
-
-test "Rect geometry and nonneg_f32 helpers perform zero heap allocations" {
-    exercise_ui_geometry_zero_alloc()
 }
 
 test "Id.child_bytes, byte hashing, and utf8_is_lead perform zero heap allocations" {

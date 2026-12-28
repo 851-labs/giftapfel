@@ -813,8 +813,6 @@ test "TextTrim.Cap Align.Baseline rows align Fixed and Fill labels and buttons o
     // OutlineText cap = 9: painted baseline of 16 pt hug and 64 pt fill must both equal r3.y + 36.5.
     assert hh.h == 16.0 && hl.h == 64.0 && hl.y == r3r.y && hh.y == r3r.y + 24.0
     assert ((hh.y + (hh.h + 9.0) * 0.5) - (hl.y + (hl.h + 9.0) * 0.5)).abs() < 0.001
-    let findings = ui.lint_layout(w, ui.LayoutLintConfig { inline_row_max_h_pt: 80.0 })
-    assert !findings.any(|f| f.rule is ui.LayoutRule.RowAlignmentDrift)
 }
 
 @derive(Copy)
@@ -867,8 +865,6 @@ test "Align.Baseline resolves wrapped Fill Cap containers and mixed Cap/plain si
     assert cb.h == 36.0 && pb.h == 36.0 && pf.h == 36.0
     assert cb.y == rmr.y && pb.y == rmr.y + 0.5 && pf.y == rmr.y + 0.5
     assert w.slab.laid.base[pb_i] == 16.0
-    let findings = ui.lint_layout(w, ui.LayoutLintConfig { inline_row_max_h_pt: 80.0 })
-    assert !findings.any(|f| f.rule is ui.LayoutRule.RowAlignmentDrift)
 }
 @derive(Copy)
 pub struct HugBaselineApp {}
@@ -1897,10 +1893,6 @@ test "button and editor text rects use cell padding in cell medium and point pad
     assert w.slab.shown.field_paints[0u64].mark.at.x == 3.0
     assert w.slab.shown.field_paints[0u64].mark.at.y == 0.0
     assert w.slab.shown.field_paints[0u64].mark.at.h == 1.0
-
-    // layout_lint does not report false ContentOverflow on cell-medium default-padded buttons.
-    let findings = ui.lint_layout(w, ui.LayoutLintConfig {})
-    assert !findings.any(|f| f.rule is ui.LayoutRule.ContentOverflow)
 
     // Switching the same scene back to point-medium clears cell_medium on Shown and restores 8x4 / 8x9 padding.
     app.point = true

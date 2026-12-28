@@ -1246,7 +1246,7 @@ test "staged text field edits survive interleaved input probes without a step" {
     assert app.field.value == "abc" && app.field.rev == 3u64
 }
 
-test "revoked input targets and resume morph clear hover, focus, grip, and clicks" {
+test "revoked input targets clear hover, focus, grip, and clicks" {
     let text = ui.OutlineText {}
     let sh = ui.Window.headless(.Dark)
     let a_id = ui.key("root").child("A")
@@ -1266,22 +1266,6 @@ test "revoked input targets and resume morph clear hover, focus, grip, and click
     w.input_with(mut app, .Move { x: -1.0, y: -1.0 }, app_draw, app_on)
     assert !has_ev(app, 1u8, 4u8) && !has_ev(app, 1u8, 12u8)
 
-    let app_r = App { layout: 4u8, mode: 0u8 }
-    let wr = ui.Scene.open<Msg>(64u64, 300.0, 220.0)
-    wr.prefer(.Instant)
-    let _ = wr.step_with(app_r, mut sh, text, app_draw)
-    let ar = rect_of(wr, a_id)
-    wr.input_with(mut app_r, .Move { x: ar.x + 10.0, y: ar.y + 10.0 }, app_draw, app_on)
-    wr.input_with(mut app_r, .Focus { id: a_id }, app_draw, app_on)
-    wr.input_with(mut app_r, .Down { x: ar.x + 10.0, y: ar.y + 10.0 }, app_draw, app_on)
-    assert wr.eph.input_grip is .Some(_) && wr.eph.input_hover is .Some(_) && wr.eph.input_focused is .Some(_)
-    wr.resume_morph([])
-    assert wr.eph.input_grip is .None && wr.eph.input_hover is .None && wr.eph.input_focused is .None
-    let _ = wr.step_with(app_r, mut sh, text, app_draw)
-    app_r.down_clicks.clear()
-    let ar2 = rect_of(wr, a_id)
-    wr.input_with(mut app_r, .Down { x: ar2.x + 10.0, y: ar2.y + 10.0 }, app_draw, app_on)
-    assert app_r.down_clicks.len() == 1u64 && app_r.down_clicks[0u64] == 1u32
 }
 
 test "unmounting a pressed on_input node during its Focus callback drops its queued Down" {
@@ -3062,21 +3046,6 @@ test "touch MoveHover spares hover, frozen same-target Down syncs leave, and mid
     wq.input_with(mut app_q, .Up { x: 210.0, y: 150.0 }, app_draw, app_on)
     assert !wq.is_dragging() && count_ev(app_q, 1u8, 4u8) == 1u64 && wq.eph.input_hover is .None
 
-    // resume_morph clears a genuinely seeded pending leave.
-    let app_v = App { layout: 24u8, mode: 3u8 }
-    let wv = ui.Scene.open<Msg>(64u64, 220.0, 100.0)
-    wv.prefer(.Instant)
-    let _ = wv.step_with(app_v, mut sh, text, app_draw)
-    let av = rect_of(wv, ui.key("root").child("sc").child("inner").child("A"))
-    let vx = av.x + 40.0
-    let vy = av.y + 10.0
-    wv.input_with(mut app_v, .Move { x: vx, y: vy }, app_draw, app_on)
-    let _ = wv.step_with(app_v, mut sh, text, app_draw)
-    wv.input_with(mut app_v, .Wheel { x: vx, y: vy, dy: 60.0 }, app_draw, app_on)
-    let _ = wv.step_with(app_v, mut sh, text, app_draw)
-    assert wv.input_pending_leave is .Some(_) && wv.wants_frame_now()
-    wv.resume_morph([])
-    assert wv.input_pending_leave is .None && wv.eph.input_hover is .None && wv.eph.pointer is .Away
 }
 
 test "mid-drag release reconciles leave only for a hovering pointer on live controls" {

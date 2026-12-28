@@ -362,7 +362,7 @@ priv fn warm_steady_steps(mut w: ui.Scene<CardMsg>, mut app: CardApp, mut sh: ui
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, card_app_draw)
 }
 
-test "warm steady-state frame with no exits stays zero heap allocs and Scene.trim reclaims fade buffers" {
+test "warm steady-state frame with no exits stays zero heap allocs" {
     // Plain scene without fade_exit.
     let papp = CardApp { open: true, fade: false }
     let pw = ui.Scene.open<CardMsg>(32u64, 400.0, 300.0)
@@ -386,17 +386,12 @@ test "warm steady-state frame with no exits stays zero heap allocs and Scene.tri
     warm_steady_steps(mut fw, mut fapp, mut fsh, FRAME_NS * 2u64)
     assert std.perf.heap_allocs() == fa0
 
-    // Unmount, settle, and trim -> lazy fade sidecars shrink back to 0.
+    // Unmount, and settle.
     ui.dispatch_with(mut fw, mut fapp, .Toggle, card_app_draw, card_app_on)
     for k in 1u64..180u64 {
         let _ = step_card(mut fw, mut fapp, mut fsh, FRAME_NS * 8u64 + FRAME_NS * k)
     }
     assert !fw.wants_frame()
-    fw.trim()
-    assert fw.slab.shown.fade_texts_cap == 0u64 && fw.slab.shown.fade_icons_cap == 0u64
-    assert fw.slab.shown.fade_bytes_cap == 0u64 && fw.slab.shown.ghost_payload_cap == 0u64
-    assert fw.slab.prev.fade_texts_cap == 0u64 && fw.slab.prev.fade_icons_cap == 0u64
-    assert fw.slab.prev.fade_bytes_cap == 0u64 && fw.slab.prev.ghost_payload_cap == 0u64
 }
 
 test "Instant mode never treats live fade_exit snapshots as ghost runs or icons" {
@@ -443,102 +438,6 @@ test "fading text on a dark card in Light theme preserves RUN_ON_DARK polarity a
     let (n_confirm, r_confirm) = count_runs(buf, sh.core.fb.runs.view_of(), b"Delete")
     assert n_confirm == 1u64
     assert (r_confirm.align & ui.engine.RUN_ON_LIGHT) != 0u8
-}
-
-@derive(Eq, Show, Copy)
-enum TrimMixMsg { SwapToText, ClearAll, HideWave }
-
-@derive(Copy)
-struct TrimMixApp {
-    phase: u64 = 0u64
-    show_wave: bool = false
-}
-
-priv fn trim_mix_app_draw(s: TrimMixApp, mut v: ui.View<TrimMixMsg>) {
-    v.col("root", ui.Box { gap: 2.0 }, |mut v| {
-        if s.phase == 0u64 {
-            let box_st = v.style(ui.Style { fade_exit: true, bg: .Some(ui.Theme.dark().surface) })
-            v.col("plain_box", ui.Box { style: box_st, w: .Fixed(60.0), h: .Fixed(20.0) }, |mut _v| {})
-        } else if s.phase == 1u64 {
-            let lbl_st = v.style(ui.Style { fade_exit: true })
-            v.text("new_lbl", "Hi", lbl_st)
-        }
-        if s.show_wave {
-            let fade_st = v.style(ui.Style { fade_exit: true })
-            v.text("w0", "Alpha", fade_st)
-            v.text("w1", "Beta", fade_st)
-            v.text("w2", "Gamma", fade_st)
-        }
-    })
-}
-
-priv fn trim_mix_app_on(mut s: TrimMixApp, move msg: TrimMixMsg, move cmds: ui.Cmds<TrimMixMsg>) -> ui.Cmds<TrimMixMsg> {
-    match move msg {
-        .SwapToText => { s.phase = 1u64; s.show_wave = true }
-        .HideWave => { s.show_wave = false }
-        .ClearAll => { s.phase = 2u64; s.show_wave = false }
-    }
-    cmds
-}
-
-@budget(max_heap_allocs: 0)
-priv fn trim_mix_paint_tick(mut w: ui.Scene<TrimMixMsg>, mut app: TrimMixApp, mut sh: ui.Window, t_ns: u64) -> ui.engine.FrameKind {
-    w.input_with(mut app, .Tick { now_ns: t_ns }, trim_mix_app_draw, trim_mix_app_on)
-    w.step_with(app, mut sh, ui.OutlineText {}, trim_mix_app_draw)
-}
-
-test "trim while payload-less ghost coexists with new fade_exit text keeps next Paint and active exit wave zero-alloc" {
-    let app = TrimMixApp { phase: 0u64 }
-    let w = ui.Scene.open<TrimMixMsg>(16u64, 300.0, 200.0)
-    let sh = ui.Window.headless(.Dark)
-    let t: u64 = FRAME_NS
-    w.input_with(mut app, .Tick { now_ns: t }, trim_mix_app_draw, trim_mix_app_on)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, trim_mix_app_draw)
-    assert w.slab.shown.ghost_payload_cap == 0u64
-
-    // Remove the payload-less fading box while introducing new fade_exit text nodes.
-    // The box ghost has no payload slot because the previous frame had no text/icon snapshots.
-    t += FRAME_NS
-    ui.dispatch_with(mut w, mut app, .SwapToText, trim_mix_app_draw, trim_mix_app_on)
-    w.input_with(mut app, .Tick { now_ns: t }, trim_mix_app_draw, trim_mix_app_on)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, trim_mix_app_draw)
-    assert w.slab.shown.id.len() > w.slab.shown.exiting_from.to_u64()
-    assert w.slab.shown.ghost_payload.len() == 0u64
-    assert w.slab.shown.fade_texts.len() == 4u64
-
-    // Trimming must retain ghost_payload capacity for the surviving payload-less box ghost.
-    w.trim()
-    assert w.slab.shown.ghost_payload_cap >= 1u64 && w.slab.prev.ghost_payload_cap >= 1u64
-    // Next Paint must allocate zero heap memory inside @budget(max_heap_allocs: 0) commit.
-    let a0 = std.perf.heap_allocs()
-    t += FRAME_NS
-    let k0 = trim_mix_paint_tick(mut w, mut app, mut sh, t)
-    assert k0 is ui.engine.FrameKind.Paint
-    assert std.perf.heap_allocs() == a0
-
-    // Trigger an active exit wave, trim mid-fade, and verify subsequent Paint stays 0-alloc.
-    t += FRAME_NS
-    ui.dispatch_with(mut w, mut app, .HideWave, trim_mix_app_draw, trim_mix_app_on)
-    w.input_with(mut app, .Tick { now_ns: t }, trim_mix_app_draw, trim_mix_app_on)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, trim_mix_app_draw)
-    w.trim()
-    let a1 = std.perf.heap_allocs()
-    t += FRAME_NS
-    let _ = trim_mix_paint_tick(mut w, mut app, mut sh, t)
-    t += FRAME_NS
-    let _ = trim_mix_paint_tick(mut w, mut app, mut sh, t)
-    assert std.perf.heap_allocs() == a1
-
-    // Once all ghosts finish and no fade_exit text remains, trim reclaims ghost_payload back to 0.
-    t += FRAME_NS
-    ui.dispatch_with(mut w, mut app, .ClearAll, trim_mix_app_draw, trim_mix_app_on)
-    for k in 0u64..200u64 {
-        w.input_with(mut app, .Tick { now_ns: t + FRAME_NS * k }, trim_mix_app_draw, trim_mix_app_on)
-        let _ = w.step_with(app, mut sh, ui.OutlineText {}, trim_mix_app_draw)
-    }
-    assert !w.wants_frame()
-    w.trim()
-    assert w.slab.shown.ghost_payload_cap == 0u64 && w.slab.prev.ghost_payload_cap == 0u64
 }
 
 @derive(Eq, Show, Copy)

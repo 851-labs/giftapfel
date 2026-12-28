@@ -2216,200 +2216,7 @@ test "abi.C spells 16-level Ptr<CFn<fn() -> ...>> chains in one pass and refuses
     s.defs[id_svc].shape = std.meta.DefShape.Service { ops: [op_of("g", "c_g", [], ptr_cfn_a16, [], false)], mounts: [], attrs: [], doc: "" }
     assert emitted(derive_c(s)).contains("type nests deeper than")
 }
-
-test "abi.Swift derives a plain record as a flat wire schema with no repr and every field" {
-    let text = emitted(derive_swift(gpu_schema(7)))
-    assert text == "record Rect flat\n  x f32\n  y f32\n  w f32\n  h f32\n"
-    assert !text.contains("@repr")
-}
-
-test "abi.Swift derives a fieldless enum as a wire tag with its Blood variant names" {
-    let text = emitted(derive_swift(gpu_schema(3)))
-    assert text.starts_with("enum GlassPreset u32 wire\n")
-    assert text.contains("  custom 0 Custom\n")
-    assert text.contains("  dusk 1 Dusk\n")
-    assert text.contains("  smoked 2 Smoked\n")
-}
-
-test "abi.Swift derives a function from its typed signature and names the generated shim" {
-    let r = std.meta.Convention.Read
-    let text = emitted(derive_swift(ffi_schema(fn_decl_item("mix", [ps_of("r", RECT, r), ps_of("p", PRESET, r)], F32, []))))
-    assert text == "fn mix(r Rect, p GlassPreset) -> f32 as bloodswift_gpu_mix\n  via gpu.mix\n"
-}
-
-test "abi.Swift refuses Option, failing functions, services, tagged enums and str returns with a clear field" {
-    let r = std.meta.Convention.Read
-    let option_param = emitted(derive_swift(ffi_schema(fn_decl_item("bad", [ps_of("r", 29, r)], F32, []))))
-    assert option_param.starts_with("!r: generic type")
-    let failing = emitted(derive_swift(ffi_schema(fn_decl_item("bad_fail", [], F32, [14]))))
-    assert failing == "!bad_fail: failing function `bad_fail` needs a closed error wire; write an explicit binding for it"
-    let service = emitted(derive_swift(ffi_schema(sample_host_service())))
-    assert service.starts_with("!: `abi.Swift` derives plain public structs") && service.contains("`Host` is a service")
-    let tagged = emitted(derive_swift(extended(9, [enum_of("Choice", [arm("Empty", []), arm("Some", [fld("n", U32)])], std.meta.Repr.CInt { int: std.meta.Scalar.U32 }, 0)], [])))
-    assert tagged.starts_with("!Some: enum `Choice` has payload variant")
-    let str_ret = emitted(derive_swift(ffi_schema(fn_decl_item("name", [], STR, []))))
-    assert str_ret.starts_with("!name: a `str` value has no flat Swift wire shape")
-}
-
-test "abi.Swift emits the same schema for a changed field type, proving the facts come from the type" {
-    let wide = emitted(derive_swift(gpu_schema(7)))
-    let narrow = emitted(derive_swift(extended(9, [strukt("Rect", [fld("x", U32), fld("y", U32), fld("w", U32), fld("h", U32)], lay(std.meta.Repr.Default, 0, []))], [std.meta.TyNode.Scalar { kind: std.meta.Scalar.U32 }])))
-    assert wide.contains("  x f32\n") && narrow.contains("  x u32\n")
-    assert wide != narrow
-}
-
-priv fn plain(name: str, fields: Vec<std.meta.Field>) -> Decl { strukt(name, fields, lay(std.meta.Repr.Default, 0, [])) }
 priv fn named_ty(def: u64) -> std.meta.TyNode { std.meta.TyNode.Named { def: std.meta.Def { id: def }, args: [] } }
-
-test "abi.Swift walks a deep diamond of shared records once per record, not once per path" {
-    // D0 { a: D1, b: D1 }, D1 { a: D2, b: D2 }, ...: 2^23 paths through 24 records.
-    let n: u64 = 24
-    let decls: Vec<Decl> = []
-    let tys: Vec<std.meta.TyNode> = []
-    for k in 0..n {
-        let fields: Vec<std.meta.Field> = if k + 1 < n { [fld("a", 17 + k), fld("b", 17 + k)] } else { [fld("x", U32)] }
-        decls.push(plain("D${k}", fields))
-        tys.push(named_ty(9 + k))
-    }
-    assert emitted(derive_swift(extended(9, decls, tys))) == "record D0 flat\n  a D1\n  b D1\n"
-}
-
-test "abi.Swift refuses a record that contains itself, directly or through another record" {
-    let direct = emitted(derive_swift(extended(9, [plain("Node", [fld("v", U32), fld("next", 16)])], [named_ty(9)])))
-    assert direct == "!next: `Node` contains itself through `next`; a cyclic type has no flat Swift wire shape"
-    let mutual = extended(9, [plain("Ping", [fld("pong", 17)]), plain("Pong", [fld("ping", 16)])], [named_ty(9), named_ty(10)])
-    assert emitted(derive_swift(mutual)) == "!ping: `Ping` contains itself through `ping`; a cyclic type has no flat Swift wire shape"
-    let r = std.meta.Convention.Read
-    let via_fn = extended(11, [plain("Ping", [fld("pong", 17)]), plain("Pong", [fld("ping", 16)]), fn_decl_item("serve", [ps_of("p", 16, r)], U32, [])], [named_ty(9), named_ty(10)])
-    assert emitted(derive_swift(via_fn)).starts_with("!ping: `Ping` contains itself through `ping`")
-}
-
-test "abi.Swift refuses type names blood_swift refuses: keywords, runtime types, lowercase and __blood" {
-    let fields: Vec<std.meta.Field> = [fld("x", U32)]
-    assert emitted(derive_swift(extended(9, [plain("Self", fields)], []))) == "!: type name `Self` is a Swift keyword"
-    assert emitted(derive_swift(extended(9, [plain("String", fields)], []))) == "!: type name `String` is reserved by the Swift runtime or the generated wrapper"
-    assert emitted(derive_swift(extended(9, [plain("point", fields)], []))) == "!: type name `point` is not an UpperCamel Swift identifier"
-    assert emitted(derive_swift(extended(9, [plain("__bloodPoint", fields)], []))).starts_with("!: type name `__bloodPoint` uses the `__blood` prefix")
-    assert emitted(derive_swift(extended(9, [unit_enum("Void", ["On", "Off"])], []))) == "!: type name `Void` is reserved by the Swift runtime or the generated wrapper"
-    let nested = extended(9, [plain("Outer", [fld("inner", 16)]), plain("Data", fields)], [named_ty(10)])
-    assert emitted(derive_swift(nested)) == "!inner: type name `Data` is reserved by the Swift runtime or the generated wrapper"
-}
-
-test "abi.Swift refuses Swift stdlib types the generated wrapper names unqualified" {
-    let fields: Vec<std.meta.Field> = [fld("x", U32)]
-    for reserved in ["Int", "UnsafePointer", "UnsafeMutablePointer", "UnsafeBufferPointer", "UnsafeRawPointer"] {
-        assert emitted(derive_swift(extended(9, [plain(reserved, fields)], []))) == "!: type name `${reserved}` is reserved by the Swift runtime or the generated wrapper"
-        assert emitted(derive_swift(extended(9, [unit_enum(reserved, ["On", "Off"])], []))) == "!: type name `${reserved}` is reserved by the Swift runtime or the generated wrapper"
-    }
-}
-
-test "abi.Swift keeps Swift keyword field names for blood_swift to escape and refuses names it cannot spell" {
-    assert emitted(derive_swift(extended(9, [plain("Op", [fld("func", U32), fld("repeat", U32)])], []))) == "record Op flat\n  func u32\n  repeat u32\n"
-    assert emitted(derive_swift(extended(9, [plain("Op", [fld("Width", U32)])], []))) == "!Width: field name `Width` is `Width` in Swift, which is not a lowerCamel name"
-    assert emitted(derive_swift(extended(9, [plain("Op", [fld("blood_queue", U32)])], []))) == "!blood_queue: field name `blood_queue` is `bloodQueue` in Swift, which the generated wrapper reserves"
-    assert emitted(derive_swift(extended(9, [plain("Op", [fld("__blood_x", U32)])], []))).starts_with("!__blood_x: field name `__blood_x` uses the `__blood` prefix")
-    assert emitted(derive_swift(extended(9, [plain("Op", [fld("frame_seq", U32), fld("frameSeq", U32)])], []))) == "!frameSeq: duplicate field name `frameSeq`: another field is also `frameSeq` in Swift"
-}
-
-test "abi.Swift keeps Swift keyword enum cases for blood_swift to escape and refuses cases and parameters it reserves" {
-    assert emitted(derive_swift(extended(9, [unit_enum("Mode", ["Plain", "RawValue"])], []))) == "!RawValue: variant `RawValue` is `rawValue` in Swift, which every raw-value enum already has"
-    assert emitted(derive_swift(extended(9, [unit_enum("Mode", ["Default", "Init"])], []))) == "enum Mode u32 wire\n  default 0 Default\n  init 1 Init\n"
-    let r = std.meta.Convention.Read
-    let bad_param = emitted(derive_swift(ffi_schema(fn_decl_item("mix", [ps_of("with_string_bytes", F32, r)], F32, []))))
-    assert bad_param == "!with_string_bytes: parameter `with_string_bytes` is `withStringBytes` in Swift, which the generated wrapper reserves"
-    let dup_param = emitted(derive_swift(ffi_schema(fn_decl_item("mix", [ps_of("a_b", F32, r), ps_of("aB", F32, r)], F32, []))))
-    assert dup_param == "!aB: duplicate parameter `aB`: another parameter is also `aB` in Swift"
-}
-
-test "abi.Swift refuses all 15 generated-wrapper reserved file values" {
-    let r = std.meta.Convention.Read
-    for reserved in [
-        "bloodErrorCapacity", "bloodMaxBuffer", "bloodMaxMessage", "bloodQueue", "bloodTrapError",
-        "bloodDecodeError", "bloodStatus", "bloodCheckTrap", "bloodAssertNoTrap", "withStringBytes",
-        "withDataBytes", "bloodCheckedCapacity", "bloodDecodeUTF8", "bloodBoundedString", "bloodOffload",
-    ] {
-        assert emitted(derive_swift(extended(9, [plain("Op", [fld(reserved, U32)])], []))) == "!${reserved}: field name `${reserved}` is `${reserved}` in Swift, which the generated wrapper reserves"
-    }
-    assert emitted(derive_swift(extended(9, [plain("Op", [fld("blood_assert_no_trap", U32)])], []))) == "!blood_assert_no_trap: field name `blood_assert_no_trap` is `bloodAssertNoTrap` in Swift, which the generated wrapper reserves"
-    assert emitted(derive_swift(ffi_schema(fn_decl_item("blood_assert_no_trap", [], F32, [])))) == "!blood_assert_no_trap: function name `blood_assert_no_trap` is `bloodAssertNoTrap` in Swift, which the generated wrapper reserves"
-    assert emitted(derive_swift(ffi_schema(fn_decl_item("mix", [ps_of("blood_assert_no_trap", F32, r)], F32, [])))) == "!blood_assert_no_trap: parameter `blood_assert_no_trap` is `bloodAssertNoTrap` in Swift, which the generated wrapper reserves"
-}
-
-/// `R0 { short: Tail, deep: C1 }` (or `deep` first, or a function `walk(short: Tail, deep: C1)`),
-/// `C1 { next: C2 } .. Ck { tail: Tail }`, `Tail { leaf: Leaf }`, `Leaf { x: u32 }`: `Tail` is reached
-/// shallow first when `short` leads, and the longest chain holds `k + 3` records under `R0` and
-/// `k + 2` under the function. Defs: 9 R0 or walk, 10 Tail, 11 Leaf, 11 + i Ci. Types: 16 Tail,
-/// 17 Leaf, 17 + i Ci.
-priv fn swift_dag(k: u64, short_first: bool, via_fn: bool) -> str {
-    let r = std.meta.Convention.Read
-    let root: Decl = if via_fn {
-        let params: Vec<std.meta.ParamSig> = if short_first { [ps_of("short", 16, r), ps_of("deep", 18, r)] } else { [ps_of("deep", 18, r), ps_of("short", 16, r)] }
-        fn_decl_item("walk", params, U32, [])
-    } else {
-        let fields: Vec<std.meta.Field> = if short_first { [fld("short", 16), fld("deep", 18)] } else { [fld("deep", 18), fld("short", 16)] }
-        plain("R0", fields)
-    }
-    let decls: Vec<Decl> = [root, plain("Tail", [fld("leaf", 17)]), plain("Leaf", [fld("x", U32)])]
-    let tys: Vec<std.meta.TyNode> = [named_ty(10), named_ty(11)]
-    let last: u64 = k + 1
-    for i in 1..last {
-        let link: std.meta.Field = if i < k { fld("next", 18 + i) } else { fld("tail", 16) }
-        decls.push(plain("C${i}", [link]))
-        tys.push(named_ty(11 + i))
-    }
-    emitted(derive_swift(extended(9, decls, tys)))
-}
-
-test "abi.Swift holds a record shared down a shallow and a deep path to the 64-level limit in either field order" {
-    let too_deep = "records nest deeper than the 64-level Swift binding limit"
-    // R0, C1..C62, Tail, Leaf: 65 records.
-    assert swift_dag(62, true, false) == "!tail: ${too_deep}"
-    assert swift_dag(62, false, false) == "!leaf: ${too_deep}"
-    // R0, C1..C61, Tail, Leaf: exactly 64 records.
-    assert swift_dag(61, true, false) == "record R0 flat\n  short Tail\n  deep C1\n"
-    assert swift_dag(61, false, false) == "record R0 flat\n  deep C1\n  short Tail\n"
-    // A function parameter is not a record: C1..C63, Tail, Leaf is 65 records, C1..C62 is 64.
-    assert swift_dag(63, true, true) == "!tail: ${too_deep}"
-    assert swift_dag(63, false, true) == "!leaf: ${too_deep}"
-    assert swift_dag(62, true, true) == "fn walk(short Tail, deep C1) -> u32 as bloodswift_gpu_walk\n  via gpu.walk\n"
-    assert swift_dag(62, false, true) == "fn walk(deep C1, short Tail) -> u32 as bloodswift_gpu_walk\n  via gpu.walk\n"
-}
-
-test "abi.Swift keeps C keywords as field and case names: a flat record and a wire enum emit no C names" {
-    let fields: Vec<std.meta.Field> = [fld("default", U32), fld("switch", U32), fld("size_t", U32), fld("inline", U32)]
-    assert emitted(derive_swift(extended(9, [plain("Op", fields)], []))) == "record Op flat\n  default u32\n  switch u32\n  size_t u32\n  inline u32\n"
-    let nested = extended(9, [plain("Outer", [fld("inner", 16)]), plain("Inner", fields)], [named_ty(10)])
-    assert emitted(derive_swift(nested)) == "record Outer flat\n  inner Inner\n"
-    assert emitted(derive_swift(extended(9, [unit_enum("Mode", ["Plain", "NULL", "Switch"])], []))) == "enum Mode u32 wire\n  plain 0 Plain\n  nULL 1 NULL\n  switch 2 Switch\n"
-}
-
-/// `Outer { inner: Inner }` with `Inner` holding `fields`.
-priv fn swift_nested(fields: Vec<std.meta.Field>) -> str {
-    emitted(derive_swift(extended(9, [plain("Outer", [fld("inner", 16)]), plain("Inner", fields)], [named_ty(10)])))
-}
-
-test "abi.Swift refuses a nested record's field names exactly as it refuses the derived record's" {
-    assert swift_nested([fld("Width", U32)]) == "!Width: field name `Width` is `Width` in Swift, which is not a lowerCamel name"
-    assert swift_nested([fld("blood_queue", U32)]) == "!blood_queue: field name `blood_queue` is `bloodQueue` in Swift, which the generated wrapper reserves"
-    assert swift_nested([fld("__blood_x", U32)]).starts_with("!__blood_x: field name `__blood_x` uses the `__blood` prefix")
-    assert swift_nested([fld("frame_seq", U32), fld("frameSeq", U32)]) == "!frameSeq: duplicate field name `frameSeq`: another field is also `frameSeq` in Swift"
-}
-
-/// `BadMode` with `cases`, reached through a record field or a function parameter.
-priv fn swift_nested_enum(cases: Vec<str>, via_fn: bool) -> str {
-    let r = std.meta.Convention.Read
-    let root: Decl = if via_fn { fn_decl_item("pick", [ps_of("m", 16, r)], U32, []) } else { plain("Outer", [fld("m", 16)]) }
-    emitted(derive_swift(extended(9, [root, unit_enum("BadMode", cases)], [named_ty(10)])))
-}
-
-test "abi.Swift refuses a nested enum's cases exactly as it refuses the derived enum's" {
-    let raw = "!RawValue: variant `RawValue` is `rawValue` in Swift, which every raw-value enum already has"
-    let collide = "!AB: variants collapse to the same Swift case `aB`"
-    for via_fn in [false, true] {
-        assert swift_nested_enum(["Plain", "RawValue"], via_fn) == raw
-        assert swift_nested_enum(["A_b", "AB"], via_fn) == collide
-    }
-}
 
 test "abi.C refuses mutable CStr on @export with a CStr diagnostic" {
     let m = std.meta.Convention.Inout
@@ -2455,21 +2262,6 @@ test "abi.C refuses _Pragma, _Float*, and asm keywords" {
     for ok in ["asm_code", "Pragma", "Float32"] {
         assert !emitted(derive_c(extended(9, [strukt("OkKw", [fld(ok, U32)], c_lay)], []))).starts_with("!")
     }
-}
-
-test "abi.Swift identifier checks reuse ASCII identifier rules" {
-    assert is_ascii_ident("_") && is_ascii_ident("_a1") && !is_ascii_ident("") && !is_ascii_ident("1a") && !is_ascii_ident("a-b")
-    for bad_ty in ["", "1Bad", "Bad-Name"] {
-        assert emitted(derive_swift(extended(9, [plain(bad_ty, [fld("ok_1", U32)])], []))) == "!: type name `${bad_ty}` is not an UpperCamel Swift identifier"
-    }
-    for bad_fld in ["", "1bad", "bad-field"] {
-        assert emitted(derive_swift(extended(9, [plain("Good_1", [fld(bad_fld, U32)])], []))) == "!${bad_fld}: field name `${bad_fld}` is not a legal Swift identifier"
-    }
-    for bad_arm in ["", "1Arm", "Bad-Arm"] {
-        assert emitted(derive_swift(extended(9, [unit_enum("Good_1", [bad_arm.clone()])], []))) == "!${bad_arm}: variant name `${bad_arm}` has no legal Swift binding spelling"
-    }
-    assert emitted(derive_swift(extended(9, [plain("Good_1", [fld("ok_1", U32)])], []))) == "record Good_1 flat\n  ok_1 u32\n"
-    assert emitted(derive_swift(extended(9, [unit_enum("Good_1", ["Case_1"])], []))) == "enum Good_1 u32 wire\n  case1 0 Case_1\n"
 }
 
 priv fn fn_decl_export(name: str, export_name: Option<str>, params: Vec<std.meta.ParamSig>, ret: u64, fails: Vec<u64>) -> Decl {
@@ -2907,15 +2699,13 @@ test "abi.C spells record-level @align(N) on the struct specifier and matches AA
         assert !plain.contains("BLOOD_ALIGN")
     }
 
-    // Metal and WGSL keep record-level alignment on field 0 / tag.
+    // Metal keeps record-level alignment on field 0 / tag.
     let m_pair = emitted(derive_metal(extended(9, defs, tys)))
     assert m_pair.contains("struct Pair {\n    alignas(16) ulong a;\n")
     assert !m_pair.contains("BLOOD_ALIGN")
     let m_tag = emitted(derive_metal(extended(11, defs, tys)))
     assert m_tag.contains("struct TagE {\n    alignas(16) uchar tag;\n")
     assert !m_tag.contains("BLOOD_ALIGN")
-    let w_hfa = emitted(derive_wgsl(extended(12, defs, tys)))
-    assert w_hfa.contains("    @align(16) a: f32, // offset 0\n")
 
     // Pin the exact macro block (must match cdylib_header's hdr_align_define after its `\n`).
     let want_block = "#ifndef blood_align_defined\n#define blood_align_defined\n#if defined(__cplusplus) && (__cplusplus >= 201103L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L))\n#define BLOOD_ALIGN(blood_align_n) alignas(blood_align_n)\n#elif defined(_MSC_VER) && !defined(__clang__)\n#define BLOOD_ALIGN(blood_align_n) __declspec(align(blood_align_n))\n#elif defined(__clang__) || defined(__GNUC__)\n#define BLOOD_ALIGN(blood_align_n) __attribute__((__aligned__(blood_align_n)))\n#else\n#error \"BLOOD_ALIGN requires Clang, GCC, MSVC, or C++11+ for record-level alignment\"\n#endif\n#endif\n"

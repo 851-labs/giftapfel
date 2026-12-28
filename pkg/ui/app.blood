@@ -43,25 +43,6 @@ pub enum ScrollGoal {
     Node { node: ui.Id, below: f32 }
 }
 
-/// Transform the message carried by `Send` or `After` through `wrap`, preserving all other effects.
-@inline
-pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) -> ui.Effect<Out> {
-    let (is_after, delay_ns, payload): (bool, u64, Msg) = match move e {
-        .Send { msg } => (false, 0u64, move msg)
-        .After { delay_ns, msg } => (true, delay_ns, move msg)
-        .Focus { key } => return .Focus { key }
-        .FocusBack { key } => return .FocusBack { key }
-        .FocusCaret { key } => return .FocusCaret { key }
-        .Animate { key, prop, to, token } => return .Animate { key, prop, to, token }
-        .Scroll { key, to, animated } => return .Scroll { key, to, animated }
-        .Quit => return .Quit
-        .Fullscreen => return .Fullscreen
-        .Authority { change } => return .Authority { change }
-    }
-    let mapped = wrap(move payload)
-    if is_after { .After { delay_ns, msg: move mapped } } else { .Send { msg: move mapped } }
-}
-
 /// Reusable command sink passed to `ui.App.on(mut s, msg, mut cmds)`.
 /// Matches `draw(s, mut v)` symmetry, stays pure (`from {}`), and supports
 /// zero-allocation steady-state frames for single and multi-effect batches.

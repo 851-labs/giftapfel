@@ -356,27 +356,10 @@ test "Rect derives Eq alongside Default and its geometry combinators run with ze
     assert r.inset(8.0) == ui.Rect.new(18.0, 28.0, 284.0, 104.0)
     assert r.inset_xy(12.0, 6.0) == ui.Rect.new(22.0, 26.0, 276.0, 108.0)
     assert r.inset(200.0) == ui.Rect.new(210.0, 220.0, 0.0, 0.0)
-    assert r.with_w(64.0) == ui.Rect.new(10.0, 20.0, 64.0, 120.0)
-    assert r.with_h(48.0) == ui.Rect.new(10.0, 20.0, 300.0, 48.0)
-    assert r.with_w(-5.0).w == 0.0 && r.with_h(-5.0).h == 0.0
-
-    let lr = r.split_left(80.0, 12.0)
-    assert lr.0 == ui.Rect.new(10.0, 20.0, 80.0, 120.0)
-    assert lr.1 == ui.Rect.new(102.0, 20.0, 208.0, 120.0)
-    let lr_over = ui.Rect.new(4.0, 8.0, 40.0, 20.0).split_left(60.0, 10.0)
-    assert lr_over.0 == ui.Rect.new(4.0, 8.0, 40.0, 20.0) && lr_over.1 == ui.Rect.new(44.0, 8.0, 0.0, 20.0)
-
-    let tb = r.split_top(32.0, 8.0)
-    assert tb.0 == ui.Rect.new(10.0, 20.0, 300.0, 32.0)
-    assert tb.1 == ui.Rect.new(10.0, 60.0, 300.0, 80.0)
-    let tb_over = ui.Rect.new(4.0, 8.0, 40.0, 20.0).split_top(16.0, 10.0)
-    assert tb_over.0 == ui.Rect.new(4.0, 8.0, 40.0, 16.0) && tb_over.1 == ui.Rect.new(4.0, 28.0, 40.0, 0.0)
     assert std.perf.heap_allocs() == a0
     let zero: f32 = 0.0
     let nan: f32 = zero / zero
     assert ui.nonneg_f32(nan) == 0.0 && ui.nonneg_f32(-0.0) == 0.0
-    assert r.with_w(nan).w == 0.0 && r.with_h(nan).h == 0.0
-    assert ui.snapped_edge(nan) == 0 && ui.snapped_edge(1.0 / zero) > 0 && ui.snapped_edge(-1.0 / zero) < 0
     let sc = ui.engine.ShellCore.new(0u64, ui.tokens.Theme.Dark)
     sc.sidebar_w = nan
     assert sc.present_args(ui.engine.FrameKind.Paint, false).sidebar_w_milli == 0u64

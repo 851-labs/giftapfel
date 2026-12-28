@@ -1228,14 +1228,6 @@ fn place_frame_with<T: TextSystem>(d: Decl, vw: f32, vh: f32, text: T,
     }
 }
 
-/// The scheduler and native live resize take exactly the same input path.
-/// No length copies or per-cell override lookups on an ordinary layout.
-@budget(max_heap_allocs: 0)
-pub fn place_frame<T: TextSystem>(d: Decl, vw: f32, vh: f32, text: T,
-    motion: Tracks, now: u64, mut sizes: SizeInputs, mut laid: Laid) {
-    provide { NoHostText } { place_frame_with(d, vw, vh, text, motion, now, mut sizes, mut laid) }
-}
-
 /// Internal to `pkg/ui` (bare `Vis.Public` only because `priv` is file-scoped in Blood; do not call outside `pkg/ui`).
 @budget(max_heap_allocs: 0)
 fn place_frame_host_text(d: Decl, vw: f32, vh: f32, text: HostText,

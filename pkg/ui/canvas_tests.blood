@@ -744,24 +744,6 @@ priv fn cubic_at(p0: ui.canvas.Pt, c1: ui.canvas.Pt, c2: ui.canvas.Pt, p1: ui.ca
     )
 }
 
-test "Pt.translate, Pt.rotate, and Pt.scale transform around arbitrary centers" {
-    let p = ui.canvas.Pt.new(13.0, 5.0)
-    let center = ui.canvas.Pt.new(10.0, 5.0)
-    assert pt_near(p.translate(-3.0, 4.0), ui.canvas.Pt.new(10.0, 9.0), 1.0e-6)
-    assert pt_near(p.scale(center, 2.0, -3.0), ui.canvas.Pt.new(16.0, 5.0), 1.0e-6)
-    assert pt_near(ui.canvas.Pt.new(12.0, 7.0).scale(center, 0.5, -2.0), ui.canvas.Pt.new(11.0, 1.0), 1.0e-6)
-    assert pt_near(p.scale(center, 0.0, 0.0), center, 1.0e-6)
-
-    let pi: f32 = 3.1415927
-    let half_pi: f32 = 1.5707964
-    let tau: f32 = motion.TAU
-    assert pt_near(p.rotate(center, 0.0), p, 1.0e-5)
-    assert pt_near(p.rotate(center, half_pi), ui.canvas.Pt.new(10.0, 8.0), 1.0e-5)
-    assert pt_near(p.rotate(center, pi), ui.canvas.Pt.new(7.0, 5.0), 1.0e-5)
-    assert pt_near(p.rotate(center, tau), p, 1.0e-5)
-    assert pt_near(p.rotate(center, 0.0 - half_pi), ui.canvas.Pt.new(10.0, 2.0), 1.0e-5)
-}
-
 test "Ctx.cubic_bezier preserves endpoints, C1 midpoint joins, trim mapping, degenerate inputs, and overflow" {
     let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
     let st = ui.canvas.StrokeStyle.plain(white)
@@ -915,34 +897,6 @@ test "Ctx.cubic_bezier preserves endpoints, C1 midpoint joins, trim mapping, deg
     }
     c_full.cubic_bezier(a0, ac1, ac2, a1, st)
     assert c_full.n == 256u64 && c_full.dropped == 6u64
-}
-
-@budget(max_heap_allocs: 0)
-priv fn warm_anim_helpers(mut c: ui.canvas.Ctx) -> f32 {
-    let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
-    let st = ui.canvas.StrokeStyle.plain(white)
-    let center = ui.canvas.Pt.new(100.0, 100.0)
-    let sum: f32 = 0.0
-    for f in 0..60u64 {
-        c.begin()
-        let t = ui.Time.from_ns(f * 16_666_667u64)
-        let u = t.cycle_ns(1_000_000_000u64)
-        let p = t.cycle_ns(500_000_000u64)
-        let p0 = ui.canvas.Pt.new(20.0, 100.0).rotate(center, u * motion.TAU).translate(1.0, -1.0)
-        let c1 = ui.canvas.Pt.new(40.0, 20.0).scale(center, 1.0 + 0.1 * u, 1.0)
-        let c2 = ui.canvas.Pt.new(160.0, 20.0)
-        let p1 = ui.canvas.Pt.new(180.0, 100.0)
-        c.cubic_bezier(p0, c1, c2, p1, ui.canvas.StrokeStyle.sliced(st, 0.0, std.num.max<f32>(0.05, p)))
-        sum += u + t.seconds().to_f32()
-    }
-    sum
-}
-
-test "ui.Time, Pt transforms, and Ctx.cubic_bezier allocate zero heap bytes" {
-    let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, 200.0, 200.0), 0u64)
-    let _ = warm_anim_helpers(mut c)
-    let total = warm_anim_helpers(mut c)
-    assert total > 0.0 && c.n > 0u64
 }
 
 test "canvas put sanitizes points, ink, half-range attrs, and trims; arc rejects zero/non-finite sweep" {
@@ -1188,39 +1142,6 @@ test "scaled keeps normalized stroke trim window and clamps scaled dash period" 
     let big_arc = std.simd.f16x4.to_array(scaled(big, 2.0).arc)
     assert big_arc[0].to_f32() == 0.25 && big_arc[1].to_f32() == 0.75
     assert big_arc[2].to_f32() == 4.0 && big_arc[3].to_f32() == ui.PAINT_HALF_MAX
-}
-
-@budget(max_heap_allocs: 0)
-priv fn exercise_canvas_math_and_time_zero_alloc() {
-    let start = Pt.new(1.0, 2.0)
-    let finish = Pt.new(4.0, 6.0)
-    assert Pt.mid(start, Pt.new(5.0, 6.0)) == Pt.new(3.0, 4.0)
-    assert Pt.dist(start, finish) == 5.0
-    assert start.translate(3.0, -5.0) == Pt.new(4.0, -3.0)
-    let rotated = Pt.new(10.0, 0.0).rotate(Pt.new(0.0, 0.0), std.f32.PI * 0.5)
-    assert rotated.x.abs() < 1.0e-4
-    assert (rotated.y - 10.0).abs() < 1.0e-4
-    assert finish.scale(Pt.new(2.0, 2.0), 2.0, 0.5) == Pt.new(6.0, 4.0)
-
-    assert cycle(250, 0) == 0.0
-    assert cycle(250, 1_000) == 0.25
-    assert cycle(1_750, 1_000) == 0.75
-
-    let frame_time = ui.Time.from_ns(1_500_000_000)
-    assert frame_time.seconds() == 1.5
-    assert frame_time.millis() == 1500.0
-    assert frame_time.cycle_ns(0) == 0.0
-    assert frame_time.cycle_ns(1_000_000_000) == 0.5
-    assert ui.Time.from_ns(999_999_999).cycle_ns(1_000_000_000) < 1.0
-    assert frame_time.cycle_ms(0) == 0.0
-    assert frame_time.cycle_ms(1_000) == 0.5
-    let saturated_phase = frame_time.cycle_ms(std.u64.MAX)
-    assert saturated_phase > 0.0
-    assert saturated_phase < 1.0
-}
-
-test "canvas point and time helpers perform zero heap allocations" {
-    exercise_canvas_math_and_time_zero_alloc()
 }
 
 @budget(max_heap_allocs: 0)

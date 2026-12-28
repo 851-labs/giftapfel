@@ -1,35 +1,5 @@
 namespace ui.engine_v2_review_tests
 
-// Regression tests for the retained UI engine: one per defect.
-
-@budget(max_heap_allocs: 0)
-fn churn(mut book: ui.SharedDocument, key: ui.Id, n: u64) -> bool {
-    for _i in 0..n {
-        let .Some(pane) = book.mount(key, 1) else { return false }
-        if !book.lifetimes.retire(pane) { return false }
-    }
-    true
-}
-
-test "closing and remounting a pane reuses its retired slot, and a dead pane has no session" {
-    let .Some(book) = ui.SharedDocument.new(ui.key("book"), "abcd", ui.doc.HistoryLimit {}, 2) else {
-        assert false
-        return
-    }
-    let key = ui.key("session-A")
-    let .Some(first) = book.mount(key, 1) else { assert false; return }
-    assert book.lifetimes.retire(first)
-    assert book.session(first) is .None
-    assert !book.position(first, 0, ui.doc.Selection { anchor: 1, caret: 1 }, 3.0)
-    let before = std.perf.heap_allocs()
-    assert churn(mut book, key, 64)
-    assert std.perf.heap_allocs() == before && book.panes.len() == 1
-    let .Some(live) = book.mount(key, 1) else { assert false; return }
-    assert book.session(live) is .Some(_) && book.session(first) is .None && book.panes.len() == 1
-    assert book.lifetimes.retire(book.owner)
-    assert book.mount(ui.key("session-B"), 1) is .None
-}
-
 @derive(Copy)
 struct Hatch { last: u64 = 0 }
 
@@ -242,72 +212,6 @@ test "a sprung scroll settling reaches Access while another track is still busy"
     w.input_with(mut app, .Tick { now_ns: 2_000_000_000 }, sheet_draw, sheet_on)
     assert w.step_with(app, mut sh, ui.OutlineText {}, sheet_draw) is .Paint
     assert w.slab.shown.moving && !w.slab.shown.scrolling && w.a11y.diffs == diffs + 1
-}
-
-struct Desk {
-    book: ui.SharedDocument
-    left: ui.authority.Owner
-    right: ui.authority.Owner
-}
-
-priv fn desk_draw(s: Desk, mut v: ui.View<u64>) {
-    v.scroll("panes", ui.Box {}, |mut v| {
-        v.editor("left", "Left", s.book, s.left)
-        v.editor("right", "Right", s.book, s.right)
-    })
-}
-
-priv fn desk_on(mut _s: Desk, move _msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
-    cmds
-}
-
-test "a continuing composition keeps its range when another pane inserts at its end" {
-    let w = ui.Scene.open_in<u64>(1, 16, 360.0, 96.0)
-    let sh = ui.Window.headless(.Dark)
-    let .Some(book) = ui.SharedDocument.new(ui.key("book"), "abcd", ui.doc.HistoryLimit {}, 2) else {
-        assert false
-        return
-    }
-    let .Some(left) = book.mount(ui.key("session-A"), 1) else { assert false; return }
-    let .Some(right) = book.mount(ui.key("session-B"), 1) else { assert false; return }
-    assert book.position(left, 0, ui.doc.Selection { anchor: 1, caret: 3 }, 0.0)
-    let app = Desk { book: move book, left, right }
-    let a = ui.key("panes").child("left")
-    let b = ui.key("panes").child("right")
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, desk_draw)
-    w.input_with(mut app, .Focus(a), desk_draw, desk_on)
-    let first = std.bytes.of_str("仮")
-    assert w.mark_document(app.book, a, first.view_of(), 0, 3)
-    let at_end = ui.doc.Selection { anchor: 3, caret: 3 }
-    assert w.edit_document(mut app.book, b, 0, .Replace { selection: at_end, text: "X" }) is .Some(_)
-    let .Some(kept) = w.eph.preedit else { assert false; return }
-    assert kept.start == 1 && kept.end == 3 && kept.doc_rev == 1 && app.book.doc.text() == "abcXd"
-    let next = std.bytes.of_str("仮名")
-    assert w.mark_document(app.book, a, next.view_of(), 0, 6)
-    let .Some(mark) = w.eph.preedit else { assert false; return }
-    assert mark.start == 1 && mark.end == 3 && mark.doc_rev == 1
-}
-
-test "positioning a pane with offsets from a stale revision is rejected" {
-    let w = ui.Scene.open_in<u64>(1, 16, 360.0, 96.0)
-    let sh = ui.Window.headless(.Dark)
-    let .Some(book) = ui.SharedDocument.new(ui.key("book"), "abcd", ui.doc.HistoryLimit {}, 2) else {
-        assert false
-        return
-    }
-    let .Some(left) = book.mount(ui.key("session-A"), 1) else { assert false; return }
-    let .Some(right) = book.mount(ui.key("session-B"), 1) else { assert false; return }
-    assert book.position(left, 0, ui.doc.Selection { anchor: 1, caret: 1 }, 5.0)
-    let app = Desk { book: move book, left, right }
-    let b = ui.key("panes").child("right")
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, desk_draw)
-    let prefix = ui.doc.Selection {}
-    assert w.edit_document(mut app.book, b, 0, .Replace { selection: prefix, text: "!" }) is .Some(_)
-    let stale = ui.doc.Selection { anchor: 4, caret: 4 }
-    assert !app.book.position(app.left, 0, stale, 9.0)
-    let .Some(pane) = app.book.session(app.left) else { assert false; return }
-    assert pane.selection == ui.doc.Selection { anchor: 2, caret: 2 } && pane.scroll_y == 5.0
-    assert app.book.position(app.left, 1, stale, 9.0)
 }
 @derive(Copy)
 struct ChainApp { modal: bool = false, inner_tall: bool = true }

@@ -519,24 +519,11 @@ test "Window.route_event_with, poll_inputs_with, and step_host_with match host e
     }
 }
 
-test "Window.run_with exits cleanly on live headless host and ui.run handles inline state" {
+test "Window.run_with exits cleanly on live headless host" {
     assert !ui.Window.headless(.Dark).is_open()
     let checked = false
     provide { ui.WindowHost } {
         if ui.host_capabilities().is_empty() {
-            // Headless stub host cannot open a standard window -> ui.run returns 2.
-            assert ui.run("Counter", 420.0, 260.0, Counter {}, draw_counter, on_counter) == 2u8
-            let form = FormState {}
-            assert ui.run("Form", 320.0, 200.0, move form, draw_form, on_form) == 2u8
-            let rc = ui.run<Counter, Msg>(
-                "Inline",
-                200.0,
-                120.0,
-                Counter {},
-                |_s: Counter, mut v: ui.View<Msg>| { v.text("t", "hi", ui.StyleId.none()) },
-                |mut _s: Counter, move _m: Msg, move cmds: ui.Cmds<Msg>| { cmds.quit(); cmds },
-            )
-            assert rc == 2u8
             checked = true
         } else {
             // Live host: avoid popping an interactive Standard window during headless tests.

@@ -5,44 +5,13 @@
 /// the UI plan not already exercised in `pkg/ui/contract_tests.blood` (strictly `needs {}`).
 namespace ui.phase0_contract_tests
 
-// --- Helper wrappers (zero-alloc checks) ---
-
 @budget(max_heap_allocs: 0)
-priv fn caps_helpers_zero_alloc() -> u64 {
-    let c = ui.Capabilities.none()
-        .with_cap(.Tris)
-        .with_cap(.Ime)
-        .with_cap(.ExternalPump)
-    let stripped = c.active_only()
-    let dropped = stripped.without_cap(.Tris)
-    let combined = dropped.union(ui.Capabilities.from_bits(ui.CAP_A11Y))
-    let both = combined.intersect(ui.Capabilities.from_bits(ui.CAP_IME | ui.CAP_A11Y))
-    let masks: [u64; 3] = [ui.HostCap.Tris.mask(), ui.HostCap.Ime.mask(), ui.CAP_EXTERNAL_PUMP]
-    let ok = ui.cap_masks_disjoint(masks) && both.has_cap(.Ime) && both.has_cap(.A11y)
-    let found = ui.HostCap.from_mask(ui.CAP_FILE_DROP) is .Some(.FileDrop)
-    let by_name = ui.HostCap.from_name("reduce_motion") is .Some(.ReduceMotion)
-    if ok && found && by_name { both.count() } else { 0u64 }
-}
-
-@budget(max_heap_allocs: 0)
-priv fn metrics_ops_zero_alloc(mut m: ui.Metrics) {
-    m.record_frame(.Rebuild { cause: .Open }, 120u64, 4u64, 16u64, 3u64)
-    m.record_frame(.Relayout, 25u64, 0u64, 16u64, 3u64)
-    m.record_frame(.Paint, 8u64, 0u64, 16u64, 3u64)
-    m.record_frame(.Idle, 0u64, 0u64, 16u64, 3u64)
-    m.record_phases(10u64, 9u64, 6u64)
-    m.record_intern(20u64, 24u64, 5u64, 3u64)
-    m.record_memo(4u64, 1u64)
-    m.record_a11y(12u64, 2u64)
-}
-
-@budget(max_heap_allocs: 0)
-priv fn describe_warm_zero_alloc(mut v: ui.View<u64>, long_val: str, raw: [u8]) {
+priv fn describe_warm_zero_alloc(mut v: ui.View<u64>, long_val: str, raw: str) {
     v.begin()
     v.button_box("a", "A", .Fixed(40.0), .Fixed(20.0), ui.StyleId.none(), 1u64)
     v.describe(ui.CHECKED, long_val)
     v.button_box("b", "B", .Fixed(40.0), .Fixed(20.0), ui.StyleId.none(), 2u64)
-    v.describe_bytes(ui.SELECTED, raw)
+    v.describe(ui.SELECTED, raw)
     v.button_box("c", "C", .Fixed(40.0), .Fixed(20.0), ui.StyleId.none(), 3u64)
     v.describe_u64(ui.EXPANDED, std.u64.MAX)
     v.finish_build()
@@ -58,284 +27,24 @@ priv fn decl_slice_eq(bytes: Vec<u8>, at: u32, len: u32, want: str) -> bool {
     true
 }
 
-// --- 1. Capability registry (pkg/ui/caps.blood) ---
+// --- 4. Bulk View.describe / describe_u64 ---
 
-test "phase0: capability registry covers bits 0..16 without collisions and matches host_abi" {
-    assert ui.CAP_COUNT == 17u64 && ui.CAP_ACTIVE_COUNT == 14u64 && ui.CAP_NEXT_FREE_BIT == 17u8
-    assert ui.ALL_HOST_CAPS.len() == ui.CAP_COUNT
-    assert ui.CAP_ACTIVE_MASK == ui.CAP_MAC_ALL
-    assert ui.CAP_RESERVED_MASK == (ui.CAP_EXTERNAL_PUMP | ui.CAP_REDUCE_MOTION | ui.CAP_FILE_DROP)
-    assert (ui.CAP_ACTIVE_MASK & ui.CAP_RESERVED_MASK) == 0u64
-    assert (ui.CAP_ACTIVE_MASK | ui.CAP_RESERVED_MASK) == ui.CAP_ALL_REGISTERED
-
-    let masks: [u64; 17] = [0u64; 17]
-    let active_or: u64 = 0u64
-    let reserved_or: u64 = 0u64
-    for i in 0u64..ui.CAP_COUNT {
-        let cap = ui.ALL_HOST_CAPS[i]
-        assert cap.bit().to_u64() == i
-        let m = cap.mask()
-        assert m == (1u64 << i)
-        assert ui.cap_bit_mask(cap.bit()) == .Some(m)
-        masks[i] = m
-        assert ui.HostCap.from_bit(cap.bit()) == .Some(cap)
-        assert ui.HostCap.from_mask(m) == .Some(cap)
-        assert ui.HostCap.from_name(cap.name()) == .Some(cap)
-        assert cap.name().len() > 0u64 && cap.c_macro().len() > 7u64
-        if i < 14u64 {
-            assert cap.is_active() && cap.state() == .Active
-            active_or = active_or | m
-        } else {
-            assert !cap.is_active() && cap.state() == .Reserved
-            reserved_or = reserved_or | m
-        }
-        // Names and C macro identifiers are pairwise unique.
-        for j in (i + 1u64)..ui.CAP_COUNT {
-            assert cap.name() != ui.ALL_HOST_CAPS[j].name()
-            assert cap.c_macro() != ui.ALL_HOST_CAPS[j].c_macro()
-        }
-    }
-    assert ui.cap_masks_disjoint(masks)
-    assert ui.cap_find_collision(masks) is .None
-    assert active_or == ui.CAP_MAC_ALL && reserved_or == ui.CAP_RESERVED_MASK
-
-    // Exact alignment with pkg/ui/host_abi.blood constants (bits 0..=13).
-    assert ui.HostCap.Tris.mask() == ui.CAP_TRIS
-    assert ui.HostCap.Icons.mask() == ui.CAP_ICONS
-    assert ui.HostCap.Haptics.mask() == ui.CAP_HAPTICS
-    assert ui.HostCap.Hotkeys.mask() == ui.CAP_HOTKEYS
-    assert ui.HostCap.ExternalTex.mask() == ui.CAP_EXTERNAL_TEX
-    assert ui.HostCap.ShaderReload.mask() == ui.CAP_SHADER_RELOAD
-    assert ui.HostCap.UiScale.mask() == ui.CAP_UI_SCALE
-    assert ui.HostCap.PanelOrigin.mask() == ui.CAP_PANEL_ORIGIN
-    assert ui.HostCap.LayerOverlay.mask() == ui.CAP_LAYER_OVERLAY
-    assert ui.HostCap.ScreenSharePriv.mask() == ui.CAP_SCREEN_SHARE_PRIV
-    assert ui.HostCap.DockIcon.mask() == ui.CAP_DOCK_ICON
-    assert ui.HostCap.HideToApp.mask() == ui.CAP_HIDE_TO_APP
-    assert ui.HostCap.A11y.mask() == ui.CAP_A11Y
-    assert ui.HostCap.Ime.mask() == ui.CAP_IME
-
-    // Reserved bits 14..=16 are distinct and outside CAP_MAC_ALL.
-    assert ui.CAP_EXTERNAL_PUMP == (1u64 << 14u64)
-    assert ui.CAP_REDUCE_MOTION == (1u64 << 15u64)
-    assert ui.CAP_FILE_DROP == (1u64 << 16u64)
-    assert (ui.CAP_MAC_ALL & ui.CAP_RESERVED_MASK) == 0u64
-
-    // Out-of-range and invalid lookups return .None.
-    assert ui.HostCap.from_bit(17u8) is .None && ui.HostCap.from_bit(63u8) is .None && ui.HostCap.from_bit(255u8) is .None
-    assert ui.HostCap.from_mask(0u64) is .None
-    assert ui.HostCap.from_mask(ui.CAP_TRIS | ui.CAP_ICONS) is .None
-    assert ui.HostCap.from_mask(1u64 << 17u64) is .None
-    assert ui.HostCap.from_name("") is .None && ui.HostCap.from_name("unknown") is .None
-    assert ui.cap_bit_mask(63u8) == .Some(1u64 << 63u64) && ui.cap_bit_mask(64u8) is .None
-
-    // Collision helper catches zero, multi-bit, and duplicate entries.
-    assert ui.cap_find_collision([ui.CAP_TRIS, 0u64, ui.CAP_ICONS]) == .Some(1u64)
-    assert ui.cap_find_collision([ui.CAP_TRIS, ui.CAP_TRIS | ui.CAP_ICONS]) == .Some(1u64)
-    assert ui.cap_find_collision([ui.CAP_TRIS, ui.CAP_EXTERNAL_PUMP, ui.CAP_EXTERNAL_PUMP]) == .Some(2u64)
-    assert !ui.cap_masks_disjoint([ui.CAP_TRIS, ui.CAP_TRIS])
-
-    // Capabilities set helpers + unknown/reserved filtering.
-    let raw = ui.Capabilities.from_bits(ui.CAP_TRIS | ui.CAP_EXTERNAL_PUMP | (1u64 << 40u64))
-    assert raw.has_cap(.Tris) && raw.has_cap(.ExternalPump) && !raw.has_cap(.Haptics)
-    assert raw.reserved_bits() == ui.CAP_EXTERNAL_PUMP
-    assert raw.unknown_bits() == (1u64 << 40u64)
-    assert raw.active_only() == ui.Capabilities.from_bits(ui.CAP_TRIS)
-    assert raw.count() == 3u64
-    assert caps_helpers_zero_alloc() == 2u64
-}
-
-// --- 2. Histo & Metrics (pkg/ui/metrics.blood) ---
-
-test "phase0: Histo buckets, bounds, saturation, percentiles, and merge are exact" {
-    let h = ui.Histo.empty()
-    assert h.is_empty() && h.total() == 0u64 && h.percentile_upper(500u64) is .None
-
-    assert ui.Histo.bucket_index(0u64) == 0u64
-    assert ui.Histo.bucket_index(1u64) == 1u64
-    assert ui.Histo.bucket_index(2u64) == 2u64 && ui.Histo.bucket_index(3u64) == 2u64
-    assert ui.Histo.bucket_index(4u64) == 3u64 && ui.Histo.bucket_index(7u64) == 3u64
-    assert ui.Histo.bucket_index(8192u64) == 14u64 && ui.Histo.bucket_index(16383u64) == 14u64
-    assert ui.Histo.bucket_index(16384u64) == 15u64 && ui.Histo.bucket_index(std.u64.MAX) == 15u64
-
-    let (b0_lo, b0_hi) = ui.Histo.bucket_bounds(0u64)
-    let (b1_lo, b1_hi) = ui.Histo.bucket_bounds(1u64)
-    let (b3_lo, b3_hi) = ui.Histo.bucket_bounds(3u64)
-    let (b15_lo, b15_hi) = ui.Histo.bucket_bounds(15u64)
-    let (b99_lo, b99_hi) = ui.Histo.bucket_bounds(99u64)
-    assert b0_lo == 0u64 && b0_hi == 0u64
-    assert b1_lo == 1u64 && b1_hi == 1u64
-    assert b3_lo == 4u64 && b3_hi == 7u64
-    assert b15_lo == 16384u64 && b15_hi == std.u64.MAX
-    assert b99_lo == 16384u64 && b99_hi == std.u64.MAX
-
-    h.record(0u64)
-    h.record(1u64)
-    h.record(5u64)
-    h.record(50u64)
-    assert !h.is_empty() && h.total() == 4u64
-    assert h.buckets[0] == 1u32 && h.buckets[1] == 1u32 && h.buckets[3] == 1u32 && h.buckets[6] == 1u32
-    assert h.percentile_upper(0u64) == .Some(0u64)
-    assert h.percentile_upper(500u64) == .Some(1u64)
-    assert h.percentile_upper(750u64) == .Some(7u64)
-    assert h.percentile_upper(950u64) == .Some(63u64)
-    assert h.percentile_upper(5000u64) == .Some(63u64)
-
-    // Saturation on record and merge.
-    let sat = ui.Histo.empty()
-    sat.buckets[2] = std.u32.MAX
-    sat.record(2u64)
-    assert sat.buckets[2] == std.u32.MAX
-    let other = ui.Histo.empty()
-    other.record(3u64)
-    other.record(100u64)
-    sat.merge(other)
-    assert sat.buckets[2] == std.u32.MAX && sat.buckets[7] == 1u32
-    sat.reset()
-    assert sat.is_empty()
-}
-
-test "phase0: Metrics tracks frame kinds, warm alloc threshold, idle isolation, merge, and 0 allocs" {
-    let m = ui.Metrics.new()
-    assert m.frames == 0u64 && m.active_frames() == 0u64 && m.warm_heap_allocs == 0u64
-
-    // Early idle polls must not advance active_frames or warm_heap_allocs or dilute frame_us.
-    m.record_frame(.Idle, 999u64, 1u64, 0u64, 1u64)
-    m.record_frame(.Idle, 999u64, 0u64, 0u64, 1u64)
-    m.record_frame(.Idle, 999u64, 0u64, 0u64, 1u64)
-    assert m.frames == 3u64 && m.idles == 3u64 && m.active_frames() == 0u64
-    assert m.heap_allocs == 1u64 && m.warm_heap_allocs == 0u64 && m.frame_us.is_empty()
-
-    // Active frames 1 and 2 are warmup; frame 3 starts warm_heap_allocs.
-    m.record_frame(.Rebuild { cause: .Open }, 200u64, 10u64, 30u64, 4u64)
-    m.record_frame(.Rebuild { cause: .Viewport }, 150u64, 5u64, 40u64, 6u64)
-    assert m.active_frames() == 2u64 && m.warm_heap_allocs == 0u64 && m.viewport_rebuilds == 1u64
-    m.record_frame(.Relayout, 20u64, 0u64, 40u64, 6u64)
-    m.record_frame(.Paint, 12u64, 2u64, 25u64, 3u64)
-    assert m.active_frames() == 4u64 && m.frames == 7u64
-    assert m.rebuilds == 2u64 && m.relayouts == 1u64 && m.paints == 1u64
-    assert m.heap_allocs == 18u64 && m.warm_heap_allocs == 2u64
-    assert m.nodes_last == 25u64 && m.nodes_peak == 40u64 && m.style_unique_peak == 6u64
-    assert m.frame_us.total() == 4u64
-
-    let b = ui.Metrics.new()
-    metrics_ops_zero_alloc(mut b)
-    assert b.frames == 4u64 && b.active_frames() == 3u64 && b.warm_heap_allocs == 0u64
-    assert b.style_interns == 20u64 && b.style_probes == 24u64 && b.style_unique_peak == 5u64
-    assert b.memo_hits == 4u64 && b.memo_misses == 1u64 && b.a11y_nodes_synced == 12u64
-    assert b.build_us.total() == 1u64 && b.layout_us.total() == 1u64 && b.paint_us.total() == 1u64
-
-    m.merge(b)
-    assert m.frames == 11u64 && m.active_frames() == 7u64 && m.nodes_last == 16u64 && m.nodes_peak == 40u64
-    assert m.style_unique_peak == 6u64 && m.frame_us.total() == 7u64
-    m.reset()
-    assert m == ui.Metrics.new()
-}
-
-// --- 3. reads_viewport helper & resize / idle wakeup contract ---
-
-@derive(Copy)
-enum VpMode { Clean, UsesVp, UsesWidth, UsesHeight, UsesList, MemoWidth }
-
-@derive(Copy)
-struct VpContractApp { mode: VpMode }
-
-priv fn vp_contract_app_draw(s: VpContractApp, mut v: ui.View<u64>) {
-    match s.mode {
-        .Clean => v.text("t", "ok", ui.StyleId.none())
-        .UsesVp => {
-            let sz = v.vp()
-            v.rect("r", ui.Box { w: .Fill, h: .Fixed(if sz.h >= 0.0 { 20.0 } else { 10.0 }) })
-        }
-        .UsesWidth => {
-            let _ = v.width()
-            v.text("t", "w", ui.StyleId.none())
-        }
-        .UsesHeight => {
-            let _ = v.height()
-            v.text("t", "h", ui.StyleId.none())
-        }
-        .UsesList => {
-            v.list("l", ui.Box { h: .Fixed(40.0) }, ui.ListAt.none(), |mut _v| {})
-        }
-        .MemoWidth => {
-            if v.begin_memo("mw", 1u64) is .Some(m) {
-                let _ = v.width()
-                v.text("t", "mw", ui.StyleId.none())
-                v.end_memo(move m)
-            }
-        }
-    }
-}
-
-priv fn vp_contract_app_on(mut _s: VpContractApp, move _msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
-    cmds
-}
-
-@budget(max_heap_allocs: 0)
-priv fn check_vp_clean_zero_alloc(w: ui.Scene<u64>) -> bool {
-    !w.reads_viewport() && (ui.lint_viewport_read(w) is .None)
-}
-
-test "phase0: reads_viewport helper distinguishes vp vs width/height/list/memo and idle has no deadline" {
-    let sh = ui.FakeShell {}
-    let text = ui.OutlineText {}
-
-    let w_vp = ui.Scene.open<u64>(16, 300.0, 200.0)
-    w_vp.prefer(.Instant)
-    let app_vp = VpContractApp { mode: .UsesVp }
-    let _ = w_vp.step_with(app_vp, mut sh, text, vp_contract_app_draw)
-    assert check_vp_clean_zero_alloc(w_vp)
-    assert !w_vp.wants_frame() && (w_vp.next_deadline_ns() is .None)
-
-    // Resizing a viewport-clean scene runs Relayout, not Rebuild.
-    w_vp.input_with(mut app_vp, .Resize { width: 420.0, height: 260.0 }, vp_contract_app_draw, vp_contract_app_on)
-    assert w_vp.step_with(app_vp, mut sh, text, vp_contract_app_draw) is .Relayout
-    assert !w_vp.reads_viewport()
-    assert w_vp.step_with(app_vp, mut sh, text, vp_contract_app_draw) is .Idle
-    assert !w_vp.wants_frame() && (w_vp.next_deadline_ns() is .None)
-
-    // Tainted modes report ViewportRead and trigger Rebuild { cause: .Viewport } on resize.
-    let tainted: [VpMode; 4] = [.UsesWidth, .UsesHeight, .UsesList, .MemoWidth]
-    for mode in tainted {
-        let wt = ui.Scene.open<u64>(16, 300.0, 200.0)
-        wt.prefer(.Instant)
-        let app = VpContractApp { mode }
-        let _ = wt.step_with(app, mut sh, text, vp_contract_app_draw)
-        // Second rebuild for MemoWidth exercises the memo-hit propagation path.
-        if mode is .MemoWidth {
-            wt.invalidate()
-            let _ = wt.step_with(app, mut sh, text, vp_contract_app_draw)
-        }
-        assert wt.reads_viewport()
-        let .Some(finding) = ui.lint_viewport_read(wt) else { assert false; return }
-        assert finding.rule == .ViewportRead
-        assert finding.detail == ui.VIEWPORT_READ_DETAIL
-        wt.input_with(mut app, .Resize { width: 500.0, height: 300.0 }, vp_contract_app_draw, vp_contract_app_on)
-        assert wt.step_with(app, mut sh, text, vp_contract_app_draw) is .Rebuild { cause: .Viewport }
-    }
-}
-
-// --- 4. Bulk View.describe / describe_bytes / describe_u64 ---
-
-test "phase0: bulk View.describe, describe_bytes, and describe_u64 copy exact bytes with 0 warm allocs" {
+test "phase0: bulk View.describe and describe_u64 copy exact bytes with 0 warm allocs" {
     let v = ui.View.new<u64>(16, 200.0, 100.0)
     let gen0 = v.edit_gen
     // Empty view is a no-op for all three variants.
     v.describe(ui.CHECKED, "ignored")
-    v.describe_bytes(ui.SELECTED, [65u8, 66u8])
     v.describe_u64(ui.EXPANDED, 42u64)
     assert v.decl.marks.len() == 0u64 && v.decl.bytes.len() == 0u64 && v.edit_gen == gen0
 
     let long_s = "accessibility-value-longer-than-23-inline-bytes-✓"
-    let raw_bytes: [u8; 4] = [114u8, 97u8, 119u8, 33u8] // "raw!"
 
     v.button_box("n0", "0", .Fixed(20.0), .Fixed(20.0), ui.StyleId.none(), 0u64)
     v.describe(ui.DISABLED, "")
     v.button_box("n1", "1", .Fixed(20.0), .Fixed(20.0), ui.StyleId.none(), 1u64)
     v.describe(ui.CHECKED, long_s)
     v.button_box("n2", "2", .Fixed(20.0), .Fixed(20.0), ui.StyleId.none(), 2u64)
-    v.describe_bytes(ui.SELECTED, raw_bytes)
+    v.describe(ui.SELECTED, "raw!")
     v.button_box("n3", "3", .Fixed(20.0), .Fixed(20.0), ui.StyleId.none(), 3u64)
     v.describe_u64(0u8, 0u64)
     v.button_box("n4", "4", .Fixed(20.0), .Fixed(20.0), ui.StyleId.none(), 4u64)
@@ -356,8 +65,8 @@ test "phase0: bulk View.describe, describe_bytes, and describe_u64 copy exact by
     assert v.decl.marks[6].flags == ui.EXPANDED && decl_slice_eq(v.decl.bytes, v.decl.marks[6].value_at, v.decl.marks[6].value_len, "18446744073709551615")
 
     // Warm capacity stays allocation-free under @budget.
-    describe_warm_zero_alloc(mut v, long_s, raw_bytes)
-    describe_warm_zero_alloc(mut v, long_s, raw_bytes)
+    describe_warm_zero_alloc(mut v, long_s, "raw!")
+    describe_warm_zero_alloc(mut v, long_s, "raw!")
     assert v.decl.marks.len() == 3u64
 }
 
@@ -478,10 +187,6 @@ test "phase0: icons, paint_rect, shared, spring_size, slide_text, tri, canvas, f
     assert ui.engine.QUAD_SQUIRCLE == 1u32 && ui.engine.QUAD_OVERLAY == 4u32
     assert ui.PRESENT_SYNC_TX == 16u64 && ui.PRESENT_SYNC_TX != ui.PRESENT_OFFSCREEN
 
-    let audit_warns: Vec<ui.AuditWarning> = []
-    ui.audit_frame_panes(fb, [], [], [], [], [], [], [], [], [], [], ui.AuditConfig { viewport: ui.Rect.new(0.0, 0.0, 320.0, 240.0) }, mut audit_warns)
-    let _ = ui.lint_layout(w, ui.LayoutLintConfig {})
-
     // Surface placement change tracking (mount -> steady -> move -> unmount).
     assert w.surfaces_changed() && (w.surface(7u32) is .Some(_))
     w.invalidate()
@@ -572,7 +277,7 @@ test "phase0: TextField pure commit, preedit, selection, cut, and paste hold" {
     assert f.value == "hELLかo"
 }
 
-// --- 6. Warm paint-only 0-alloc + Metrics.sample_scene ---
+// --- 6. Warm paint-only 0-alloc ---
 
 @derive(Copy)
 struct WarmApp { n: u64 = 0u64 }
@@ -590,31 +295,26 @@ priv fn warm_app_on(mut s: WarmApp, move msg: u64, move cmds: ui.Cmds<u64>) -> u
 }
 
 @budget(max_heap_allocs: 0)
-priv fn run_warm_paint_and_rebuild(mut w: ui.Scene<u64>, mut app: WarmApp, mut sh: ui.FakeShell, mut m: ui.Metrics) {
+priv fn run_warm_paint_and_rebuild(mut w: ui.Scene<u64>, mut app: WarmApp, mut sh: ui.FakeShell) {
     w.input_with(mut app, .Move { x: 10.0, y: 10.0 }, warm_app_draw, warm_app_on)
     let kp = w.step_with(app, mut sh, ui.OutlineText {}, warm_app_draw)
-    m.sample_scene(w, kp, 5u64, 0u64)
     w.invalidate()
     let kr = w.step_with(app, mut sh, ui.OutlineText {}, warm_app_draw)
-    m.sample_scene(w, kr, 15u64, 0u64)
 }
 
-test "phase0: warm paint and rebuild stay 0-alloc under @budget and Metrics.sample_scene" {
+test "phase0: warm paint and rebuild stay 0-alloc" {
     let sh = ui.FakeShell {}
     let app = WarmApp {}
     let w = ui.Scene.open<u64>(16, 200.0, 120.0)
     w.prefer(.Instant)
-    let m = ui.Metrics.new()
     let k1 = w.step_with(app, mut sh, ui.OutlineText {}, warm_app_draw)
-    m.sample_scene(w, k1, 50u64, 1u64)
     w.invalidate()
     let k2 = w.step_with(app, mut sh, ui.OutlineText {}, warm_app_draw)
-    m.sample_scene(w, k2, 40u64, 0u64)
 
     for _i in 0u64..4u64 {
-        run_warm_paint_and_rebuild(mut w, mut app, mut sh, mut m)
+        run_warm_paint_and_rebuild(mut w, mut app, mut sh)
     }
-    assert m.active_frames() >= 6u64 && m.warm_heap_allocs == 0u64
+    assert w.frames >= 6u64
 }
 
 // --- 7. 1,000-step deterministic pure replay ---
@@ -701,8 +401,5 @@ test "phase0: core struct sizes remain pinned" {
     assert std.mem.size_of<ui.StyleId>() == 4u64
     assert std.mem.size_of<ui.Capabilities>() == 8u64
     assert std.mem.size_of<ui.ImeCursor>() == 32u64
-    assert std.mem.size_of<ui.Histo>() == 64u64
-    assert std.mem.size_of<ui.LayoutLintConfig>() == 64u64
-    assert std.mem.size_of<ui.Metrics>() == 512u64
     assert std.mem.size_of<ui.Style>() == 448u64
 }

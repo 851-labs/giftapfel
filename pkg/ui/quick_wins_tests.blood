@@ -226,13 +226,6 @@ priv fn assert_icon_bits(a: ui.engine.IconRun, b: ui.engine.IconRun) {
     for i in 0..4u64 { assert a.rgba[i] == b.rgba[i] }
 }
 
-priv fn assert_color_bits(a: ui.Color, b: ui.Color) {
-    assert a.r.to_bits() == b.r.to_bits()
-    assert a.g.to_bits() == b.g.to_bits()
-    assert a.b.to_bits() == b.b.to_bits()
-    assert a.a.to_bits() == b.a.to_bits()
-}
-
 test "checks ui.Theme defaults, ink bytes, and button hover/press fill resolution" {
     let themes: [ui.tokens.Theme; 2] = [ui.tokens.Theme.Dark, ui.tokens.Theme.Light]
     let dark_pal = ui.Theme.dark()

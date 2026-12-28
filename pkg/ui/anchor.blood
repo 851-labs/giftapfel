@@ -123,13 +123,6 @@ pub fn View.watch_outside<Msg>(mut v: ui.View<Msg>, anchor: ui.Id) {
     v.decl.outside.push(ui.engine.Outside { panel: v.decl.id[node.to_u64()], anchor })
 }
 
-/// The node with the keyboard's focus, or `Id.none()`.
-pub fn View.focused_id<Msg>(mut v: ui.View<Msg>) -> ui.Id { reads(mut v).focus }
-
-/// Where the pointer is now. Moving it doesn't draw again. Negative while it is elsewhere.
-@budget(max_heap_allocs: 0)
-pub fn View.pointer_now<Msg>(v: ui.View<Msg>) -> (f32, f32) { (v.decl.pointer_x, v.decl.pointer_y) }
-
 /// Fills `out` with what `id` is in, from the inside out. It reuses `out`, so a frame allocates nothing.
 fn fill_trail(d: ui.engine.Decl, id: ui.Id, mut out: Vec<ui.Id>) {
     out.clear()
@@ -140,9 +133,4 @@ fn fill_trail(d: ui.engine.Decl, id: ui.Id, mut out: Vec<ui.Id>) {
         out.push(d.id[p.to_u64()])
         continue(d.parent[p.to_u64()])
     }
-}
-
-/// Whether `id` or something in it has the keyboard's focus.
-pub fn View.focus_within<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
-    !id.is_none() && (reads(mut v).focus == id || v.decl.focus_trail.contains(id))
 }

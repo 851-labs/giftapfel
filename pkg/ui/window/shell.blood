@@ -186,12 +186,6 @@ pub fn Window.set_theme(mut sh: ui.Window, theme: ui.tokens.Theme) -> bool needs
     ui.WindowHost.set_theme(h, ui.engine.shell_flag(theme is ui.tokens.Theme.Light)) == 1u64
 }
 
-/// Sets the window stacking level (`WindowLevel`); false when closed or rejected.
-@budget(max_heap_allocs: 0)
-pub fn Window.set_window_level(mut sh: ui.Window, level: ui.WindowLevel) -> bool needs { ui.WindowHost } {
-    sh.core.host_handle() != 0u64 && ui.WindowHost.set_window_level(sh.core.host_handle(), level.bits()) == 1u64
-}
-
 /// Puts the window where the last one of this kind was, and keeps its place in the app's preferences from
 /// now on. Gives the size it has then. `.None` leaves it alone: the first time, and in tests and replays.
 /// Call it before the window shows.
@@ -264,43 +258,6 @@ pub fn Window.set_cursor(mut sh: ui.Window, cursor: ui.PointerCursor) -> bool ne
 @budget(max_heap_allocs: 0)
 pub fn Window.post_event(sh: ui.Window, kind: u32, mods: u32, a: i32, b: i32) -> bool needs { ui.WindowHost } {
     sh.core.host_handle() != 0u64 && ui.WindowHost.post_event(sh.core.host_handle(), kind.to_u64(), mods.to_u64(), a.to_i64(), b.to_i64()) == 1u64
-}
-
-/// Owned one-shot read-readiness watcher for a POSIX file descriptor registered via `Window.watch_fd`.
-/// Not `Copy`, representing unique ownership; call `close` (idempotent) to cancel and release.
-pub struct FdWake { priv handle: u64 }
-
-/// Registers a one-shot read-readiness wake on `fd` (duplicated with `FD_CLOEXEC` by the host).
-/// When `fd` becomes readable, the watcher disarms itself until `FdWake.rearm` is called; if
-/// `event_kind != 0`, the host posts a `HostEvent` with `kind = event_kind` and `a = fd`,
-/// otherwise it wakes `poll` without enqueueing an event. Returns `None` on a closed or hostless
-/// `Window.headless()` shell (open native `SurfaceMode.Headless` shells on Linux and macOS are supported),
-/// when `fd < 0` or closed/invalid, when the per-process watch table (256) is full, or when the
-/// host does not support FD watches (e.g. Windows). `Window.close` does not cancel active
-/// watches; call `FdWake.close` explicitly (even after closing the window) to release the slot
-/// and duplicated descriptor. Adopting the host resets its watches.
-@budget(max_heap_allocs: 0)
-pub fn Window.watch_fd(sh: ui.Window, fd: i32, event_kind: u32 = 0u32) -> Option<ui.FdWake> needs { ui.WindowHost } {
-    if sh.core.host_handle() == 0u64 || fd < 0i32 { return Option<ui.FdWake>.None }
-    let handle = ui.WindowHost.watch_fd(sh.core.host_handle(), fd, event_kind)
-    if handle == 0u64 { Option<ui.FdWake>.None } else { Option<ui.FdWake>.Some { value: ui.FdWake { handle } } }
-}
-
-/// Re-arms a fired `FdWake` after draining its descriptor; idempotent if already armed.
-/// Returns `false` when closed or rejected by the host.
-@budget(max_heap_allocs: 0)
-pub fn FdWake.rearm(w: ui.FdWake) -> bool needs { ui.WindowHost } {
-    w.handle != 0u64 && ui.WindowHost.rearm_fd(w.handle) == 1u64
-}
-
-/// Cancels the underlying host FD watcher synchronously and closes its duplicated descriptor.
-/// Idempotent on an already-closed watcher.
-@budget(max_heap_allocs: 0)
-pub fn FdWake.close(mut w: ui.FdWake) needs { ui.WindowHost } {
-    if w.handle != 0u64 {
-        let _ = ui.WindowHost.unwatch_fd(w.handle)
-        w.handle = 0u64
-    }
 }
 
 /// Drains pending `HostEvent`s for this window into `ev`, waiting up to `wait_ms`.
@@ -944,21 +901,6 @@ pub fn Window.font(mut sh: ui.Window, face: u8, spec: str, weight: u8) -> bool n
     ui.WindowHost.font(sh.core.host_handle(), face.to_u64(), bytes.view_of(), weight.to_u64()) == 1u64
 }
 
-/// Configures comma-separated OpenType features (e.g. `calt,liga,-dlig,ss01=1`) on `face`;
-/// passing an empty string clears overrides. Accepts system face slots `0..=6` and user slots
-/// `16..=255` (rejecting reserved `7..=15`), up to `4096` bytes with no embedded NUL, at most `64`
-/// entries, and values in `0..=65535`. Features persist across successful `Window.font` rebinds of
-/// the same slot, are cleared when `Window.font` fails (resetting the slot to the system face),
-/// and persist across `Window.adopt` (pass `""` to clear). Returns `false` on an invalid/closed
-/// host, rejected slot/syntax/limit, or when unsupported (e.g. Linux/Windows).
-pub fn Window.font_features(mut sh: ui.Window, face: u8, features: str) -> bool needs { ui.WindowHost } {
-    if sh.core.host_handle() == 0u64 { return false }
-    let bytes = ui.engine.shell_bytes(features)
-    let ok = ui.WindowHost.font_features(sh.core.host_handle(), face.to_u64(), bytes.view_of()) == 1u64
-    if ok { sh.fontset_rev = sh.fontset_rev + 1u64 }
-    ok
-}
-
 /// Zero-allocation single-line advance measurement over UTF-8 byte slices.
 @budget(max_heap_allocs: 0)
 pub fn Window.measure_bytes(sh: ui.Window, text: [u8], size_pt: f32, weight: u8, family: [u8]) -> f32 needs { ui.WindowHost } {
@@ -996,13 +938,6 @@ pub fn Window.release_image(mut sh: ui.Window, id: ui.ImageId) needs { ui.Window
     let _ = ui.WindowHost.release_image(host, id.raw.to_u64())
 }
 
-/// Captures the latest presented or offscreen-rendered frame to `path` as a PNG.
-pub fn Window.screenshot(sh: ui.Window, path: str) -> bool needs { ui.WindowHost } {
-    if sh.core.host_handle() == 0u64 || path.len == 0u64 { return false }
-    let pb = ui.engine.shell_bytes(path)
-    ui.WindowHost.screenshot(sh.core.host_handle(), pb.view_of()) == 1u64
-}
-
 /// Queries the backing target's physical pixel dimensions `(w, h)` with zero allocations
 /// (`PixelSize { w: 0, h: 0 }` when closed or headless without a GPU).
 @budget(max_heap_allocs: 0)
@@ -1022,18 +957,6 @@ pub fn Window.read_pixels(sh: ui.Window, mut dst: [u8]) -> u64 needs { ui.Window
     }
 }
 
-/// Display geometry currently under the global pointer, or `None` headless/unavailable.
-@budget(max_heap_allocs: 0)
-pub fn Window.display_at_pointer(sh: ui.Window) -> Option<ui.DisplayMetrics> needs { ui.WindowHost } {
-    if sh.core.host_handle() == 0u64 { return Option<ui.DisplayMetrics>.None }
-    let slot: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
-    if ui.WindowHost.display_at_pointer(sh.core.host_handle(), mut slot) == 1u64 {
-        Option<ui.DisplayMetrics>.Some { value: slot[0u64] }
-    } else {
-        Option<ui.DisplayMetrics>.None
-    }
-}
-
 /// Display geometry currently holding this window, or `None` headless/unavailable.
 @budget(max_heap_allocs: 0)
 pub fn Window.window_display(sh: ui.Window) -> Option<ui.DisplayMetrics> needs { ui.WindowHost } {
@@ -1046,37 +969,6 @@ pub fn Window.window_display(sh: ui.Window) -> Option<ui.DisplayMetrics> needs {
     }
 }
 
-/// Sets logical-to-window UI scale in milli-units (`1000` = `1.0x`; clamped to `750..1600` on
-/// Linux, Windows, and macOS panels, and `750..2000` on macOS document windows).
-@budget(max_heap_allocs: 0)
-pub fn Window.set_ui_scale(mut sh: ui.Window, scale_milli: u64) -> bool needs { ui.WindowHost } {
-    let ok = sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_UI_SCALE) && scale_milli != 0u64
-        && ui.WindowHost.set_ui_scale(sh.core.host_handle(), scale_milli) == 1u64
-    if ok { sh.fontset_rev = sh.fontset_rev + 1u64 }
-    ok
-}
-
-/// Current logical-to-window UI scale factor (`1.0` when closed or unsupported).
-@budget(max_heap_allocs: 0)
-pub fn Window.ui_scale(sh: ui.Window) -> f32 needs { ui.WindowHost } {
-    if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_UI_SCALE) { 1.0 } else {
-        ui.WindowHost.ui_scale(sh.core.host_handle())
-    }
-}
-
-/// Registers system-wide hotkey `id` (`CAP_HOTKEYS`); false when unsupported or closed.
-@budget(max_heap_allocs: 0)
-pub fn Window.register_hotkey(mut sh: ui.Window, id: u32, key_code: u32, mods: ui.Mods) -> bool needs { ui.WindowHost } {
-    sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_HOTKEYS)
-        && ui.WindowHost.register_hotkey(sh.core.host_handle(), id.to_u64(), key_code.to_u64(), ui.engine.mac_mod_bits(mods).to_u64()) == 1u64
-}
-
-/// Unregisters hotkey `id` (`CAP_HOTKEYS`); false when unsupported or not registered.
-@budget(max_heap_allocs: 0)
-pub fn Window.unregister_hotkey(mut sh: ui.Window, id: u32) -> bool needs { ui.WindowHost } {
-    sh.core.host_handle() != 0u64 && sh.caps.has(ui.CAP_HOTKEYS)
-        && ui.WindowHost.unregister_hotkey(sh.core.host_handle(), id.to_u64()) == 1u64
-}
 
 /// Uploads `w` by `h` straight-alpha sRGB pixels to external slot `slot` (`CAP_EXTERNAL_TEX`).
 @budget(max_heap_allocs: 0)

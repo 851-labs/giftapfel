@@ -12,18 +12,6 @@ pub fn Morph.new(cap: u64) -> Morph {
     Morph { samples: Vec.with_capacity(cap), rows: Vec.with_capacity(cap) }
 }
 
-@budget(max_heap_allocs: 0)
-priv fn Morph.begin_resume(mut m: Morph) {
-    m.samples.clear()
-    m.rows.clear()
-    m.pending = true
-}
-
-@budget(max_heap_allocs: 0)
-priv fn Morph.push_sample(mut m: Morph, sample: ui.handoff.MorphSnapshot) {
-    m.samples.push(sample)
-}
-
 /// Match again against the incoming declaration. An id retired during the
 /// swap must not inherit the sample that was valid during decode.
 @budget(max_heap_allocs: 0)
@@ -74,54 +62,7 @@ fn inherited(t: Tracks, e: Ephemera, d: Decl, row: u64, now: u64) -> [f32; 4] {
     offset
 }
 
-@budget(max_heap_allocs: 0)
-fn sample_owner(t: Tracks, eph: Ephemera, d: Decl, drawn: Shown, i: u64, window: u64,
-    last: u64, now: u64) -> ui.handoff.MorphSnapshot {
-    let id = d.id[i]
-    let key = ui.handoff.StyleKey { window, id: id.bits, owner_gen: d.owner_gen[i] }
-    let r = drawn.presented[i]
-    let x = t.at(id, .X, now)
-    let y = t.at(id, .Y, now)
-    let before = inherited(t, eph, d, i, last)
-    let parent = inherited(t, eph, d, i, now)
-    let dx = d.style_of(i).direction.horizontal(x.x - t.at(id, .X, last).x) + (parent[0] - before[0])
-    let dy = y.x - t.at(id, .Y, last).x + (parent[1] - before[1])
-    let width = t.value(id, .Width, r.w, now)
-    let height = t.value(id, .Height, r.h, now)
-    let dw = t.at(id, .OffsetW, now)
-    let dh = t.at(id, .OffsetH, now)
-    let w = width.x + (dw.x - t.at(id, .OffsetW, last).x)
-    let h = height.x + (dh.x - t.at(id, .OffsetH, last).x)
-    let style = d.style_of(i)
-    style.opacity = t.opacity(id, style.opacity, now).x
-    t.surface_at(id, mut style, now)
-    let velocity = ui.handoff.StyleTarget {
-        radius: t.at(id, .Radius, now).v
-        border_w: t.at(id, .Border, now).v
-        fill_rgba: t.fill_velocity_at(id, style.bg ?? ui.Color.clear(), now)
-        alpha: t.at(id, .Alpha, now).v
-    }
-    ui.handoff.MorphSnapshot {
-        key, sampled_ns: now
-        bounds: [r.x + dx, r.y + dy, w, h]
-        bounds_velocity: [style.direction.horizontal(x.v) + parent[2], y.v + parent[3], width.v + dw.v, height.v + dh.v]
-        style: style_target(style), style_velocity: velocity
-    }
-}
-
 namespace ui
-
-/// Reserve one sample per control or scope. Declaration ownership, rather
-/// than an id lookup in a later draft, identifies the frame being sampled.
-@budget(max_heap_allocs: 0)
-pub fn Scene.capture_morph<Msg>(w: Scene<Msg>, mut out: Vec<ui.handoff.MorphSnapshot>) {
-    out.clear()
-    for i in 0..w.slab.v.decl.owner_gen.len() {
-        if w.slab.v.decl.owner_gen[i] == 0 { continue }
-        out.push(ui.engine.sample_owner(w.motion, w.eph, w.slab.v.decl, w.slab.shown, i,
-            w.routing.window, w.shown_ns, w.now_ns))
-    }
-}
 
 namespace ui.engine
 
@@ -149,46 +90,6 @@ namespace ui
 @budget(max_heap_allocs: 0)
 pub fn Scene.reset_motion<Msg>(mut w: Scene<Msg>) {
     w.motion.clear()
-}
-
-/// Commit the code generation, synchronously invalidating even a released
-/// pick in the still-displayed image. No old message, timer or scratch reply
-/// survives dlclose; owners, the confirmed geometry and editing seats do.
-@budget(max_heap_allocs: 0)
-pub fn Scene.resume_morph<Msg>(mut w: Scene<Msg>, samples: [ui.handoff.MorphSnapshot]) {
-    w.motion.sweep(std.u64.MAX)
-    w.motion.morph.begin_resume()
-    w.image_boundary = w.routing.revision
-    for member in w.members.live {
-        let owner = member.owner
-        if member.parent is .None { let _ = w.authority.revoke(owner) }
-        if owner.key == w.eph.focus.bits { w.eph.focus_owner = .Some(owner) }
-        let key = ui.handoff.StyleKey { window: w.routing.window, id: owner.key, owner_gen: owner.gen }
-        if ui.handoff.resume(samples, key) is .Some(sample) {
-            w.motion.morph.push_sample(sample)
-        }
-    }
-    for owner in w.members.shortcuts { let _ = w.authority.revoke(owner) }
-    let _ = w.eph.press_to(ui.Id.none())
-    let _ = w.eph.hover_to(ui.Id.none())
-    w.eph.clear_input_state()
-    w.eph.pointer = .Away
-    w.input_pending_leave = .None
-    w.clear_probe_backup()
-    w.staged = false
-    w.slab.v.reset_memo()
-    w.draft.reset_memo()
-    w.slab.v.take_simple_fields(mut w.draft)
-    w.draft.take_springs(mut w.slab.v)
-    w.draft.begin()
-    w.draft.disarm_simple_fields()
-    w.later.clear()
-    for binding in mut w.bindings {
-        binding.msgs.clear()
-        binding.actions.clear()
-        binding.keys.clear()
-    }
-    w.pending = w.pending.join(.Rebuild(.Msg))
 }
 
 namespace ui.engine
