@@ -1,0 +1,32 @@
+/// The drop of clear glass that a thumb turns into while it is held.
+namespace kit
+
+/// How far around its control a lens can reach.
+priv const LENS_ROOM: f32 = 20.0
+/// There at once, and gone before the thumb has settled.
+priv const LENS: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.05, bounce: 0.0 }, exit: motion.Spring { duration: 0.1, bounce: 0.0 }
+}
+
+/// How much of a thumb is a lens. With Reduce Transparency it stays a thumb.
+fn lens_spring<Msg>(mut v: ui.View<Msg>, held: bool) -> f32 {
+    ui.clamp01(v.spring("lens", flag(held && !v.look().reduce_transparency), LENS))
+}
+
+/// Draws a lens at `r` over what a control of `size` has drawn so far.
+fn lens<Msg>(mut v: ui.View<Msg>, size: ui.Size, r: ui.Rect, shown: f32, p: Palette) {
+    // What is wider than its room and centered sticks out on both sides.
+    let room = v.open_col("lens", ui.Box { h: .Fill, align: .Center, justify: .Center })
+    v.decorative()
+    let wide = ui.Box {
+        w: .Fixed(size.w + LENS_ROOM * 2.0), h: .Fixed(size.h + LENS_ROOM * 2.0)
+        style: v.style(ui.Style { opacity: shown })
+    }
+    let field = v.open_stack("field", wide)
+    let look = ui.GlassLook { radius: p.pill(r.h), lens: true, lift: 0.3, shadow: p.m.shadow, rim: p.m.rim }
+    ornament(mut v, "drop", ui.Rect.new(r.x + LENS_ROOM, r.y + LENS_ROOM, r.w, r.h), ui.Style {}) { mut v =>
+        v.glass("glass", look, .Fixed(r.w), .Fixed(r.h))
+    }
+    v.end(move field)
+    v.end(move room)
+}

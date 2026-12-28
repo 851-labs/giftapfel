@@ -1,0 +1,169 @@
+/// What a searchable menu and the command palette share: the field at the top and the rows under it.
+namespace kit
+
+/// The room between the glass and what is on it.
+const MENU_INSET: f32 = 6.0
+priv const MENU_FIELD: f32 = 28.0
+/// The field's part of the panel. The glass is round enough that both share a center in the corners.
+const MENU_HEADER: f32 = MENU_FIELD + 2.0 * MENU_INSET
+priv const MENU_RADIUS: f32 = MENU_HEADER / 2.0
+/// The corner of a menu: around its search field, or that of the theme's panels.
+fn Palette.menu_radius(p: Palette) -> f32 {
+    if p.pill(MENU_FIELD) < MENU_FIELD / 2.0 { p.m.radii.panel } else { MENU_RADIUS }
+}
+
+/// Draws the search field `w` wide and says how to declare it: `v.field("field", …)`, then `menu_keys`.
+/// As AppKit does on glass, the field is a piece of glass itself.
+fn menu_field<Msg>(mut v: ui.View<Msg>, query: str, w: f32, p: Palette) -> ui.FieldSpec {
+    let r = ui.Rect.new(MENU_INSET, MENU_INSET, w - 2.0 * MENU_INSET, MENU_FIELD)
+    let hold = v.open_col("well", ui.Box { h: .Fill, pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } })
+    v.glass("glass", p.glass(p.pill(MENU_FIELD)), .Fixed(r.w), .Fixed(r.h))
+    v.end(move hold)
+    ornament(
+        mut v, "fill", r, ui.Style { radius: p.pill(MENU_FIELD), bg: .Some(p.ink(if p.dark { 0.112 } else { 0.031 })) }
+    ) { mut _v => }
+    ornament(mut v, "glass", ui.Rect.new(MENU_INSET + 7.0, MENU_INSET + 5.0, 18.0, 18.0), ui.Style {}) { mut v =>
+        v.system_symbol("image", Symbol.Magnifyingglass.name(), 18.0, 13.5, 0u8, .Color { color: p.on_glass().secondary })
+    }
+    let pad = ui.Insets { left: MENU_INSET + 28.0, top: MENU_INSET + 6.0, right: MENU_INSET + 10.0, bottom: 6.0 }
+    let style = bare_field(mut v, if query.is_empty() { p.on_glass().secondary } else { p.label }, pad, p)
+    ui.FieldSpec { w: .Fill, h: .Fixed(MENU_HEADER - MENU_INSET), style }
+}
+
+/// The button at the end of a search that empties it. It leaves the caret in the field.
+fn menu_clear<Msg>(mut v: ui.View<Msg>, p: Palette, move msg: Msg) {
+    let end = ui.Insets { top: MENU_INSET + 5.5, right: MENU_INSET + 5.0 }
+    v.row("clear", ui.Box { h: .Fill, justify: .End, pad: end }) { mut v =>
+        let ink = ui.IconTint.Color { color: p.on_glass().secondary }
+        v.stack("button", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0) }) { mut v =>
+            v.system_symbol("image", Symbol.XmarkCircleFill.name(), 18.0, 13.0, 0u8, ink)
+            touch(mut v, "Clear", Use {}, move msg)
+            v.skip_tab()
+        }
+    }
+}
+
+/// The field's name for VoiceOver, and the keys for the list below it: the arrow keys or Control-P and
+/// Control-N, Return and Escape.
+fn menu_keys<Msg: std.Clone>(
+    mut v: ui.View<Msg>, name: str, move up: Msg, move down: Msg, move choose: Msg, move leave: Msg
+) {
+    v.describe_role(.SearchField)
+    v.describe_name(name)
+    v.on_key(.Char { ch: 'p' }, ui.Mods { ctrl: true }, up.clone())
+    v.on_key(.Char { ch: 'n' }, ui.Mods { ctrl: true }, down.clone())
+    v.on_key(.Up, ui.Mods {}, move up)
+    v.on_key(.Down, ui.Mods {}, move down)
+    v.on_key(.Enter, ui.Mods {}, move choose)
+    v.on_key(.Escape, ui.Mods {}, move leave)
+}
+
+/// One row of a menu.
+struct MenuRow {
+    title: str
+    symbol: Symbol = .None
+    /// The symbol is as dark as the title.
+    bright: bool = false
+    /// Another color for it.
+    ink: Option<ui.Color> = .None
+    /// Small, at the trailing edge.
+    detail: str = ""
+    checked: bool = false
+    heading: bool = false
+    /// Cuts a long title in the middle, so that both ends of a path show.
+    middle: bool = false
+    /// What VoiceOver says.
+    spoken: str = ""
+    /// Its place among the choices from 1, and how many there are.
+    place: Option<(u64, u64)> = .None
+    h: f32
+    /// The row that touches the bottom of the menu. Its corners run along the glass.
+    last: bool = false
+}
+
+/// A row `w` wide. Moving the pointer over it sends `point`; rows that move under a still pointer
+/// leave the highlight where the arrow keys put it.
+fn menu_row<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, r: MenuRow, w: f32, lit: bool, p: Palette, move point: Msg, move pick: Msg
+) {
+    let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(r.h) })
+    let flush = r.last && !r.heading
+    if lit {
+        let low: f32 = if flush { MENU_FIELD / 2.0 } else { p.m.radii.row }
+        ornament(
+            mut v, "fill", ui.Rect.new(MENU_INSET, 0.0, w - 2.0 * MENU_INSET, if flush { r.h } else { r.h - 1.0 }),
+            ui.Style {
+                radii: .Some(ui.CornerRadii.new(p.m.radii.row, p.m.radii.row, low, low)), squircle: !flush,
+                bg: .Some(p.accent)
+            }
+        ) { mut _v => }
+    }
+    menu_face(mut v, r, w, lit, p)
+    if r.heading { v.end(move g); return }
+    touch(mut v, r.spoken, Use {}, move pick)
+    v.skip_tab()
+    if lit { v.describe(ui.SELECTED, "") }
+    if r.place is .Some((pos, count)) { v.describe_place(pos, count) }
+    v.end(move g)
+    let over = point.clone()
+    v.on_input() { move e => if e.kind is .Move && !lit { .Send(over.clone()) } else { .Pass } }
+    // The button in it has the name. This part only follows the pointer.
+    v.skip_tab()
+}
+
+priv fn menu_face<Msg>(mut v: ui.View<Msg>, r: MenuRow, w: f32, lit: bool, p: Palette) {
+    let words = p.on_glass()
+    let quiet = if lit { p.on_accent } else { words.secondary }
+    let ink = if lit { p.on_accent } else { words.label }
+    let mark = if lit { p.on_accent } else { words.secondary }
+    let small = p.font(.Subheadline)
+    if r.heading {
+        place_text(
+            mut v, "title", r.title,
+            ui.Rect.new(MENU_INSET + 12.0 + CELL, r.h - 19.0, w - 2.0 * MENU_INSET - 22.0, 13.0),
+            p.weight(.Subheadline, ui.FACE_SEMIBOLD), quiet, 2
+        )
+        return
+    }
+    let mid = if r.last { r.h / 2.0 } else { (r.h - 1.0) / 2.0 }
+    // As AppKit does, a symbol goes on whole points.
+    let level = std.f32.round(mid)
+    let x = MENU_INSET + 10.0
+    if !r.symbol.is_none() {
+        ornament(mut v, "symbol", ui.Rect.new(x - 1.0, level - 10.0, 20.0, 20.0), ui.Style {}) { mut v =>
+            let ink = if lit { mark } else { r.ink ?? if r.bright { p.label } else { mark } }
+            if r.symbol.has_colors() {
+                icon_at(mut v, "image", r.symbol, IconLook { x: 10.0, ink, plain: lit }, p)
+            } else { v.system_symbol("image", r.symbol.name(), 20.0, 13.0, 0u8, .Color { color: ink }) }
+        }
+    }
+    let start = if r.symbol.is_none() { x } else { x + 25.0 }
+    let end = w - MENU_INSET - 10.0
+    if r.checked {
+        ornament(mut v, "check", ui.Rect.new(end - 16.0, level - 8.0, 16.0, 16.0), ui.Style {}) { mut v =>
+            v.system_symbol("image", Symbol.Checkmark.name(), 16.0, 12.0, 0u8, .Color { color: mark })
+        }
+        end -= 23.0
+    }
+    let font = p.font(.Body)
+    let whole = v.measure_text(r.title, font) + CELL * 2.0
+    // AppKit puts a line of text on whole points.
+    let top = std.f32.round(mid - 8.0)
+    if !r.detail.is_empty() && !(r.checked && whole > end - start) {
+        let text = v.measure_text(r.detail, small)
+        let dw = std.num.min(std.f32.ceil(text) + CELL * 2.0, (end - start) * 0.55)
+        let shown = std.num.min(text, dw - CELL * 2.0)
+        place_named_text(mut v, "detail", r.detail, ui.Rect.new(end - CELL - shown, top, shown, 13.0), small, quiet)
+        end -= dw + 7.0
+    }
+    let room = std.num.max(end - start - CELL * 2.0, 0.0)
+    let title = shorten(mut v, r.title, font, room, if r.middle { .Middle } else { .End })
+    place_named_text(mut v, "title", title, ui.Rect.new(start + CELL, top, room, 16.0), font, ink)
+}
+
+/// `at` moved by `by` in a list of `n` that goes round.
+fn wrapped(at: u64, by: i32, n: u64) -> u64 {
+    if n == 0 { return 0 }
+    let m = n.to_i64()
+    (((at.to_i64() + by.to_i64()) % m + m) % m).to_u64()
+}

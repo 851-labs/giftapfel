@@ -1,0 +1,78 @@
+namespace kit.panes
+
+/// A divider beside a pane `wide` points wide.
+struct Page { grip: Divider = Divider {}, wide: f32 = 255.0, edge: Edge = .Leading }
+
+impl ui.App<DividerMsg> for Page {
+    fn draw(m: Page, mut v: ui.View<DividerMsg>) {
+        v.row("panes", ui.Box { h: .Fill, pad: ui.Insets { left: m.wide - 4.0 } }) { mut v =>
+            divider(
+                mut v, "grip", m.grip, Span { edge: m.edge, w: m.wide, min: 210.0, max: 344.0 }, kit.palette(true),
+                { (m: DividerMsg) -> DividerMsg => m }
+            )
+        }
+    }
+    fn on(mut m: Page, msg: DividerMsg, mut _c: ui.Cmds<DividerMsg>) {
+        match m.grip.on(msg) {
+            .Some(.To(w)) => m.wide = w
+            .Some(.Reset) => m.wide = 255.0
+            .None => {}
+        }
+    }
+}
+priv fn grip() -> ui.Id { ui.key("panes").child("grip") }
+fn desk() -> kit.testing.Desk<Page, DividerMsg> { kit.testing.Desk.open(500.0, 200.0, Page {}) }
+
+test "the divider follows the hand, stops at its limits, and a double-click resets it" {
+    let d = desk()
+    d.send(.Down { x: 256.0, y: 150.0 })
+    d.send(.Move { x: 296.0, y: 150.0 })
+    assert d.page.wide == 295.0 && d.page.grip.is_held()
+    d.send(.Move { x: 900.0, y: 150.0 })
+    assert d.page.wide == 344.0
+    d.send(.Move { x: 271.0, y: 150.0 })
+    d.send(.Up { x: 271.0, y: 150.0 })
+    assert d.page.wide == 270.0 && !d.page.grip.is_held()
+    // A press leaves the keyboard where it was.
+    assert d.scene.focused().is_none()
+    d.send(.Focus { id: grip() })
+    d.send(.Key { key: .Right })
+    assert d.page.wide == 280.0
+    d.send(.Key { key: .End })
+    assert d.page.wide == 344.0
+    d.send(.Key { key: .Enter })
+    assert d.page.wide == 255.0
+    d.send(.Key { key: .Home })
+    assert d.page.wide == 210.0
+    d.frames(60)
+    d.click_at(210.0, 150.0)
+    d.click_at(210.0, 150.0)
+    assert d.page.wide == 255.0
+}
+
+test "Up widens the pane of a divider and Down narrows it, on either side" {
+    for (edge, right) in [(Edge.Leading, 265.0f32), (Edge.Trailing, 245.0)] {
+        let d = desk()
+        d.page.edge = edge
+        d.send(.Focus { id: grip() })
+        d.send(.Key { key: .Right })
+        assert d.page.wide == right
+        d.send(.Key { key: .Up })
+        d.send(.Key { key: .Up })
+        assert d.page.wide == right + 20.0
+        d.send(.Key { key: .Down })
+        assert d.page.wide == right + 10.0
+    }
+}
+
+test "both panes share one timeline, and turning around starts from what shows" {
+    let s = Slide.at_rest(Widths { left: 255.0, right: 0.0 })
+    s.go(Widths { left: 0.0, right: 260.0 }, 1_000_000_000)
+    let a = s.at(1_050_000_000)
+    assert a.left < 255.0 && a.right > 0.0
+    assert (a.left / 255.0 + a.right / 260.0 - 1.0).abs() < 0.001
+    s.go(Widths { left: 255.0, right: 0.0 }, 1_050_000_000)
+    assert (s.at(1_050_000_000 - LEAD_NS).left - a.left).abs() < 0.01
+    assert s.busy(1_060_000_000) && !s.busy(1_400_000_000)
+    assert s.at(1_400_000_000) == Widths { left: 255.0, right: 0.0 }
+}

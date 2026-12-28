@@ -1,0 +1,184 @@
+/// Lays out the blocks of a document: prose and code. Tables are in `table.blood`.
+namespace kit.markdown
+
+/// Where blocks go in a row, and the document they are from. Text past byte `limit` has not appeared.
+pub struct Column { pub doc: view Doc, pub x: f32 = 0.0, pub w: f32, pub limit: u32 = TEXT_END, pub print: Print }
+
+@derive(Copy) enum Weight { Plain, Heading }
+/// Which of the first `count` lines of `t` come out taller: all of them in a heading's font, or those with
+/// code in them. One that another script made taller already is not among them.
+fn taller_lines(t: ui.RichText, piece: Piece, count: u64, weight: Weight, print: Print) -> u64 {
+    let out: u64 = 0
+    // An empty cell of a table has no spans, and no lines to ask about.
+    if piece.spans.is_empty() { return out }
+    let usual = print.line(print.size(piece.spans[0].font.size_pt)) + 0.01
+    for l in 0..std.num.min(64, count) {
+        let line = t.lines[l]
+        if !t.extra.is_empty() && t.extra[l * 2 + 2] - t.extra[l * 2] > usual { continue }
+        let on = weight is .Heading
+        for r in line.first.to_u64()..line.last.to_u64() {
+            if piece.spans[t.runs[r].span.to_u64()].mark & MARK_CHIP != 0 { on = true }
+        }
+        if on { out |= 1u64 << l }
+    }
+    out
+}
+
+/// Takes a wrapped piece from the view, or wraps it.
+pub fn text_for<Msg>(
+    mut v: ui.View<Msg>, doc: Doc, key: u64, piece: u64, width: f32, print: Print
+) -> (u64, ui.RichText) {
+    let p = doc.pieces[piece]
+    let k = print.key(mix(mix(key, p.hash), width.to_bits().to_u64()))
+    if v.take_rich(k) is .Some(t) { return (k, move t) }
+    let own = print.spans(p.spans)
+    let spans: view [ui.RichSpan] = if own.is_empty() { p.spans[0..] } else { own[0..] }
+    let t = v.wrap_rich(doc.piece_text(p), spans, width)
+    even_out(mut t, doc.piece_text(p), spans, print.m.type.leading)
+    (k, move t)
+}
+
+/// How many lines start before byte `limit` of the document.
+priv fn written(t: ui.RichText, start: u32, limit: u32) -> u64 {
+    if limit == TEXT_END { return t.lines.len() }
+    let n: u64 = 0
+    while n < t.lines.len() && (n == 0 || t.lines[n].start + start < limit) { n += 1 }
+    n
+}
+
+/// What the owner of a text says about how it is laid out. `wrapped` and `slid` go by the keys of its panels and
+/// tables.
+pub struct Setting {
+    /// Tells the text from every other one in the window.
+    pub id: u64
+    pub wrapped: view Set<u64>
+    pub slid: view Map<u64, f32>
+    /// Code as an alert shows it.
+    pub small: bool = false
+    /// Panels glide to a new height.
+    pub springs: bool = false
+    pub tables: TableRoom = .Slide
+}
+/// What a table does that is wider than its room: it moves sideways, or its columns get too narrow.
+@derive(Copy) enum TableRoom { Slide, Squeeze }
+
+/// Lays out blocks `from..to` below `y`, and answers where they end.
+pub fn lay_blocks<Msg>(
+    mut v: ui.View<Msg>, set: Setting, mut laid: Laid, c: Column, from: u64, to: u64, y: f32,
+) -> f32 {
+    let at = y
+    for i in from..to {
+        let b = c.doc.blocks[i]
+        if i > from && b.first < b.last && c.doc.pieces[b.first].start >= c.limit { break }
+        // Panels start on whole points.
+        if b.before == BESIDE_CODE { at = std.f32.ceil(at) }
+        if i > from { at += b.before }
+        let key = mix(set.id, i)
+        match b.kind {
+            .Prose { size } => {
+                // The text goes on up to the next panel of code.
+                let ends = i + 1 == to || c.doc.blocks[i + 1].kind is .Code { .. }
+                let body = prose(mut v, c, i, key, size, ends)
+                body.y = at
+                at += body.height()
+                laid.bodies.push(move body)
+            }
+            .Detail => {
+                let (k, t) = text_for(mut v, c.doc, key, b.first, c.w, c.print)
+                let body = Body {
+                    block: i, piece: b.first, key: k, x: c.x, y: at + 3.0, w: c.w
+                    pitch: c.print.m.type.code_line, baseline: c.print.code_baseline(), lines: t.lines.len()
+                    text: move t, own: c.print.spans(c.doc.pieces[b.first].spans)
+                }
+                at += body.height() + 9.0
+                laid.bodies.push(move body)
+            }
+            .Listing => {
+                let body = listing(mut v, c, i, key, set.small)
+                body.y = at
+                at += std.num.max(1, body.lines).to_f32() * body.pitch
+                laid.bodies.push(move body)
+            }
+            .Code { .. } => { at = lay_code(mut v, set, mut laid, c, i, key, at) }
+            .Table { columns } => { at = lay_table(mut v, set, mut laid, c, i, key, columns.view_of(), at) }
+            .Photo(image) => {
+                // Never larger than it is, and never so tall that nothing else fits in the window.
+                let own = ui.Size { w: image.width.to_f32(), h: image.height.to_f32() }
+                let room = ui.Size { w: std.num.min(c.w - b.indent, own.w), h: std.num.min(TALLEST, own.h) }
+                let size = image.fit(room)
+                laid.photos.push(Photo { block: i, at: ui.Rect.new(c.x + b.indent, at, size.w, size.h) })
+                at += size.h
+            }
+            .Rule => {
+                let line = c.print.line(c.print.size(kit.BODY))
+                laid.marks.push(Mark {
+                    x: c.x + b.indent, y: std.f32.floor(at + line / 2.0), w: c.w - b.indent, h: 1.0
+                })
+                at += line
+            }
+        }
+    }
+    at
+}
+
+priv const TALLEST: f32 = 420.0
+
+/// A block of prose. `ends` is whether its last line is the last of the text.
+priv fn prose<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, size: f32, ends: bool) -> Body {
+    let b = c.doc.blocks[i]
+    let piece = c.doc.pieces[b.first]
+    let w = c.w - b.indent
+    let (k, t) = text_for(mut v, c.doc, key, b.first, w, c.print)
+    let count = t.lines.len() - if ends { 1 } else { 0 }
+    let size = c.print.size(size)
+    Body {
+        block: i, piece: b.first, key: k, x: c.x + b.indent, y: 0.0, w
+        pitch: c.print.line(size), baseline: c.print.baseline(size), more: rounded_more(size)
+        tall: taller_lines(t, piece, count, if b.heading > 0 { .Heading } else { .Plain }, c.print)
+        lines: written(t, piece.start, c.limit), text: move t, own: c.print.spans(piece.spans)
+    }
+}
+/// A block of what a command printed. Lines that go on hang a little further in, unless it is `small`.
+priv fn listing<Msg>(mut v: ui.View<Msg>, c: Column, i: u64, key: u64, small: bool) -> Body {
+    let piece = c.doc.blocks[i].first
+    let (k, t) = text_for(mut v, c.doc, key, piece, c.w, c.print)
+    let hang: f32 = if t.lines.len() > 1 && !small { HANG } else { 0.0 }
+    if hang > 0.0 {
+        v.keep_rich(k, move t)
+        let (narrow, parts) = text_for(mut v, c.doc, key, piece, c.w - HANG, c.print)
+        k = narrow
+        t = move parts
+    }
+    let (pitch, baseline) = if small {
+        (c.print.size(SMALL_LINE), c.print.size(SMALL_BASE))
+    } else {
+        (c.print.m.type.code_line, c.print.code_baseline())
+    }
+    Body {
+        block: i, piece, key: k, x: c.x, y: 0.0, w: c.w, pitch, baseline, hang, lines: t.lines.len(), text: move t
+        own: c.print.spans(c.doc.pieces[piece].spans)
+    }
+}
+
+priv fn lay_code<Msg>(mut v: ui.View<Msg>, set: Setting, mut laid: Laid, c: Column, i: u64, key: u64, y: f32) -> f32 {
+    let piece = c.doc.blocks[i].first
+    let wrapped = set.wrapped.contains(key)
+    let room = c.w - 40.0
+    let (k, t) = text_for(mut v, c.doc, key, piece, if wrapped { room } else { 1.0e8 }, c.print)
+    let lines = written(t, c.doc.pieces[piece].start, c.limit)
+    let most = std.num.max(0.0, t.width - room)
+    let slide = std.num.min(most, set.slid.lookup(key) ?? 0.0)
+    let body = Body {
+        block: i, piece, key: k, x: c.x + 20.0, y: y + PANEL_BAR, w: room, slide, clip: true
+        pitch: c.print.m.type.code_line, baseline: c.print.code_baseline(), lines, text: move t
+        own: c.print.spans(c.doc.pieces[piece].spans)
+    }
+    let h = body.height() + PANEL_BAR + 14.0
+    // Wrapping opens the panel.
+    let opens = set.springs && (wrapped || most > 0.0)
+    let sprung = if opens { v.spring("code$key", h, c.print.m.moves(motion.REFLOW)) } else { h }
+    if (sprung - h).abs() > 0.1 { laid.busy = true }
+    laid.panels.push(Panel { block: i, body: laid.bodies.len(), y, h: sprung, key, wrapped, most })
+    laid.bodies.push(move body)
+    y + sprung
+}
