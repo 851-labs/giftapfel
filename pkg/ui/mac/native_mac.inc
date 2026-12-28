@@ -1,11 +1,12 @@
 // Native panes under and over the Metal content, one per `View.surface` slot. Included at the end
-// of shell_mac.m. macOS owns the pixels of a pane; Blood owns its place. Every pane lets the
-// pointer through, so the Metal view keeps all input.
+// of shell_mac.m. macOS owns the pixels of a pane; Blood owns its place. Every pane but a
+// control (controls_mac.inc) lets the pointer through, so the Metal view keeps all other input.
 //
 // slot = kind << 24 | group << 16 | id. Sidebar and inspector lie under the Metal view, glass over
 // it. A material lies under it anywhere in the window; its group byte says which one, and its tint
-// which corners are round. What belongs on glass is drawn in the overlay Metal layer, above every pane.
-enum { UI_PANE_SIDEBAR = 1u, UI_PANE_INSPECTOR = 2u, UI_PANE_GLASS = 3u, UI_PANE_GLASS_CLEAR = 4u, UI_PANE_MATERIAL = 5u };
+// which corners are round. A bar blurs the content under a toolbar and lies under all glass. What belongs on glass is drawn in the overlay Metal layer, above every pane.
+enum { UI_PANE_SIDEBAR = 1u, UI_PANE_INSPECTOR = 2u, UI_PANE_GLASS = 3u, UI_PANE_GLASS_CLEAR = 4u, UI_PANE_MATERIAL = 5u,
+    UI_PANE_BAR = 6u, UI_PANE_CONTROL = 7u, UI_PANE_CONTROL_ON_GLASS = 8u };
 
 // Glass closer than this flows together inside one group, in points.
 static const CGFloat UI_GLASS_MERGE = 20.0;
@@ -27,6 +28,7 @@ static uint32_t pane_group_of(uint32_t slot) { return (slot >> 16) & 0xFFu; }
 @property uint32_t tint;
 @end
 @implementation UiNativePane
+- (BOOL)mouseDownCanMoveWindow { return NO; }
 - (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)isAccessibilityElement { return NO; }
@@ -62,6 +64,7 @@ static uint32_t pane_group_of(uint32_t slot) { return (slot >> 16) & 0xFFu; }
 @property NSMutableDictionary<NSNumber *, NSView *> *groups;
 @end
 @implementation UiPaneHost
+- (BOOL)mouseDownCanMoveWindow { return NO; }
 - (NSView *)hitTest:(NSPoint)p { (void)p; return nil; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)isAccessibilityElement { return NO; }
@@ -92,6 +95,8 @@ static UiPaneHost *pane_host(MacShell *s, bool over, bool make) {
     [root addSubview:h positioned:over ? NSWindowAbove : NSWindowBelow relativeTo:s->metal_view];
     return h;
 }
+
+#include "controls_mac.inc"
 
 static NSVisualEffectView *make_blur(NSRect frame, NSVisualEffectMaterial material, NSVisualEffectBlendingMode mode) {
     NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:frame];
@@ -128,6 +133,8 @@ static UiNativePane *make_native_pane(uint32_t slot, NSRect frame) {
     if (kind == UI_PANE_MATERIAL && which >= 2u) {
         static const NSVisualEffectMaterial materials[3] = { NSVisualEffectMaterialSidebar, NSVisualEffectMaterialWindowBackground, NSVisualEffectMaterialPopover };
         pane.material = make_blur(inside, materials[(which - 2u) % 3u], which < 5u ? NSVisualEffectBlendingModeBehindWindow : NSVisualEffectBlendingModeWithinWindow);
+    } else if (kind == UI_PANE_BAR) {
+        pane.material = make_blur(inside, NSVisualEffectMaterialHeaderView, NSVisualEffectBlendingModeWithinWindow);
     } else if (kind == UI_PANE_SIDEBAR || kind == UI_PANE_INSPECTOR || kind == UI_PANE_MATERIAL) {
         if (kind == UI_PANE_MATERIAL) kind = which == 0u ? UI_PANE_SIDEBAR : UI_PANE_INSPECTOR;
         if (glass_fallback_forced()) {
@@ -268,7 +275,7 @@ static void cover_pane(UiNativePane *pane, bool opaque) {
 // Places every pane of the frame about to be presented and hides the rest. The changes stay in the
 // thread's open transaction. The caller presents with UI_PRESENT_SYNC_TX, which adds the pixels to
 // that transaction and then commits it, so panes and pixels appear together (layer_ring_mac.inc).
-uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t count) {
+uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t count, const uint8_t *words, uint64_t words_n) {
     BORROW_SHELL(s, host);
     if (!s || s->headless || !s->window || !s->metal_view || ![NSThread isMainThread]) return 0;
     @autoreleasepool {
@@ -280,16 +287,19 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
         UiPaneHost *sides[2] = { pane_host(s, false, false), pane_host(s, true, false) };
         for (int side = 0; side < 2; side++) for (UiNativePane *p in sides[side].panes.allValues) p.seen = false;
         UiNativePane *under = nil;
+        begin_controls(s, host);
         for (uint64_t i = 0; i < count; i++) {
             const NativePane *p = &panes[i];
             uint32_t kind = p->slot >> 24;
-            if (kind < UI_PANE_SIDEBAR || kind > UI_PANE_MATERIAL || !(p->w > 0.0f) || !(p->h > 0.0f)) continue;
-            int side = kind == UI_PANE_GLASS || kind == UI_PANE_GLASS_CLEAR;
+            if (kind < UI_PANE_SIDEBAR || kind > UI_PANE_CONTROL_ON_GLASS || !(p->w > 0.0f) || !(p->h > 0.0f)) continue;
+            if (kind == UI_PANE_CONTROL || kind == UI_PANE_CONTROL_ON_GLASS) { place_control(s, host, p, words, words_n, sc); continue; }
+            bool bar = kind == UI_PANE_BAR;
+            int side = bar || kind == UI_PANE_GLASS || kind == UI_PANE_GLASS_CLEAR;
             UiPaneHost *h = sides[side] ? sides[side] : (sides[side] = pane_host(s, side == 1, true));
             UiNativePane *pane = h.panes[@(p->slot)];
             if (!pane) {
                 bool native = false;
-                if (side == 1 && pane_group_of(p->slot) == 0u && h.spares.count > 0) {
+                if (side == 1 && !bar && pane_group_of(p->slot) == 0u && h.spares.count > 0) {
                     pane = h.spares.lastObject;
                     [h.spares removeLastObject];
                 } else {
@@ -304,14 +314,15 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
                 }
                 h.panes[@(p->slot)] = pane;
                 NSView *parent = side == 1 ? pane_group(h, pane_group_of(p->slot), native) : h;
-                if (pane.superview != parent) [parent addSubview:pane];
+                if (bar) [h addSubview:pane positioned:NSWindowBelow relativeTo:nil];
+                else if (pane.superview != parent) [parent addSubview:pane];
             }
             pane.seen = true;
             if (pane.hidden) pane.hidden = NO;
             place_pane(pane, p, sc);
             cover_pane(pane, s->look_opaque);
             // Loose glass stacks in the order it was declared.
-            if (side == 1 && pane.superview == h) {
+            if (side == 1 && !bar && pane.superview == h) {
                 if (under && [h.subviews indexOfObjectIdenticalTo:under] > [h.subviews indexOfObjectIdenticalTo:pane]) {
                     [h addSubview:pane positioned:NSWindowAbove relativeTo:under];
                 }
@@ -325,7 +336,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
             for (UiNativePane *p in h.panes.allValues) {
                 if (p.seen) continue;
                 [h.panes removeObjectForKey:@(p.slot)];
-                if (side == 1 && pane_group_of(p.slot) == 0u && h.spares.count < UI_GLASS_SPARES) {
+                if (side == 1 && (p.slot >> 24) != UI_PANE_BAR && pane_group_of(p.slot) == 0u && h.spares.count < UI_GLASS_SPARES) {
                     p.hidden = YES;
                     [h.spares addObject:p];
                 } else {
@@ -336,6 +347,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
             // Split items and glass lay out in their own time. Do it now, inside this transaction.
             if (h) [h layoutSubtreeIfNeeded];
         }
+        end_controls(s, host);
         // The opaque backing ends where a material begins, or the desktop could not show through.
         s->pane_left = left;
         s->pane_right = root.bounds.size.width - right;

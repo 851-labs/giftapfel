@@ -272,6 +272,7 @@ static NSEvent        *g_silent_key;            // The key being offered to an i
 static bool is_silent_key_text(NSString *text);
 static void push_command(struct MacShell *s, SEL selector);
 static bool is_pane_host(NSView *v);
+static bool is_control_host(NSView *v);
 static bool            g_first_press = false;  // The press being sent finds a window without the keyboard.
 static NSMenu         *g_edit_menu = nil;
 static NSMenuItem     *g_close_menu_item = nil;
@@ -1556,6 +1557,7 @@ static void apply_overlay_cursor_rects(NSView *view, uint64_t handle) {
 }
 
 @implementation UiOverlayMetalView
+- (BOOL)mouseDownCanMoveWindow { return NO; }
 - (CALayer *)makeBackingLayer { return [CAMetalLayer layer]; }
 - (BOOL)isFlipped { return YES; }
 - (BOOL)wantsUpdateLayer { return YES; }
@@ -3477,6 +3479,13 @@ static bool hosted_sibling_for_view(const MacShell *s, NSView *v) {
     return hosted_sibling_root(s, v) != nil;
 }
 
+// One of the app's own views takes the pointer and the wheel over it. Over our controls Blood hears of both too, so
+// that a toolbar knows that it is hovered and a page scrolls.
+static bool sibling_takes_pointer(const MacShell *s, NSView *v) {
+    NSView *root = hosted_sibling_root(s, v);
+    return root && !is_control_host(root);
+}
+
 static bool shell_key_goes_to_sibling(MacShell *s, bool has_sibling, bool overlay_active) {
     if (!has_sibling || !s || !s->window || ![s->window.firstResponder isKindOfClass:[NSView class]]) return false;
     NSView *fr_sib = hosted_sibling_root(s, (NSView *)s->window.firstResponder);
@@ -3604,7 +3613,7 @@ static uint64_t blood_ui_poll_impl(
                         } else if (overlay_active || has_sibling) {
                             hit_v = shell_hit_view(dst, e.locationInWindow);
                             hit_checked = true;
-                            send_to_sibling = has_sibling && hosted_sibling_for_view(dst, hit_v);
+                            send_to_sibling = has_sibling && sibling_takes_pointer(dst, hit_v);
                         }
                         if (send_to_sibling) {
                             if (t == NSEventTypeMouseMoved && !dst->pointer_on_sibling) {
@@ -3725,7 +3734,7 @@ static uint64_t blood_ui_poll_impl(
                             }
                         }
                     } else if (t == NSEventTypeScrollWheel) {
-                        if (has_sibling && hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow))) {
+                        if (has_sibling && sibling_takes_pointer(dst, shell_hit_view(dst, e.locationInWindow))) {
                             end_shell_borrow(dst);
                             dst = NULL;
                             tl_live_poll.in_appkit_send = true;
@@ -3751,7 +3760,7 @@ static uint64_t blood_ui_poll_impl(
                             });
                         }
                     } else if (t == NSEventTypeMagnify && dst->metal_view
-                               && !(has_sibling && hosted_sibling_for_view(dst, shell_hit_view(dst, e.locationInWindow)))) {
+                               && !(has_sibling && sibling_takes_pointer(dst, shell_hit_view(dst, e.locationInWindow)))) {
                         // Like a wheel, it goes to what is under the pointer.
                         dst->pointer_on_sibling = false;
                         NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
@@ -4788,6 +4797,12 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
         if (!changed) return 1u;
         if (s->in_pane) return guest_say((PaneSays){ .kind = PANE_CURSOR, .a = kind }, NULL, 0);
         has_win = (s->window != nil && s->metal_view != nil);
+        // macOS can begin to move the window from its title bar before the app hears of the press. Where a divider
+        // reaches into the title bar the pointer is there to resize, and the window stays where it is.
+        if (has_win && !s->is_panel && [NSThread isMainThread]) {
+            bool resizes = kind == UI_CURSOR_RESIZE_EW || kind == UI_CURSOR_RESIZE_NS;
+            if (s->window.movable == resizes) s->window.movable = !resizes;
+        }
     }
     if (!has_win) return 1u;
     @autoreleasepool {

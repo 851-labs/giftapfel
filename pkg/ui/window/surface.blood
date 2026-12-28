@@ -22,6 +22,9 @@ pub struct SurfacePlacement {
     /// Opacity through all ancestors, and the style's `color`, which native glass takes as its tint.
     alpha: f32 = 1.0
     tint: ui.Color = ui.Color.clear()
+    /// What a native control shows, in `Decl.bytes` (`native.blood`). None for a ghost, which keeps what it had.
+    words_at: u32 = 0
+    words_len: u32 = 0
 }
 
 /// One local-space `TriInst` attached to `node` in `Decl.tris`, with an optional local `clip`
@@ -90,18 +93,21 @@ pub fn surfaces_differ(prev: [ui.engine.SurfacePlacement], curr: [ui.engine.Surf
 pub fn collect_surfaces(decl: ui.engine.Decl, mut shown: ui.engine.Shown) {
     let n = shown.presented.len()
     for sa in decl.surfaces {
-        if sa.node.to_u64() < n { push_surface(sa.node.to_u64(), sa.slot_id, mut shown) }
+        if sa.node.to_u64() < n { 
+            let i = sa.node.to_u64()
+            push_surface(i, sa.slot_id, decl.text_at[i], decl.text_len[i], mut shown)
+        }
     }
     // A native pane that left with `fade_exit` stays until its ghost has faded.
     for i in shown.exiting_from.to_u64()..n {
         let .Surface { slot } = shown.kind[i] else { continue }
         let back = for sa in decl.surfaces { if sa.slot_id == slot { break true } } else { false }
-        if !back { push_surface(i, slot, mut shown) }
+        if !back { push_surface(i, slot, 0, 0, mut shown) }
     }
 }
 
 @budget(max_heap_allocs: 0)
-priv fn push_surface(i: u64, slot_id: u32, mut shown: ui.engine.Shown) {
+priv fn push_surface(i: u64, slot_id: u32, words_at: u32, words_len: u32, mut shown: ui.engine.Shown) {
     let rect = if finite_rect(shown.presented[i]) { shown.presented[i] } else { ui.Rect.zero() }
     let st = shown.style[i]
     let clip = safe_clip(shown.clip[i])
@@ -120,6 +126,8 @@ priv fn push_surface(i: u64, slot_id: u32, mut shown: ui.engine.Shown) {
         overlay: st.overlay
         alpha
         tint: st.color ?? ui.Color.clear()
+        words_at
+        words_len
     })
 }
 

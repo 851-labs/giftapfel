@@ -1760,6 +1760,8 @@ pub enum InputKind {
     Wheel { dx: f32, dy: f32, precise: bool, phase: ui.ScrollPhase, momentum: ui.ScrollPhase }
     /// Two fingers pinch over the node on a trackpad: it gets larger by the part `by`, or smaller below 0.
     Pinch { by: f32 }
+    /// A person used the native control on this node: which part of it, whether it is on, or where it is now.
+    Control { value: i64 }
     /// Key pressed while this node holds keyboard focus (`repeat` is true on OS auto-repeat).
     /// Named keys (including `Space`, `Tab`, `Enter`, and `Backspace`) and shortcut chords arrive here rather than as `Text`.
     Key { key: ui.KeyIn, repeat: bool }

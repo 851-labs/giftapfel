@@ -114,8 +114,10 @@ typedef struct PaneInst {
     float clip_y;
     float clip_w;
     float clip_h;
+    uint32_t words_at;
+    uint32_t words_len;
 } PaneInst;
-_Static_assert(sizeof(PaneInst) == 48, "PaneInst: size");
+_Static_assert(sizeof(PaneInst) == 56, "PaneInst: size");
 _Static_assert(_Alignof(PaneInst) == 4, "PaneInst: align");
 _Static_assert(offsetof(PaneInst, slot) == 0, "PaneInst.slot: offset");
 _Static_assert(offsetof(PaneInst, tint) == 4, "PaneInst.tint: offset");
@@ -129,6 +131,8 @@ _Static_assert(offsetof(PaneInst, clip_x) == 32, "PaneInst.clip_x: offset");
 _Static_assert(offsetof(PaneInst, clip_y) == 36, "PaneInst.clip_y: offset");
 _Static_assert(offsetof(PaneInst, clip_w) == 40, "PaneInst.clip_w: offset");
 _Static_assert(offsetof(PaneInst, clip_h) == 44, "PaneInst.clip_h: offset");
+_Static_assert(offsetof(PaneInst, words_at) == 48, "PaneInst.words_at: offset");
+_Static_assert(offsetof(PaneInst, words_len) == 52, "PaneInst.words_len: offset");
 
 typedef struct TextSpot {
     uint32_t at;
@@ -185,7 +189,7 @@ extern float blood_ui_measure_text(uint64_t host, const uint8_t *text_ptr, uint6
 extern uint64_t blood_ui_font_metrics(uint64_t host, float size_pt, uint64_t face, float *out_ptr, uint64_t out_len);
 extern uint64_t blood_ui_image(uint64_t host, uint64_t id, const uint8_t *rgba_ptr, uint64_t rgba_len, uint64_t w, uint64_t h);
 extern uint64_t blood_ui_image_release(uint64_t host, uint64_t id);
-extern uint64_t blood_ui_place_panes(uint64_t host, const PaneInst *panes_ptr, uint64_t panes_len);
+extern uint64_t blood_ui_place_panes(uint64_t host, const PaneInst *panes_ptr, uint64_t panes_len, const uint8_t *words_ptr, uint64_t words_len);
 extern uint64_t blood_ui_look(uint64_t host, float *colors_ptr, uint64_t colors_len);
 extern uint64_t blood_ui_set_appearance(uint64_t host, uint64_t mode);
 extern uint64_t blood_ui_popup_menu(uint64_t host, uint64_t token, uint64_t style, float x, float y, float w, float h, const uint8_t *menu_ptr, uint64_t menu_len);

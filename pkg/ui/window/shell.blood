@@ -504,7 +504,7 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
     st.frames = st.frames + 1u64
     let animating = st.motion.busy(st.shown_ns) || st.eph.scroll_busy(st.shown_ns) || !(st.shown.drifting is .Not)
     let active = live_relayout_active(animating, st.has_later, st.wake_timers)
-    ui.engine.place_panes(st.sh, st.shown.surfaces.view_of())
+    ui.engine.place_panes(st.sh, st.shown.surfaces.view_of(), st.decl.bytes.view_of())
     let _ = flush_with_flags(mut st.sh, st.decl.bytes.view_of(), kind, active, animating, 0u64)
     if st.sh.core.gpu.error is .None { st.routing.publish(mut st.latch) }
     st.eph.cancel_ime = false

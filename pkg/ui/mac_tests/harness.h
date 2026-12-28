@@ -30,7 +30,7 @@ static uint64_t open_window(void) {
         { .slot = 1u << 24 | 1u, .w = 100.0f, .h = 300.0f, .alpha = 1.0f },
         { .slot = 3u << 24 | 1u, .x = 250.0f, .y = 8.0f, .w = 100.0f, .h = 36.0f, .radius = 10.0f, .alpha = 1.0f },
     };
-    CHECK(blood_ui_place_panes(host, panes, 2u) != 0u);
+    CHECK(blood_ui_place_panes(host, panes, 2u, NULL, 0u) != 0u);
     return host;
 }
 
