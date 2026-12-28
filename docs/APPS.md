@@ -10,6 +10,8 @@
 | Part | Where |
 | --- | --- |
 | Opening a window | `giftapfel.run` |
+| Several windows, that come and go with the state | `giftapfel.run_windows` |
+| A window with a toolbar and no panes | `giftapfel.plain_window` |
 | Sidebar, inspector, dividers, toolbar | `giftapfel.window`, with `giftapfel.Chrome` in the app’s state |
 | A sidebar, a list and its page, each with its own part of the toolbar | `giftapfel.columns`, with `giftapfel.Columns` in the app’s state |
 | A row on a toolbar, its title | `giftapfel.bar_row`, `giftapfel.bar_title` |
@@ -22,6 +24,19 @@
 With Keyboard Navigation on, Tab stops at AppKit’s controls as at all others. Space and the arrows are then the control’s, and every other key the app’s.
 
 `./b show NAME` prints a declaration with its comment.
+
+## Several windows
+
+`giftapfel.run_windows` takes one more function than `run`. It names the windows that the state wants, each with an id, a title, a size and the message that closing it sends:
+
+```blood
+fn windows(s: State, mut ask: ui.app.Shell<Win, Msg>) {
+    if !s.shut { ask.window(.Mail, "Mail", MAIL.spec("Mail"), .Shut) }
+    for d in s.drafts { ask.window(.Letter(d.id), d.title, LETTER.spec("Letter"), .Draft(d.id, .Close)) }
+}
+```
+
+`draw` gets the id first. To open a window, change the state so that it asks for one. A window closes once the state stops asking for it, so the message of its close button may show an alert first. What a message asks for, such as a menu, an alert or the focus, belongs to the window it came from. The app ends with its last window. [examples/mail](../examples/mail/main.blood) writes each letter in its own.
 
 ## Good to know
 
@@ -40,4 +55,4 @@ A window can open behind everything and be used by a script. It never takes the 
 GIFTAPFEL_BACKGROUND=1 GIFTAPFEL_ACTS="light move:400,300 scroll:-200 wait:400 shot:build/shots/a.png wait:100 quit" build/hello
 ```
 
-Steps are separated by spaces, and places are points from the window's top left: `move:X,Y`, `down:X,Y`, `drag:X,Y`, `up:X,Y`, `click:X,Y` (`click:X,Y,2` is a double one, `click:X,Y,cmd` has a key held), `key:down`, `key:cmd+shift+n`, `type:WORDS` (`_` is a space), `scroll:DY`, `swipe:DX,DY`, `wait:MS`, `shot:FILE`, `where`, `light`, `dark`, `size:W,H`, `desk`, `quit`. The app needs `Dep { name: "replay", allow_ffi: true }`. A `shot` has everything that macOS draws, and needs the Screen Recording permission. It shows no desktop behind a sidebar, because it has only this window. With `GIFTAPFEL_LOOK=inactive` the window looks as it does behind another app. After `desk` there is a colorful window of the app’s own behind it, and the picture has both, and a sheet if one is open.
+Steps are separated by spaces, and places are points from the window's top left: `move:X,Y`, `down:X,Y`, `drag:X,Y`, `up:X,Y`, `click:X,Y` (`click:X,Y,2` is a double one, `click:X,Y,cmd` has a key held), `key:down`, `key:cmd+shift+n`, `type:WORDS` (`_` is a space), `scroll:DY`, `swipe:DX,DY`, `wait:MS`, `shot:FILE`, `where`, `light`, `dark`, `size:W,H`, `desk`, `window:N`, `quit`. The app needs `Dep { name: "replay", allow_ffi: true }`. A `shot` has everything that macOS draws, and needs the Screen Recording permission. It shows no desktop behind a sidebar, because it has only this window. With `GIFTAPFEL_LOOK=inactive` the window looks as it does behind another app. After `desk` there is a colorful window of the app’s own behind it, and the picture has both, and a sheet if one is open. After `window:2` the steps are for the app’s second window.
