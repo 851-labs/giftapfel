@@ -59,7 +59,7 @@ priv fn parts(s: State, w: f32, mut v: ui.View<Msg>) {
     let open = s.chrome.shows_inspector()
     tap(mut v, "lyrics", "Lyrics", "quote.bubble", Tap { ink: if open && s.side is .Lyrics { k.accent } else { g.first }, ..small }, .Side(.Lyrics))
     tap(mut v, "queue", "Up Next", "list.bullet", Tap { ink: if open && s.side is .Queue { k.accent } else { g.first }, ..small }, .Side(.Queue))
-    if sound { volume(s, "volume", 88.0, g.first, g.faint, small, mut v) }
+    if sound { volume(s, "volume", 88.0, small, mut v) }
 }
 
 /// The cover, the title and the scrubber.
@@ -113,29 +113,12 @@ fn scrubber(s: State, key: str, w: f32, h: f32, fill: ui.Color, under: ui.Color,
     v.describe_name("Position")
 }
 
-/// The volume: a speaker that turns it off, and a line with a knob under the pointer.
-fn volume(s: State, key: str, w: f32, ink: ui.Color, under: ui.Color, t: Tap, mut v: ui.View<Msg>) {
+/// The volume: a speaker that turns it off, and AppKit's slider.
+priv fn volume(s: State, key: str, w: f32, t: Tap, mut v: ui.View<Msg>) {
     let at = s.player.volume
     let g = v.open_row(key, ui.Box { w: .Fixed(w + 34.0), h: .Fixed(28.0), align: .Center, gap: 4.0 })
     let sign = if at <= 0.0 { "speaker.slash.fill" } else if at < 0.34 { "speaker.wave.1.fill" } else if at < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" }
     tap(mut v, "mute", "Mute", sign, t, .Mute)
-    let id = v.scope_id().child("line")
-    let up = ui.clamp01(v.spring("knob", if v.is_hovered(id) || v.is_held(id) { 1.0 } else { 0.0 }, motion.SETTLE))
-    let l = v.open_stack("line", ui.Box { w: .Fixed(w), h: .Fixed(20.0) })
-    let thick: f32 = 4.0
-    v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 8.0, w, thick), fill: under, radius: 2.0 })
-    v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 8.0, std.num.max(thick, w * at), thick), fill: ink.scale_alpha(0.8), radius: 2.0 })
-    if up > 0.02 {
-        let (kw, kh) = (16.0 * up, 12.0 * up)
-        let x = std.num.clamp(w * at - kw / 2.0, 0.0, w - kw)
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x - 0.5, 10.0 - kh / 2.0 - 0.5, kw + 1.0, kh + 1.0), fill: ui.Color.from_rgb(0x000000, 0.14 * up), radius: kh / 2.0 + 0.5 })
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, 10.0 - kh / 2.0, kw, kh), fill: ui.Color.from_rgb(0xFFFFFF, 1.0), radius: kh / 2.0 })
-    }
-    v.end(move l)
-    v.on_drag { e =>
-        match e.kind { .Cancel => .None, _ => .Some(Msg.Volume(ui.clamp01((e.x - e.rect.x) / std.num.max(1.0, e.rect.w)))) }
-    }
-    v.describe_role(.Slider)
-    v.describe_name("Volume")
+    v.native_slider("line", "Volume", at, 0.0, 1.0, ui.ControlLook { size: .Small, w: .Some(w) }) { x => .Volume(x) }
     v.end(move g)
 }
