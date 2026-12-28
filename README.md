@@ -14,7 +14,8 @@ You need Apple silicon, macOS 26 or newer and Xcode’s command line tools.
 
 ```sh
 ./b check     # installs the pinned compiler into .toolchain, then checks everything
-./b help      # lists the apps
+./b pixelbook # opens the gallery of the kit
+./b help      # lists the apps and the rest
 ```
 
 ## What is here
@@ -23,6 +24,12 @@ You need Apple silicon, macOS 26 or newer and Xcode’s command line tools.
 |---|---|
 | `pkg/ui` | The engine: layout, text, input, motion, accessibility and the Metal renderer. It is a changed copy of Blood’s own `ui`, by way of [Miso](https://github.com/851-labs/miso) |
 | `pkg/abi` | How C and Blood share types |
+| `pkg/kit` | Controls and tokens, drawn by Metal to look like the Mac’s |
+| `pkg/replay` | What every app starts with: options, captures without a window, replays and the frame HUD |
+| `pkg/text` | Markdown and source highlighting, without drawing |
+| `pkg/terminal` | What command-line programs write and the screen of a terminal, without drawing |
+| `pkg/appkit` | AppKit’s own colors and fonts, to hold the kit’s against in tests |
+| `apps/pixelbook` | Every control of the kit on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
 
 ## License
 
