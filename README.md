@@ -31,6 +31,7 @@ You need Apple silicon, macOS 26 or newer and Xcode’s command line tools.
 | `pkg/appkit` | AppKit’s own colors and fonts, to hold the kit’s against in tests |
 | `apps/messages` | A copy of the Mac’s Messages window on made-up chats. It sends nothing |
 | `apps/pixelbook` | Every control of the kit on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
+| `apps/mail` | A copy of Mail’s window on made-up letters: mailboxes, a list and threads. It never sends or reads mail |
 | `apps/music` | A copy of Apple Music’s window on made-up artists, with covers drawn in code. It plays no sound |
 
 ## License

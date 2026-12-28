@@ -14,6 +14,10 @@ struct State {
     /// Letters of the shown thread that are open, by their id, and those whose quote is.
     open: Vec<u64> = []
     quotes: Vec<u64> = []
+    /// The search has the toolbar, where there is little room.
+    searching: bool = false
+    draft: Option<Draft> = .None
+    swipe: Swipe = Swipe {}
     /// The list has had the keyboard once.
     began: bool = false
 }
@@ -29,11 +33,24 @@ fn State.first() -> State {
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
+    let root = v.open_stack("mail", ui.Box { h: .Fill })
     let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters") }
     if !s.began { v.tell(.Began(rows_id(v))) }
     giftapfel.columns(mut v, s.columns, frame, Msg.Columns
         { mut v, w => sidebar(s, w, mut v) }, { mut v, w => rows(s, w, mut v) }, { mut v, w => page(s, w, mut v) }
         { mut v, lead, w => list_bar(s, lead, w, mut v) }, { mut v, w => page_bar(s, w, mut v) })
+    if s.draft is .Some(d) { sheet(s, d, mut v) } else { shortcuts(mut v) }
+    v.end(move root)
+}
+
+priv fn shortcuts(mut v: ui.View<Msg>) {
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Char { ch: 'n' }, cmd, .Write(.New))
+    v.key(.Char { ch: 'r' }, cmd, .Write(.Reply))
+    v.key(.Char { ch: 'r' }, ui.Mods { cmd: true, shift: true }, .Write(.ReplyAll))
+    v.key(.Char { ch: 'f' }, ui.Mods { cmd: true, shift: true }, .Write(.Forward))
+    v.key(.Char { ch: 'a' }, ui.Mods { cmd: true, ctrl: true }, .MoveTo(.Archive))
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .Columns(.Chrome(.ToggleSide)))
 }
 
 pub fn main() -> u8 {

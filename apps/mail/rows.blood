@@ -74,7 +74,12 @@ priv fn row(s: State, i: u64, w: f32, front: bool, list: ui.Id, mut v: ui.View<M
     let lit = on && front
     let ink = if lit { c.alternate_selected_control_text } else { c.label }
     let quiet = if lit { ink.with_alpha(0.75) } else { c.secondary_label }
-    let g = v.open_stack_at("row", t.id, ui.Box { h: .Fixed(ROW_H) })
+    let own = v.open_stack_at("row", t.id, ui.Box { h: .Fixed(ROW_H), style: v.style(ui.Style { clip_children: true }) })
+    let x = swiped(s.swipe, t.id, mut v)
+    if x != 0.0 { actions(t.id, x, w, t.unread(s.all), t.flag(s.all) > 0, mut v) }
+    // To the left the row sticks out of a box that is too narrow for it.
+    let push = v.open_row("push", ui.Box { w: .Fixed(w + x), h: .Fill, justify: .End, style: v.style(ui.Style { blocks_input: false }) })
+    let g = v.open_stack("words", ui.Box { w: .Fixed(w), h: .Fill })
     if on {
         let above = i > 0 && s.picks.has(i - 1)
         let (top, bottom): (f32, f32) = (if above { 0.0 } else { 8.0 }, if next { 0.0 } else { 8.0 })
@@ -115,8 +120,15 @@ priv fn row(s: State, i: u64, w: f32, front: bool, list: ui.Id, mut v: ui.View<M
     put_short(mut v, "subject", m.subject, ui.Rect.new(TEXT, 25.0, room - TEXT, 15.0), 12.0, ui.FACE_REGULAR, ink)
     two_lines(mut v, preview(m.body), end - TEXT, quiet)
     v.end(move g)
+    v.end(move push)
+    v.end(move own)
+    let (id, swipe) = (t.id, s.swipe)
     v.on_input { move e => match e.kind {
         .Down { button, .. } => if button is .Left { .Send(.Press { row: i, mods: e.mods, list }) } else { .Pass }
+        // What macOS adds after the fingers lift doesn't move the row, or the list.
+        .Wheel { dx, dy, phase, momentum, .. } => if momentum is .None {
+            if swipe.takes(id, dx, dy, phase) { .Send(.Wheel { row: id, dx, phase, w }) } else { .Pass }
+        } else if swipe.row == id && std.f32.abs(dx) > std.f32.abs(dy) { .Take } else { .Pass }
         _ => .Pass
     } }
     v.on_menu(.RowMenu(i))

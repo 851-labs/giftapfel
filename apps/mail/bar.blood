@@ -1,0 +1,77 @@
+/// The toolbar over the letter: what can be done with it, and the search.
+namespace mail
+
+/// Between two pieces of glass, and at both ends.
+priv const BETWEEN: f32 = 8.0
+priv const THREE: f32 = 112.0
+/// A search field is no narrower and no wider. With less room it is a button.
+priv const SEARCH_LEAST: f32 = 130.0
+priv const SEARCH_MOST: f32 = 220.0
+
+/// What a toolbar `w` wide has room for: whether the flag and the folder stand on it, and how wide the search is, or 0
+/// for a button. A row's menu has all that is left out.
+fn bar_plan(w: f32) -> (bool, bool, f32) {
+    let must = BETWEEN + 36.0 + BETWEEN + THREE + BETWEEN + THREE + BETWEEN
+    let room = w - must - BETWEEN - 36.0
+    let flag = room >= 36.0 + BETWEEN
+    let move_to = room >= (36.0 + BETWEEN) * 2.0
+    let left = room + 36.0 - if move_to { (36.0 + BETWEEN) * 2.0 } else if flag { 36.0 + BETWEEN } else { 0.0 }
+    (flag, move_to, if left >= SEARCH_LEAST { std.num.min(left, SEARCH_MOST) } else { 0.0 })
+}
+
+fn page_bar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let on = s.picks.count() > 0
+    let one = s.shown() is .Some(_)
+    let (flag, folder, search) = bar_plan(w)
+    // The button makes room for the field.
+    let wide = search == 0.0 && (s.searching || !s.filter.words.is_empty())
+    v.row("row", ui.Box { h: .Fill, gap: BETWEEN, align: .Center, pad: ui.Insets { left: BETWEEN, right: BETWEEN }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        giftapfel.glass_button(mut v, "new", "New Message", "square.and.pencil", .Write(.New))
+        giftapfel.glass_group(mut v, "away", [
+            giftapfel.GlassItem { symbol: "archivebox", label: "Archive", enabled: on, msg: Msg.MoveTo(.Archive) }
+            giftapfel.GlassItem { symbol: "trash", label: "Delete", enabled: on, msg: Msg.MoveTo(.Trash) }
+            giftapfel.GlassItem { symbol: "xmark.bin", label: "Move to Junk", enabled: on, msg: Msg.MoveTo(.Junk) }
+        ])
+        if !wide {
+            giftapfel.glass_group(mut v, "answer", [
+                giftapfel.GlassItem { symbol: "arrowshape.turn.up.left", label: "Reply", enabled: one, msg: Msg.Write(.Reply) }
+                giftapfel.GlassItem { symbol: "arrowshape.turn.up.left.2", label: "Reply All", enabled: one, msg: Msg.Write(.ReplyAll) }
+                giftapfel.GlassItem { symbol: "arrowshape.turn.up.right", label: "Forward", enabled: one, msg: Msg.Write(.Forward) }
+            ])
+        }
+        if flag && !wide { giftapfel.glass_group(mut v, "flag", [giftapfel.GlassItem { symbol: "flag", label: "Flag", enabled: on, msg: Msg.FlagMenu }]) }
+        if folder && !wide { giftapfel.glass_group(mut v, "move", [giftapfel.GlassItem { symbol: "folder", label: "Move to", enabled: on, msg: Msg.MoveMenu }]) }
+        v.space()
+        let id = v.scope_id().child("search").child("on").child("field")
+        if search > 0.0 || wide { search_field(s, if wide { std.num.min(w - 36.0 - THREE - BETWEEN * 4.0, SEARCH_MOST) } else { search }, mut v) } else {
+            giftapfel.glass_button(mut v, "find", "Search", "magnifyingglass", .Find(id))
+        }
+        v.key(.Char { ch: 'f' }, ui.Mods { cmd: true, opt: true }, .Find(id))
+    }
+}
+
+priv fn search_field(s: State, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let words = s.filter.words
+    giftapfel.glass_box(mut v, "search", .Fixed(w), giftapfel.GLASS) { mut v =>
+        let quiet = giftapfel.glass_ink(look).with_alpha(0.5)
+        let p = kit.palette_of(look)
+        let pad = ui.Insets { left: 0.0, top: 10.0, right: 4.0, bottom: 10.0 }
+        v.spacer("lead", .Fixed(10.0), .Fill)
+        v.system_symbol_styled("glass", "magnifyingglass", 22.0, 14.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(giftapfel.glass_ink(look)) }))
+        v.decorative()
+        v.spacer("gap", .Fixed(4.0), .Fill)
+        let st = kit.bare_field(mut v, if words.is_empty() { quiet } else { giftapfel.glass_ink(look) }, pad, p)
+        v.field("field", "Search", words, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move t => .Search(move t) }
+        v.describe_role(.SearchField)
+        v.describe_name("Search")
+        v.on_key(.Escape, ui.Mods {}, .Search(""))
+        if !words.is_empty() {
+            v.system_symbol_styled("clear", "xmark.circle.fill", 24.0, 13.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(quiet) }))
+            v.on_click(.Search(""))
+            v.describe_name("Clear")
+            v.keep_focus()
+        }
+        v.spacer("end", .Fixed(8.0), .Fill)
+    }
+}

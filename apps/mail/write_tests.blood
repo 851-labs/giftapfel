@@ -1,0 +1,59 @@
+namespace mail
+
+priv fn letter(id: u64) -> Letter { [m.clone() for m in letters() if m.id == id][0].clone() }
+
+test "an answer says Re once and goes to who wrote" {
+    assert(titled("Re: ", "Barn keys") == "Re: Barn keys" && titled("Re: ", "RE: Barn keys") == "RE: Barn keys")
+    let (m, who) = (letter(4), people())
+    let d = draft(.Reply, m, who)
+    assert(d.to == who[m.from].name && d.cc.is_empty() && d.subject == titled("Re: ", m.subject))
+    assert(d.text.text.is_empty() && d.answers == 4)
+}
+
+test "an answer to all leaves out the one who answers" {
+    let (m, who) = (letter(4), people())
+    let to = found(draft(.ReplyAll, m, who).cc, who)
+    assert(!to.contains(0) && !to.contains(m.from))
+    for i in m.cc { assert(i == 0 || to.contains(i)) }
+}
+
+test "names and addresses find people, and nobody else is made up" {
+    let who = people()
+    assert(found("${who[1].name},  ${who[2].address} , nobody", who) == [1, 2])
+    assert(split_names(" , ,").is_empty())
+}
+
+test "what is sent lies in Sent and in its thread" {
+    let (all, who) = (letters(), people())
+    let d = draft(.Reply, letter(4), who)
+    let m = d.letter(all, who, .Sent)
+    assert(m.thread == letter(4).thread && m.quotes == 4 && m.from == 0 && m.folder is .Sent)
+    for one in all { assert(one.id != m.id) }
+    let new = Draft { to: who[3].name.clone() }.letter(all, who, .Sent)
+    assert(new.thread == new.id && new.subject == "No Subject")
+}
+
+test "a row stays open, springs back or acts by how far it was pushed" {
+    let s = Swipe {}
+    assert(s.takes(7, 5.0, 1.0, .Began) && !s.takes(7, 1.0, 5.0, .Began) && !s.takes(7, 5.0, 0.0, .None))
+    assert(s.on(7, 20.0, .Changed, 340.0) is .None)
+    // On with it, also when the fingers go down a little.
+    assert(s.takes(7, 1.0, 9.0, .Changed) && s.x == -20.0)
+    assert(s.on(7, 0.0, .Ended, 340.0) is .None && s.rest is .Shut)
+    let _ = s.on(7, 60.0, .Changed, 340.0)
+    let _ = s.on(7, 0.0, .Ended, 340.0)
+    assert(s.rest is .Left && s.x == rests(.Left))
+    let _ = s.on(7, 120.0, .Changed, 340.0)
+    assert(s.on(7, 0.0, .Ended, 340.0) is .Some(.Trash) && s.rest is .Shut)
+    // Another row starts from its own place.
+    let _ = s.on(8, -250.0, .Changed, 340.0)
+    assert(s.x == 250.0 && s.on(8, 0.0, .Ended, 340.0) is .Some(.Read))
+}
+
+test "the toolbar gives up the search field before the folder and the flag" {
+    assert(bar_plan(520.0) == (true, true, 132.0))
+    let (flag, folder, search) = bar_plan(430.0)
+    assert(flag && folder && search == 0.0)
+    assert(!bar_plan(420.0).1)
+    assert(bar_plan(900.0).2 == 220.0)
+}

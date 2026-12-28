@@ -12,8 +12,10 @@ enum Msg {
     Unread, Only(Option<Kind>), Search(str)
     MoveTo(Folder), Mark { unread: bool }, Flag(u8)
     RowMenu(u64), FlagMenu, MoveMenu
-    Open(u64), Quote(u64)
-    Nothing
+    Open(u64), Quote(u64), Find(ui.Id)
+    Write(Start), SheetShown(ui.Id), Typed(Field, str), Text(ui.AreaMsg), FormatRow, FontMenu, SizeMenu, Mono(bool), Size(u64), Style(u64)
+    Send, Close, Keep, Drop
+    Wheel { row: u64, dx: f32, phase: ui.ScrollPhase, w: f32 }, Swiped { row: u64, act: Act }
 }
 
 fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
@@ -22,7 +24,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Began(list) => { s.began = true; c.focus(list) }
         .Go(place) => if s.place != place { s.place = place; s.filter = Filter { kind: if place.sorts() { .Some(.Primary) } else { .None } }; s.picks.clear(); s.fill(false); s.show_newest() }
         .Fold(i) => s.folded[i] = !s.folded[i]
-        .Press { row, mods, list } => { s.picks.press(row, mods); s.read(); c.focus(list) }
+        .Press { row, mods, list } => { s.swipe.shut(); s.picks.press(row, mods); s.read(); c.focus(list) }
         .Step { to, more, list } => {
             if s.rows.is_empty() { return move c }
             let last = s.rows.len() - 1
@@ -39,7 +41,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .All => if !s.rows.is_empty() { s.picks.all(s.rows.len(), 0) }
         .Unread => { s.filter.unread = !s.filter.unread; s.fill(false); s.show_newest() }
         .Only(kind) => { s.filter.kind = kind; s.fill(false); s.show_newest() }
-        .Search(words) => { s.filter.words = move words; s.fill(false); s.show_newest() }
+        .Search(words) => { if words.is_empty() { s.searching = false }; s.filter.words = move words; s.fill(false); s.show_newest() }
         .MoveTo(folder) => s.move_to(folder)
         .Mark { unread } => { let t = s.touched(); for i in t { s.all[i].unread = unread } }
         .Flag(color) => { let t = s.touched(); for i in t { s.all[i].flag = color } }
@@ -48,7 +50,24 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .MoveMenu => c.pull_down(s.move_menu())
         .Open(id) => turn(mut s.open, id)
         .Quote(id) => turn(mut s.quotes, id)
-        .Nothing => {}
+        .Find(id) => { s.searching = true; c.focus(id) }
+        .Write(start) => if s.draft is .None {
+            if start is .New { s.draft = .Some(Draft {}) } else if s.shown() is .Some(row) {
+                s.draft = .Some(draft(start, s.all[s.rows[row].letters[0]], s.people))
+            }
+        }
+        .Wheel { row, dx, phase, w } => if s.swipe.on(row, dx, phase, w) is .Some(act) { s.do_act(row, act) }
+        .Swiped { row, act } => { s.swipe.shut(); s.do_act(row, act) }
+        .Send => s.finish(.Sent)
+        .Keep => s.finish(.Drafts)
+        .Drop => s.draft = .None
+        m => {
+            let taken = std.mem.replace(mut s.draft, .None)
+            if move taken is .Some(d) {
+                c = d.on(move m, move c)
+                s.draft = .Some(move d)
+            }
+        }
     }
     c
 }
@@ -98,4 +117,60 @@ priv fn State.move_to(mut s: State, folder: Folder) {
     for i in t { if !(s.all[i].folder is .Sent) || folder is .Trash { s.all[i].folder = folder } }
     s.fill(true)
     s.read()
+}
+
+/// What was swiped is done to that row alone, whatever else is chosen.
+priv fn State.do_act(mut s: State, thread: u64, act: Act) {
+    let hit: Vec<Thread> = [t.clone() for t in s.rows if t.id == thread]
+    if hit.is_empty() { return }
+    let t = hit[0].clone()
+    match act {
+        .Read => { let unread = !t.unread(s.all); for i in t.letters { s.all[i].unread = unread && i == t.top } }
+        .Flag => { let flag: u8 = if t.flag(s.all) > 0 { 0 } else { 1 }; for i in t.letters { s.all[i].flag = if i == t.top { flag } else { 0 } } }
+        .Trash => { for i in t.letters { s.all[i].folder = .Trash }; s.fill(true); s.read() }
+    }
+}
+
+/// Puts what was written into a folder. That is all that ever happens to it.
+priv fn State.finish(mut s: State, folder: Folder) {
+    let .Some(d) = s.draft else { return }
+    let m = d.letter(s.all, s.people, folder)
+    s.all.push(move m)
+    s.draft = .None
+    s.fill(false)
+    s.show_newest()
+}
+
+fn Draft.on(mut d: Draft, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        .SheetShown(id) => { d.began = true; c.focus(id) }
+        .Typed(field, text) => match field { .To => d.to = move text, .Cc => d.cc = move text, .Subject => d.subject = move text }
+        .Text(m) => { let _: bool = c.scope(Msg.Text) { mut c => kit.area_on(mut d.text, move m, mut c) } }
+        .FormatRow => d.format = !d.format
+        .Style(i) => if i == 0 { d.bold = !d.bold } else { d.italic = !d.italic }
+        .Mono(on) => d.mono = on
+        .Size(n) => d.size = n
+        .FontMenu => {
+            let m = ui.Menu.new<Msg>()
+            m.item("System", .Mono(false))
+            m.checked(!d.mono)
+            m.item("Monospaced", .Mono(true))
+            m.checked(d.mono)
+            c.pop_up(move m)
+        }
+        .SizeMenu => {
+            let m = ui.Menu.new<Msg>()
+            for n in SIZES { m.item("$n", .Size(n)); m.checked(n == d.size) }
+            c.pop_up(move m)
+        }
+        .Close => if d.is_empty() { c.send(.Drop) } else {
+            let a = ui.Alert.new<Msg>("Save this message as a draft?", "You can find it in Drafts and go on with it later.")
+            a.button("Save", .Normal, .Keep)
+            a.button("Don’t Save", .Destructive, .Drop)
+            a.cancel("Cancel")
+            c.alert(move a)
+        }
+        _ => {}
+    }
+    c
 }

@@ -1,0 +1,84 @@
+/// Writing a letter: what an answer starts with, and what becomes of it. Nothing leaves the app.
+namespace mail
+
+@derive(Copy, Eq) enum Start { New, Reply, ReplyAll, Forward }
+@derive(Copy, Eq) enum Field { To, Cc, Subject }
+
+struct Draft {
+    to: str = ""
+    cc: str = ""
+    subject: str = ""
+    text: ui.TextArea = ui.TextArea.of("")
+    title: str = "New Message"
+    /// The letter that this answers, or 0.
+    answers: u64 = 0
+    /// What the text looks like.
+    size: u64 = 13
+    bold: bool = false
+    italic: bool = false
+    mono: bool = false
+    /// The row with the format shows.
+    format: bool = true
+    /// The keyboard went to it once.
+    began: bool = false
+}
+
+/// "Re: " once, however often a letter goes to and fro.
+fn titled(before: str, subject: str) -> str {
+    if std.text.lower(subject).starts_with(std.text.lower(before)) { subject.clone() } else { "$before$subject" }
+}
+
+fn draft(start: Start, m: Letter, people: Vec<Person>) -> Draft {
+    let answer = Draft { answers: m.id, title: titled("Re: ", m.subject), subject: titled("Re: ", m.subject) }
+    match start {
+        .New => Draft {}
+        .Reply => Draft { to: people[m.from].name.clone(), ..answer }
+        .ReplyAll => {
+            // Everybody who got it, but not the one who answers.
+            let rest: Vec<u64> = []
+            for i in m.to { if i != 0 && i != m.from { rest.push(i) } }
+            for i in m.cc { if i != 0 && i != m.from { rest.push(i) } }
+            Draft { to: people[m.from].name.clone(), cc: names(rest, people), ..answer }
+        }
+        .Forward => {
+            let who = people[m.from]
+            let head = "\n\nBegin forwarded message:\n\nFrom: ${who.name} <${who.address}>\nSubject: ${m.subject}\nDate: ${m.at.long(NOW)}\n\n${m.body}"
+            let text = ui.TextArea.of(head)
+            text.anchor = 0
+            text.head = 0
+            Draft { subject: titled("Fwd: ", m.subject), title: titled("Fwd: ", m.subject), text }
+        }
+    }
+}
+
+/// The names in a field, one after another.
+fn split_names(field: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in field.split(",") { let one = std.text.trim(part); if !one.is_empty() { out.push(one.clone()) } }
+    out
+}
+/// Which people these are. A name or an address that nobody has is left out.
+fn found(field: str, people: Vec<Person>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for one in split_names(field) {
+        let want = std.text.lower(one)
+        for i in 0..people.len() { if std.text.lower(people[i].name) == want || people[i].address == want { out.push(i) } }
+    }
+    out
+}
+
+fn Draft.is_empty(d: Draft) -> bool { std.text.trim(d.text.text).is_empty() && d.to.is_empty() && d.subject.is_empty() }
+
+/// The letter that comes of it, in Sent or in Drafts, in the thread that it answers.
+fn Draft.letter(d: Draft, all: Vec<Letter>, people: Vec<Person>, folder: Folder) -> Letter {
+    let last: u64 = 0
+    let (thread, account): (u64, u64) = (0, 0)
+    for m in all {
+        last = std.num.max(last, std.num.max(m.id, m.thread))
+        if m.id == d.answers { thread = m.thread; account = m.account }
+    }
+    Letter {
+        id: last + 1, thread: if thread > 0 { thread } else { last + 1 }, from: 0, to: found(d.to, people), cc: found(d.cc, people)
+        at: NOW, subject: if d.subject.is_empty() { "No Subject" } else { d.subject.clone() }, body: d.text.text.clone(), quotes: d.answers, folder, account
+    }
+}
