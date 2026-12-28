@@ -71,7 +71,7 @@ test "Window.set_cursor fails closed when unopen, deduplicates on open headless 
         assert ui.WindowHost.set_cursor(42u64, ui.PointerCursor.Pointer.raw()) == 0u64
         assert ui.WindowHost.set_cursor(42u64, 5u32) == 0u64
 
-        // Live headless window when the linked host supports it (macOS/Windows/Linux with shell).
+        // Live headless window.
         let sh = ui.Window.open(160.0, 120.0, "cursor-test", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         if sh.is_open() {
             let h = sh.host_handle()

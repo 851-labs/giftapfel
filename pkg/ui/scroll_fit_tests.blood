@@ -1,5 +1,5 @@
 /// Tests for `Ephemera.fit_scrolls`: a `View.scroll` never rests past the end of its content after
-/// a layout, in `Scene.step`, synchronous live resize and `ui.ios.Surface`.
+/// a layout, in `Scene.step` and synchronous live resize.
 namespace ui.scroll_fit_tests
 
 @derive(Copy)

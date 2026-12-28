@@ -1,6 +1,6 @@
 /// Regression tests for the 48-byte rounded-rect `ClipRect` ABI, conservative nested clip
-/// intersection, rounded-clip pointer hit-testing, `build-shaders.sh --check`, iOS flag masking,
-/// `tools/ui-preview/build.sh` companion-package staging, and live headless Metal clipping.
+/// intersection, rounded-clip pointer hit-testing,
+/// and live headless Metal clipping.
 namespace ui.rounded_clip_tests
 
 @derive(Copy, Eq)

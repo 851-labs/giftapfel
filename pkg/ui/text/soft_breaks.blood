@@ -1,7 +1,7 @@
 namespace ui
 
 /// Additional opportunities inside a word. Call in order at grapheme boundaries.
-/// Scan each token once: Android uses different punctuation rules for links.
+/// Scans each token once.
 @derive(Copy)
 pub struct SoftBreaks {
     priv end: u64 = 0

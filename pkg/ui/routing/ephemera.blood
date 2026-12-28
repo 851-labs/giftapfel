@@ -240,7 +240,7 @@ pub fn Ephemera.new() -> ui.engine.Ephemera {
 @budget(max_heap_allocs: 0)
 fn Ephemera.follow_pointer(mut e: ui.engine.Ephemera, ev: ui.Input, serial: u64) -> bool {
     match ev {
-        // The macOS, Android and web hosts report a pointer that left as a move to a negative place.
+        // The host reports a pointer that left as a move to a negative place.
         .Move { x, y } => if !(e.pointer is .Touches { serial: _ }) && std.f32.is_finite(x) && std.f32.is_finite(y) {
             e.pointer = if x >= 0.0 && y >= 0.0 { .Hovers } else { .Away }
         }

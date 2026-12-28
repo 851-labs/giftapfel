@@ -105,7 +105,7 @@ priv fn chain_on(mut s: Chain, move msg: Beat, move cmds: ui.Cmds<Beat>) -> ui.C
     cmds
 }
 
-/// A shell that paints from `shown` itself, as `MacShell` and `LinuxShell` do.
+/// A shell that paints from `shown` itself, as `MacShell` does.
 @derive(Copy)
 pub struct GpuShaped { hits: u64, quads: u64, runs: u64 }
 

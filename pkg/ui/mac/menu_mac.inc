@@ -19,7 +19,6 @@ static struct {
     uint64_t until;
 } g_appkit;
 
-#if defined(__arm64__)
 // Saves what the calling convention says survives a call, then continues on the other stack.
 __attribute__((naked, noinline)) static void switch_stack(void **save, void *to) {
     __asm__ volatile(
@@ -95,10 +94,6 @@ static void yield_to_caller(void) {
     switch_stack(&g_appkit.own_sp, g_appkit.caller_sp);
     tl_live_poll.in_appkit_send = in_send;
 }
-#else
-static void run_appkit_pump(uint64_t wait_ms, void (^pump)(void)) { (void)wait_ms; pump(); }
-static void yield_to_caller(void) {}
-#endif
 
 // ---- Tracking
 
@@ -645,7 +640,6 @@ uint64_t blood_ui_pick_menu_item(uint64_t host, uint64_t number) {
 
 // Closes a menu that is still open, so the window under it can go.
 static void end_menu_tracking(void) {
-#if defined(__arm64__)
     if (g_appkit.running || !g_appkit.busy) return;
     if (g_resizing_host != 0uLL) {
         // Letting go of the edge ends a resize.
@@ -657,7 +651,6 @@ static void end_menu_tracking(void) {
     [g_popup.menu cancelTrackingWithoutAnimation];
     [NSApp.mainMenu cancelTrackingWithoutAnimation];
     for (int i = 0; i < 200 && g_appkit.busy; i++) run_appkit_pump(10, ^{});
-#endif
 }
 
 // ---- The menu bar

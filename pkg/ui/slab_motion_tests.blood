@@ -777,16 +777,16 @@ test "folded motion proofs: 1000 C1 retargets zero-alloc, jiggle detection, asse
     assert sc.pops == 1u64 && !sc.ok()
 }
 
-priv const ALL_PROPS: [ui.Prop; 17] = [
+priv const ALL_PROPS: [ui.Prop; 16] = [
     .X, .Y, .Alpha, .Shared, .Scroll, .Width, .Height, .Radius,
-    .Border, .Red, .Green, .Blue, .FillAlpha, .OffsetW, .OffsetH, .Scale, .Rotation
+    .Border, .Red, .Green, .Blue, .FillAlpha, .OffsetW, .OffsetH, .Scale
 ]
 
 /// Exhaustive classifier (no wildcard) so adding a `ui.Prop` variant forces classifying it for
 /// `OPTED_NODE_LANES` and `ensure_track_capacity`.
 priv fn is_opted_node_lane(prop: ui.Prop) -> bool {
     match prop {
-        .X | .Y | .Scale | .Rotation | .Alpha | .Radius | .Border | .Red | .Green | .Blue | .FillAlpha => true
+        .X | .Y | .Scale | .Alpha | .Radius | .Border | .Red | .Green | .Blue | .FillAlpha => true
         .Shared | .Scroll | .Width | .Height | .OffsetW | .OffsetH => false
     }
 }
@@ -1751,7 +1751,7 @@ test "OPTED_NODE_LANES matches the exhaustive opted ui.Prop set without duplicat
         }
     }
     assert OPTED_NODE_LANES.len() == expected
-    assert expected == 11
+    assert expected == 10
 }
 
 @budget(max_heap_allocs: 0)

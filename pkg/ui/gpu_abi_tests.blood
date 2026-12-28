@@ -129,17 +129,16 @@ test "the checked-in mac/ui_types.metal.inc is the Metal the structs derive" {
 }
 
 test "C23 embeds the shader sources byte-for-byte with one trailing NUL" {
-    let cc: str = if std.os.target_os() == 0u8 { "clang-23" } else { "clang" }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let dir = std.sys.Fs.read_text("pkg/ui/mac/ui_types.metal.inc")?
         let metal = std.sys.Fs.read_text("pkg/ui/mac/shaders.metal.inc")?
-        let source: str = "#include <stdio.h>\n#ifdef _WIN32\n#include <fcntl.h>\n#include <io.h>\n#endif\n#include \"pkg/ui/mac/shaders_msl.h\"\nint main(void) {\n#ifdef _WIN32\n    _setmode(_fileno(stdout), _O_BINARY);\n#endif\n    if (ui_shaders_msl[sizeof(ui_shaders_msl)-1]) return 1;\n    fwrite(ui_shaders_msl, 1, sizeof(ui_shaders_msl)-1, stdout);\n    return 0;\n}\n"
+        let source: str = "#include <stdio.h>\n#include \"pkg/ui/mac/shaders_msl.h\"\nint main(void) {\n    if (ui_shaders_msl[sizeof(ui_shaders_msl)-1]) return 1;\n    fwrite(ui_shaders_msl, 1, sizeof(ui_shaders_msl)-1, stdout);\n    return 0;\n}\n"
         let td = std.r#test.TempDir.with_prefix("ui_shader_embed")?
         defer std.r#test.TempDir.close_quiet(move td)
         let path: str = td.join("ui_shader_embed_test.c")?
-        let bin: str = td.join(if std.os.target_os() == 2u8 { "ui_shader_embed_test.exe" } else { "ui_shader_embed_test" })?
+        let bin: str = td.join("ui_shader_embed_test")?
         std.sys.write_text(path, source)?
-        let cmd = std.sys.command(cc)
+        let cmd = std.sys.command("clang")
         for a in ["-std=c23", "-Wall", "-Wextra", "-Werror", "-I.", path, "-o", bin.clone()] {
             std.sys.arg(mut cmd, a)
         }
@@ -398,7 +397,7 @@ test "TriInst is 64 B 16-aligned, QUAD_GLOW/CAP_DASH/NO_CLIP match shaders, and 
     assert mh.contains("static_assert(sizeof(TriInst) == 64, \"TriInst: size\");")
 }
 
-test "linear_to_srgb_u8 round-trips color.from_srgb_u8 and GPU ABI constants match C/Metal/WGSL" {
+test "linear_to_srgb_u8 round-trips color.from_srgb_u8 and GPU ABI constants match C and Metal" {
     assert ui.engine.QUAD_GRADIENT == 5u32
     assert ui.FACE_LIGHT == 5u8 && ui.FACE_TABULAR_MONO == 6u8
     assert ui.WINDOW_HEADLESS_DAEMON == 256u64 && ui.PRESENT_OFFSCREEN == 8u64
@@ -778,7 +777,7 @@ test "Color.with_alpha and Color.scale_alpha preserve RGB and clamp factor with 
     check_color_alpha_helpers_zero_alloc(c)
 }
 
-/// `ui_clips.h` repeats these by hand for the native hosts, so clang reads the header and compares.
+/// `ui_clips.h` repeats these by hand for the host, so clang reads the header and compares.
 /// `window_host_tests.blood` does the same for `ui_host_abi.h`.
 test "the numbers ui_clips.h repeats are the ones Blood uses" {
     let rows: Vec<(str, u64)> = [
@@ -814,9 +813,8 @@ test "the numbers ui_clips.h repeats are the ones Blood uses" {
         let path: str = td.join("ui_clips_numbers.c")?
         std.sys.write_text(path, source)?
         // Matches ui.window_host_tests.host_cc_run / assert_c_syntax_ok (priv to that namespace).
-        let os = std.os.target_os()
-        let cmd = std.sys.command(if os == 0 { "clang-23" } else if os == 1 { "xcrun" } else { "clang" })
-        if os == 1 { std.sys.arg(mut cmd, "clang") }
+        let cmd = std.sys.command("xcrun")
+        std.sys.arg(mut cmd, "clang")
         for a in ["-std=c23", "-Wall", "-Wextra", "-Wshadow", "-Werror", "-Wstrict-prototypes", "-fsyntax-only", "-I.", path] {
             std.sys.arg(mut cmd, a)
         }

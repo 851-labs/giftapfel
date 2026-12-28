@@ -538,7 +538,7 @@ test "emit_paint_texts_at performs zero heap allocations" {
 
     std.buf.push_str(mut decl.bytes.items, PAINT_TEXT_PROBE_SAMPLE)
     let sample_len = PAINT_TEXT_PROBE_SAMPLE.len().to_u32()
-    let tabular_style = ui.Font { tabular_digits: true }.run_style()
+    let tabular_style = ui.Font { line_height: 20.0 }.run_style()
     let pin_center = ui.paint_text_probe_pin_code(.Center)
     let pin_end = ui.paint_text_probe_pin_code(.End)
 

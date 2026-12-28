@@ -109,7 +109,6 @@ priv fn menu_single_scalar_chord(ch: str, mods: ui.Mods) -> ui.KeyChord {
 
 /// Builds a primary-modifier shortcut for the single printable scalar `ch`.
 ///
-/// `cmd` maps to `Command` on macOS and `Ctrl` on Linux/Windows (matching `ui.engine.mac_mods`).
 /// ASCII uppercase letters `'A'..='Z'` are folded to lowercase so `ui.cmd("S") == ui.cmd("s")`.
 /// Returns `KeyChord { key_code: 0, mods: 0 }` (ignored by `Menu.key`) when `ch` is empty,
 /// spans more than one scalar, or is a control, bidi, or invisible format character.
@@ -119,7 +118,6 @@ pub fn cmd(ch: str) -> ui.KeyChord {
 
 /// Builds a primary-modifier plus `Shift` shortcut for the single printable scalar `ch`.
 ///
-/// `cmd` maps to `Command` on macOS and `Ctrl` on Linux/Windows (matching `ui.engine.mac_mods`).
 /// ASCII uppercase letters are folded to lowercase; invalid inputs return `key_code == 0`.
 pub fn cmd_shift(ch: str) -> ui.KeyChord {
     menu_single_scalar_chord(ch, ui.Mods { cmd: true, shift: true })

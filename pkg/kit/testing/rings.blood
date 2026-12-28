@@ -26,6 +26,13 @@ pub fn ring_fault<Msg>(w: ui.Scene<Msg>) -> Option<str> {
     if across || down { .None } else { .Some("$says: its ring is cut off") }
 }
 
+/// What VoiceOver says of what has the keyboard: the page's own words, or the name of the native control.
+pub fn focused_name<Msg>(w: ui.Scene<Msg>) -> str {
+    let id = w.focused()
+    if native_slot(w, id) is .Some(slot) { for n in natives(w) { if n.slot == slot { return n.name.clone() } } }
+    w.a11y.speak(id)
+}
+
 /// AppKit draws the ring of its own control and tells VoiceOver about it, so all that is left to ask is whether it is in
 /// sight.
 priv fn native_slot<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> Option<u32> {

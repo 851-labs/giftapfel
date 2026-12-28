@@ -79,32 +79,27 @@ test "one shortcut table: word, line and edge chords on macOS and Control chords
     let cmd_shift = ui.Mods { cmd: true, shift: true }
     let ctrl = ui.Mods { ctrl: true }
     let none = ui.Mods {}
-    assert ui.edit_key_on(.Left, opt, true) == ui.EditKey.Move { unit: .Word, right: false, extend: false }
-    assert ui.edit_key_on(.Left, cmd, true) == ui.EditKey.Move { unit: .Line, right: false, extend: false }
-    assert ui.edit_key_on(.Left, ui.Mods { cmd: true, opt: true }, true) is .Pass
-    assert ui.edit_key_on(.Right, cmd_shift, true) == ui.EditKey.Move { unit: .Line, right: true, extend: true }
-    assert ui.edit_key_on(.Home, none, true) == ui.EditKey.Move { unit: .Line, right: false, extend: false }
-    assert ui.edit_key_on(.End, ui.Mods { shift: true }, false) == ui.EditKey.Move { unit: .Line, right: true, extend: true }
-    assert ui.edit_key_on(.Backspace, opt, true) == ui.EditKey.Delete { unit: .Word, right: false }
-    assert ui.edit_key_on(.Backspace, cmd, true) == ui.EditKey.Delete { unit: .Line, right: false }
-    assert ui.edit_key_on(.Delete, none, true) == ui.EditKey.Delete { unit: .Grapheme, right: true }
-    assert ui.edit_key_on(.Char { ch: 'e' }, ctrl, true) == ui.EditKey.Move { unit: .Line, right: true, extend: false }
-    assert ui.edit_key_on(.Char { ch: 'k' }, ctrl, true) == ui.EditKey.Delete { unit: .Line, right: true }
-    assert ui.edit_key_on(.Char { ch: 'Z' }, cmd_shift, true) == ui.EditKey.Redo
-    assert ui.edit_key_on(.Char { ch: 'a' }, cmd_shift, true) == ui.EditKey.Pass
-    assert ui.edit_key_on(.Char { ch: 'v' }, cmd, true) == ui.EditKey.Paste
-    // Linux and Windows: the primary modifier (Control) steps words, Control+Y redoes, and the
-    // Super-mapped Control bit carries no Emacs chords.
-    assert ui.edit_key_on(.Left, cmd, false) == ui.EditKey.Move { unit: .Word, right: false, extend: false }
-    assert ui.edit_key_on(.Char { ch: 'y' }, cmd, false) == ui.EditKey.Redo
-    assert ui.edit_key_on(.Char { ch: 'y' }, cmd, true) == ui.EditKey.Pass
-    assert ui.edit_key_on(.Char { ch: 'a' }, ctrl, false) == ui.EditKey.Pass
-    assert ui.edit_key_on(.Char { ch: 8u32 }, none, false) == ui.EditKey.Delete { unit: .Grapheme, right: false }
-    assert ui.edit_key_on(.Up, none, true) == ui.EditKey.Pass
-    assert ui.edit_key_on(.Escape, none, true) == ui.EditKey.Pass
+    assert ui.edit_key(.Left, opt) == ui.EditKey.Move { unit: .Word, right: false, extend: false }
+    assert ui.edit_key(.Left, cmd) == ui.EditKey.Move { unit: .Line, right: false, extend: false }
+    assert ui.edit_key(.Left, ui.Mods { cmd: true, opt: true }) is .Pass
+    assert ui.edit_key(.Right, cmd_shift) == ui.EditKey.Move { unit: .Line, right: true, extend: true }
+    assert ui.edit_key(.Home, none) == ui.EditKey.Move { unit: .Line, right: false, extend: false }
+    assert ui.edit_key(.End, ui.Mods { shift: true }) == ui.EditKey.Move { unit: .Line, right: true, extend: true }
+    assert ui.edit_key(.Backspace, opt) == ui.EditKey.Delete { unit: .Word, right: false }
+    assert ui.edit_key(.Backspace, cmd) == ui.EditKey.Delete { unit: .Line, right: false }
+    assert ui.edit_key(.Delete, none) == ui.EditKey.Delete { unit: .Grapheme, right: true }
+    assert ui.edit_key(.Char { ch: 'e' }, ctrl) == ui.EditKey.Move { unit: .Line, right: true, extend: false }
+    assert ui.edit_key(.Char { ch: 'k' }, ctrl) == ui.EditKey.Delete { unit: .Line, right: true }
+    assert ui.edit_key(.Char { ch: 'Z' }, cmd_shift) == ui.EditKey.Redo
+    assert ui.edit_key(.Char { ch: 'a' }, cmd_shift) == ui.EditKey.Pass
+    assert ui.edit_key(.Char { ch: 'v' }, cmd) == ui.EditKey.Paste
+    assert ui.edit_key(.Char { ch: 'y' }, cmd) == ui.EditKey.Pass
+    assert ui.edit_key(.Char { ch: 8u32 }, none) == ui.EditKey.Delete { unit: .Grapheme, right: false }
+    assert ui.edit_key(.Up, none) == ui.EditKey.Pass
+    assert ui.edit_key(.Escape, none) == ui.EditKey.Pass
 }
 
-test "edit_key_on passes ctrl-bit navigation and delete chords on macOS and non-macOS" {
+test "edit_key passes navigation and delete with Control" {
     let keys: Vec<ui.KeyIn> = [
         ui.KeyIn.Left, ui.KeyIn.Right, ui.KeyIn.Home, ui.KeyIn.End,
         ui.KeyIn.Backspace, ui.KeyIn.Delete, ui.KeyIn.Char { ch: 8u32 },
@@ -120,19 +115,12 @@ test "edit_key_on passes ctrl-bit navigation and delete chords on macOS and non-
     ]
     for key in keys {
         for mods in chords {
-            assert ui.edit_key_on(key, mods, true) == ui.EditKey.Pass
-            assert ui.edit_key_on(key, mods, false) == ui.EditKey.Pass
+            assert ui.edit_key(key, mods) == ui.EditKey.Pass
         }
     }
-    // Non-macOS physical Ctrl arrives in `Mods.cmd` and keeps word navigation and deletion.
-    let cmd = ui.Mods { cmd: true }
-    assert ui.edit_key_on(.Left, cmd, false) == ui.EditKey.Move { unit: .Word, right: false, extend: false }
-    assert ui.edit_key_on(.Right, cmd, false) == ui.EditKey.Move { unit: .Word, right: true, extend: false }
-    assert ui.edit_key_on(.Backspace, cmd, false) == ui.EditKey.Delete { unit: .Word, right: false }
-    assert ui.edit_key_on(.Delete, cmd, false) == ui.EditKey.Delete { unit: .Word, right: true }
     // macOS Emacs Control chords still match without Cmd/Opt, and Cmd+Ctrl passes through.
-    assert ui.edit_key_on(.Char { ch: 'e' }, ctrl, true) == ui.EditKey.Move { unit: .Line, right: true, extend: false }
-    assert ui.edit_key_on(.Char { ch: 'e' }, cmd_ctrl, true) == ui.EditKey.Pass
+    assert ui.edit_key(.Char { ch: 'e' }, ctrl) == ui.EditKey.Move { unit: .Line, right: true, extend: false }
+    assert ui.edit_key(.Char { ch: 'e' }, cmd_ctrl) == ui.EditKey.Pass
 }
 
 test "TextField word and line navigation reads the shared table" {
@@ -230,14 +218,12 @@ test "View.field steps words and line edges, extends with Shift, deletes words a
     w.input_with(mut app, key_in(.Backspace, opt), ed_app_draw, ed_app_on)
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, ed_app_draw)
     assert app.text.value == "hello " && w.eph.caret == .Some(ui.engine.Caret { field, at: 6u32 })
-    if std.os.macos() {
-        w.input_with(mut app, key_in(.Left, ui.Mods { cmd: true }), ed_app_draw, ed_app_on)
-        assert w.eph.caret == .Some(ui.engine.Caret { field, at: 0u32 })
-        w.input_with(mut app, key_in(.Down, none), ed_app_draw, ed_app_on)
-        assert w.eph.caret == .Some(ui.engine.Caret { field, at: 6u32 })
-        w.input_with(mut app, key_in(.Up, shift), ed_app_draw, ed_app_on)
-        assert w.eph.selection == .Some(ui.engine.Selection { field, anchor: 6u32, head: 0u32 })
-    }
+    w.input_with(mut app, key_in(.Left, ui.Mods { cmd: true }), ed_app_draw, ed_app_on)
+    assert w.eph.caret == .Some(ui.engine.Caret { field, at: 0u32 })
+    w.input_with(mut app, key_in(.Down, none), ed_app_draw, ed_app_on)
+    assert w.eph.caret == .Some(ui.engine.Caret { field, at: 6u32 })
+    w.input_with(mut app, key_in(.Up, shift), ed_app_draw, ed_app_on)
+    assert w.eph.selection == .Some(ui.engine.Selection { field, anchor: 6u32, head: 0u32 })
 }
 
 test "EV_SCROLL keeps the horizontal delta and old Wheel literals default it to zero" {

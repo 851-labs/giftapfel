@@ -1,9 +1,8 @@
 /// Budget and run-expansion tests for `HostText`, UTF-8 helpers, wrapping, and run geometry.
 namespace ui.engine
 
-/// Generation 0 and low word 42 (zero-based slot 41, above `UI_MAX_WINDOWS`) fail the desktop
-/// `ui_host_table_decode` validity checks (Linux without wgpu uses stubs; iOS and Android use
-/// separate lookups), while still taking `handle != 0` paths through `HostTextProbe.Live` and
+/// Generation 0 and low word 42 (zero-based slot 41, above `UI_MAX_WINDOWS`) fail the
+/// validity checks of `ui_host_table_decode`, while still taking `handle != 0` paths through `HostTextProbe.Live` and
 /// `ui.WindowHost`.
 priv const UNREGISTERED_HOST_HANDLE: u64 = 42
 priv const SAMPLE_FONTSET_REV: u64 = 7

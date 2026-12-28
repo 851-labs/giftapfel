@@ -386,7 +386,7 @@ test "Round 21: shaped preedit measures proportional glyph advances so WWWW ime_
     let _ = w.step_with(app, mut sh, pt, field_app_draw)
     assert w.slab.shown.field_slides[0u64].dx < 0.0 && w.slab.shown.field_slides[0u64].min_w > 80.0
 
-    // Live HostText shaping check on platforms with a native font engine (CoreText / HarfBuzz / DirectWrite).
+    // Live HostText shaping check.
     provide { ui.WindowHost } {
         let live_sh = ui.Window.open(240.0, 120.0, "ime-prop", .Dark, .Headless { scale: .Scale1x })
         defer live_sh.close()

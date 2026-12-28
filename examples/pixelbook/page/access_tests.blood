@@ -80,7 +80,7 @@ test "whatever Tab reaches in the window has a focus ring, and the page brings i
             d.wait(1)
             // The page may still be on its way to it.
             if kit.testing.ring_fault(d.scene) is .Some(_) { d.wait(60) }
-            names.push(d.scene.a11y.speak(d.scene.focused()))
+            names.push(kit.testing.focused_name(d.scene))
             if kit.testing.ring_fault(d.scene) is .Some(f) && !faults.contains(f) { faults.push(f.clone()) }
         }
     }

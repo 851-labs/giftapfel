@@ -1,7 +1,5 @@
-/// Portable `ui.bidi_offsets` (`pkg/ui/field/offsets.blood`) and live host caret-offset tests:
-/// pure LTR, pure RTL (Hebrew & Arabic), UAX #9 mixed bidirectional runs (W1-W7, N1-N2, I1-I2, L1-L2),
-/// separated & dotted numbers, Arabic-Indic digits, unchunked 513+/65537+ long lines, and fail-closed
-/// input validation across Linux, Windows, and macOS.
+/// Where the host puts the caret in lines that run left to right, right to left and both ways, also long ones, and how
+/// `ui.tokens` classifies what runs which way.
 namespace ui.field_offsets_tests
 
 priv fn query_offsets(host: u64, text: str) -> Vec<f32> needs { ui.WindowHost } {
@@ -36,7 +34,7 @@ priv fn repeat_str(piece: str, count: u64) -> str {
     s
 }
 
-test "field_offsets: live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi, and 513+ long lines" {
+test "live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi, and 513+ long lines" {
     // Unconditional stop-table contract for RTL and mixed LTR+RTL spans (runs on headless hosts too).
     let mix_stops = [
         ui.authority.GlyphStop { byte: 0u64, x: 0.0 },
@@ -235,165 +233,11 @@ test "field_offsets: live host handles LTR, RTL Hebrew/Arabic, UAX #9 mixed bidi
     }
 }
 
-priv fn table_w(cp: u32) -> f32 {
-    if cp == 0x61u32 { return 7.25 }
-    if cp == 0x62u32 { return 8.50 }
-    if cp == 0x69u32 { return 3.25 }
-    if cp == 0x05D0u32 { return 9.50 }
-    if cp == 0x05E9u32 { return 10.25 }
-    if cp == 0x05DCu32 { return 7.125 }
-    if cp == 0x05D5u32 { return 3.50 }
-    if cp == 0x05DDu32 { return 9.00 }
-    if cp == 0x0645u32 { return 6.75 }
-    if cp == 0x0631u32 { return 5.25 }
-    if cp == 0x062Du32 { return 8.125 }
-    if cp == 0x0628u32 { return 7.625 }
-    if cp == 0x0627u32 { return 4.375 }
-    if cp == 0x31u32 { return 6.00 }
-    if cp == 0x32u32 { return 6.875 }
-    if cp == 0x33u32 { return 7.375 }
-    if cp == 0x34u32 { return 7.875 }
-    if cp == 0x0661u32 { return 5.50 }
-    if cp == 0x0662u32 { return 6.25 }
-    if cp == 0x20u32 { return 3.75 }
-    if cp == 0x2Eu32 { return 2.875 }
-    if cp == 0x2Bu32 { return 6.375 }
-    if cp == 0x24u32 { return 8.25 }
-    if cp == 0x21u32 { return 3.625 }
-    9.50
-}
-
-/// Fixed advances per scalar so every stop has an exact expected value.
-priv layer TableWidth(host: u64): ui.SpanWidth {
-    fn width(text: Vec<u8>, lo: u64, hi: u64) -> f32 {
-        if host == 0u64 || hi <= lo { return 0.0 }
-        let bytes = text.view_of()
-        let w: f32 = 0.0
-        let i = lo
-        while i < hi {
-            let (cp, step) = ui.utf8_scalar(bytes, i, hi)
-            if step == 0u64 { break }
-            if !(cp >= 0x0591u32 && cp <= 0x05BDu32) { w = w + table_w(cp) }
-            i = i + step
-        }
-        w
-    }
-}
-
-priv fn near(a: f32, b: f32) -> bool {
-    std.f32.abs(a - b) < 0.001
-}
-
-priv fn table_offsets_with(host: u64, text: Vec<u8>, bytes: Vec<u64>, mut out: Vec<f32>) -> u64 {
-    provide { TableWidth(host) } { ui.bidi_offsets(text, bytes, mut out) }
-}
-
-priv fn table_offsets(text: str, bytes: Vec<u64>) -> Vec<f32> {
-    let out: Vec<f32> = []
-    assert table_offsets_with(1u64, std.bytes.of_str(text), bytes, mut out) == bytes.len()
-    out
-}
-
-test "field_offsets: bidi_offsets lays out LTR, RTL and UAX #9 mixed runs to exact stops" {
-    // Pure LTR.
-    let ltr = table_offsets("hello", [0u64, 1u64, 2u64, 3u64, 4u64, 5u64])
-    assert near(ltr[0u64], 0.0) && near(ltr[5u64], 47.5)
-
-    // Pure RTL Hebrew.
-    let heb = table_offsets("שלום", [0u64, 2u64, 4u64, 6u64, 8u64])
-    assert near(heb[0u64], 29.875) && near(heb[1u64], 19.625) && near(heb[2u64], 12.5) && near(heb[3u64], 9.0) && near(heb[4u64], 0.0)
-
-    // RTL with separated digits (N1): [34] [12] [שלום].
-    let two = table_offsets("שלום 12 34", [0u64, 2u64, 4u64, 6u64, 8u64, 9u64, 10u64, 11u64, 12u64, 13u64, 14u64])
-    assert near(two[0u64], 65.5) && near(two[5u64], 31.875) && near(two[6u64], 25.0) && near(two[7u64], 19.0)
-    assert near(two[8u64], 15.25) && near(two[9u64], 7.375) && near(two[10u64], 0.0)
-
-    // RTL with a dotted decimal (W4): [12.34] [שלום].
-    let dec = table_offsets("שלום 12.34", [0u64, 2u64, 4u64, 6u64, 8u64, 9u64, 10u64, 11u64, 12u64, 13u64, 14u64])
-    assert near(dec[5u64], 31.0) && near(dec[6u64], 6.0) && near(dec[7u64], 12.875) && near(dec[8u64], 15.75)
-    assert near(dec[9u64], 23.125) && near(dec[10u64], 0.0)
-
-    // LTR + RTL + EN (W7/I1/L2): [b.][21][ש].
-    let en = table_offsets("b.ש21", [0u64, 1u64, 2u64, 4u64, 5u64, 6u64])
-    assert near(en[0u64], 0.0) && near(en[1u64], 8.5) && near(en[2u64], 11.375) && near(en[3u64], 24.25) && near(en[4u64], 18.25) && near(en[5u64], 34.5)
-
-    // LTR + RTL + Arabic-Indic digits: [b.][٢١][ש].
-    let an = table_offsets("b.ש٢١", [0u64, 1u64, 2u64, 4u64, 6u64, 8u64])
-    assert near(an[2u64], 11.375) && near(an[3u64], 23.125) && near(an[4u64], 17.625) && near(an[5u64], 33.375)
-
-    // Strong L resets W7: [b.][ש][a21].
-    let reset = table_offsets("b.שa21", [0u64, 1u64, 2u64, 4u64, 5u64, 6u64, 7u64])
-    assert near(reset[2u64], 11.375) && near(reset[3u64], 21.625) && near(reset[4u64], 28.875) && near(reset[5u64], 35.75) && near(reset[6u64], 41.75)
-
-    // Arabic W2/W4/W5 against Hebrew, and a pure-AN line.
-    let arb = table_offsets("م 1+2", [0u64, 2u64, 3u64, 4u64, 5u64, 6u64])
-    assert near(arb[2u64], 19.25) && near(arb[3u64], 13.25) && near(arb[4u64], 6.875) && near(arb[5u64], 0.0)
-    let hsum = table_offsets("ש 1+2", [0u64, 2u64, 3u64, 4u64, 5u64, 6u64])
-    assert near(hsum[2u64], 19.25) && near(hsum[3u64], 6.0) && near(hsum[4u64], 12.375) && near(hsum[5u64], 0.0)
-    let pure_an = table_offsets("!١!١", [0u64, 1u64, 3u64, 4u64, 6u64])
-    assert near(pure_an[0u64], 0.0) && near(pure_an[1u64], 3.625) && near(pure_an[2u64], 12.75) && near(pure_an[3u64], 9.125) && near(pure_an[4u64], 18.25)
-}
-
-test "field_offsets: bidi_offsets keeps 513+ and 65537-grapheme lines unchunked and fails closed" {
-    // 600 Alefs: every stop exact, including across 511/512/513.
-    let b600: Vec<u64> = [0u64]
-    for i: u64 in 0..600 { b600.push(2u64 * (i + 1u64)) }
-    let alefs = table_offsets(repeat_str("א", 600u64), b600)
-    assert near(alefs[511u64], 845.5) && near(alefs[512u64], 836.0) && near(alefs[513u64], 826.5)
-    for i: u64 in 0..601 {
-        assert near(alefs[i], (600u64 - i).to_f32() * 9.5)
-    }
-
-    // Alef + 512 '2's: [512 '2's LTR] [Alef RTL].
-    let alef_digits: str = "א"
-    alef_digits.push(repeat_str("2", 512u64))
-    let bd: Vec<u64> = [0u64, 2u64]
-    for i: u64 in 0..512 { bd.push(3u64 + i) }
-    let ad = table_offsets(alef_digits, bd)
-    let w2s: f32 = 512.0 * 6.875
-    assert near(ad[0u64], w2s + 9.5) && near(ad[1u64], w2s) && near(ad[513u64], 0.0)
-    for i: u64 in 2..513 {
-        assert near(ad[i], (i - 1u64).to_f32() * 6.875)
-    }
-
-    // 509 'i's + 4 Alefs: [509 'i's LTR] [4 Alefs RTL].
-    let is_alefs: str = repeat_str("i", 509u64)
-    is_alefs.push("אאאא")
-    let bi: Vec<u64> = [0u64]
-    for i: u64 in 0..509 { bi.push(i + 1u64) }
-    for i: u64 in 0..4 { bi.push(511u64 + 2u64 * i) }
-    let ia = table_offsets(is_alefs, bi)
-    let wi: f32 = 509.0 * 3.25
-    for i: u64 in 0..510 {
-        assert near(ia[i], i.to_f32() * 3.25)
-    }
-    assert near(ia[510u64], wi + 28.5) && near(ia[511u64], wi + 19.0) && near(ia[512u64], wi + 9.5) && near(ia[513u64], wi + 38.0)
-
-    // 65,537 Alefs: no 16-bit wraparound in the level runs.
-    let b65: Vec<u64> = [0u64]
-    for i: u64 in 0..65537 { b65.push(2u64 * (i + 1u64)) }
-    let big = table_offsets(repeat_str("א", 65537u64), b65)
-    for i: u64 in 0..65538 {
-        assert std.f32.abs(big[i] - (65537u64 - i).to_f32() * 9.5) <= 0.5
-    }
-
-    // Fail closed: no measurer, non-increasing stops, a stop past the text, a stop not at 0.
-    let heb = std.bytes.of_str("שלום")
-    let out: Vec<f32> = []
-    assert table_offsets_with(0u64, heb, [0u64, 2u64, 4u64, 6u64, 8u64], mut out) == 0u64
-    assert table_offsets_with(1u64, heb, [0u64, 4u64, 4u64, 6u64, 8u64], mut out) == 0u64
-    assert table_offsets_with(1u64, heb, [0u64, 2u64, 9u64], mut out) == 0u64
-    assert table_offsets_with(1u64, heb, [2u64, 4u64], mut out) == 0u64
-    // A single stop: an RTL line puts its caret at the right edge.
-    assert table_offsets_with(1u64, heb, [0u64], mut out) == 1u64
-    assert near(out[0u64], 29.875)
-}
-
 priv fn scalar_is(got: (u32, u64), cp: u32, step: u64) -> bool {
     got.0 == cp && got.1 == step
 }
 
-test "field_offsets: utf8_scalar guards bounds and matches bidi_decode UTF-8 parity" {
+test "utf8_scalar guards bounds" {
     let empty: Vec<u8> = []
     assert scalar_is(ui.utf8_scalar(empty.view_of(), 0u64, 0u64), 0xFFFDu32, 0u64)
     assert scalar_is(ui.utf8_scalar(empty.view_of(), 0u64, 4u64), 0xFFFDu32, 0u64)
@@ -442,23 +286,9 @@ test "field_offsets: utf8_scalar guards bounds and matches bidi_decode UTF-8 par
         seen += 1u64
     }
     assert seen == bad.len()
-
-    // `bidi_decode` delegates to `ui.utf8_scalar`: malformed sequences classify as neutral (ON)
-    // without stalling, while 3-/4-byte RTL scalars still drive RTL paragraph direction.
-    let out: Vec<f32> = []
-    let mix_bad: Vec<u8> = [0xC0u8, 0xAFu8, 0xEDu8, 0xA0u8, 0x80u8, 0xD7u8, 0x61u8, 0x61u8]
-    assert table_offsets_with(1u64, mix_bad, [0u64, 6u64, 8u64], mut out) == 3u64
-    // Six invalid bytes (6 * 9.50 = 57.0) followed by two 'a' scalars (57.0 + 2 * 7.25 = 71.5).
-    assert near(out[0u64], 0.0) && near(out[1u64], 57.0) && near(out[2u64], 71.5)
-    let pres_rtl: Vec<u8> = [0xEFu8, 0xACu8, 0x9Du8, 0x61u8]
-    assert table_offsets_with(1u64, pres_rtl, [0u64, 3u64, 4u64], mut out) == 3u64
-    assert near(out[0u64], 16.75) && near(out[1u64], 7.25) && near(out[2u64], 0.0)
-    let supp_rtl: Vec<u8> = [0xF0u8, 0x90u8, 0xA0u8, 0x80u8, 0x61u8]
-    assert table_offsets_with(1u64, supp_rtl, [0u64, 4u64, 5u64], mut out) == 3u64
-    assert near(out[0u64], 16.75) && near(out[1u64], 7.25) && near(out[2u64], 0.0)
 }
 
-test "field_offsets: field_slide_info advances cursor monotonically and resets on backtrack" {
+test "field_slide_info advances cursor monotonically and resets on backtrack" {
     let shown = ui.engine.Shown.new(8u64)
     let cur: u64 = 0u64
     let (dx0, mw0) = ui.engine.field_slide_info(shown, 0u64, mut cur)
@@ -483,7 +313,7 @@ test "field_offsets: field_slide_info advances cursor monotonically and resets o
     assert dx_back == -4.5 && mw_back == 90.0 && cur == 2u64
 }
 
-test "field_offsets: field_clipboard routes through host_clipboard and fails closed" {
+test "field_clipboard routes through host_clipboard and fails closed" {
     provide { ui.WindowHost } {
         assert ui.engine.host_clipboard_read(0u64) is .None
         assert !ui.engine.host_clipboard_write(0u64, "hi")
@@ -500,53 +330,22 @@ test "field_offsets: field_clipboard routes through host_clipboard and fails clo
     }
 }
 
-priv fn prefix3_bytes(b0: u8, b1: u8, b2: u8, tail: str) -> Vec<u8> {
-    let out: Vec<u8> = [b0, b1, b2]
-    let rest = std.bytes.of_str(tail)
-    for i in 0..rest.len() { out.push(rest[i]) }
-    out
-}
-
-test "field_offsets: bidi_class treats U+202A..=U+202E as BN and U+2066..=U+2069 as ON without flipping P2/P3" {
-    let cls_l = ui.bidi_class(0x0041u32)
-    let cls_r = ui.bidi_class(0x05D0u32)
-    let cls_bn = ui.bidi_class(0x200Bu32)
-    let cls_on = ui.bidi_class(0x0021u32)
-    assert ui.bidi_class(0x200Eu32) == cls_l
-    assert ui.bidi_class(0x200Fu32) == cls_r
+test "bidi_class treats U+202A..=U+202E as BN and U+2066..=U+2069 as ON" {
+    let cls_l = ui.tokens.bidi_class(0x0041u32)
+    let cls_r = ui.tokens.bidi_class(0x05D0u32)
+    let cls_bn = ui.tokens.bidi_class(0x200Bu32)
+    let cls_on = ui.tokens.bidi_class(0x0021u32)
+    assert ui.tokens.bidi_class(0x200Eu32) == cls_l
+    assert ui.tokens.bidi_class(0x200Fu32) == cls_r
     for cp in 0x202Au32..=0x202Eu32 {
-        assert ui.bidi_class(cp) == cls_bn
+        assert ui.tokens.bidi_class(cp) == cls_bn
     }
     for cp in 0x2066u32..=0x2069u32 {
-        assert ui.bidi_class(cp) == cls_on
+        assert ui.tokens.bidi_class(cp) == cls_on
     }
-
-    // LRI (U+2066) and LRE (U+202A) before Hebrew must not flip paragraph direction to LTR.
-    let heb_stops: Vec<u64> = [0u64, 3u64, 5u64, 7u64, 9u64, 11u64]
-    let lri_out: Vec<f32> = []
-    assert table_offsets_with(1u64, prefix3_bytes(0xE2u8, 0x81u8, 0xA6u8, "שלום"), heb_stops, mut lri_out) == 6u64
-    assert lri_out[0u64] > lri_out[5u64] && near(lri_out[5u64], 0.0)
-    let lre_out: Vec<f32> = []
-    assert table_offsets_with(1u64, prefix3_bytes(0xE2u8, 0x80u8, 0xAAu8, "שלום"), heb_stops, mut lre_out) == 6u64
-    assert lre_out[0u64] > lre_out[5u64] && near(lre_out[5u64], 0.0)
-
-    // RLI (U+2067) and RLO (U+202E) before Latin must not flip paragraph direction to RTL.
-    let lat_stops: Vec<u64> = [0u64, 3u64, 4u64, 5u64, 6u64]
-    let rli_out: Vec<f32> = []
-    assert table_offsets_with(1u64, prefix3_bytes(0xE2u8, 0x81u8, 0xA7u8, "abc"), lat_stops, mut rli_out) == 5u64
-    assert near(rli_out[0u64], 0.0) && rli_out[0u64] < rli_out[1u64] && rli_out[3u64] < rli_out[4u64]
-    let rlo_out: Vec<f32> = []
-    assert table_offsets_with(1u64, prefix3_bytes(0xE2u8, 0x80u8, 0xAEu8, "abc"), lat_stops, mut rlo_out) == 5u64
-    assert near(rlo_out[0u64], 0.0) && rlo_out[0u64] < rlo_out[1u64] && rlo_out[3u64] < rlo_out[4u64]
-
-    // Strong LRM (U+200E) before Hebrew still selects LTR base direction and measures as one scalar (9.50).
-    assert near(rli_out[1u64], 9.50) && near(rlo_out[1u64], 9.50)
-    let lrm_out: Vec<f32> = []
-    assert table_offsets_with(1u64, prefix3_bytes(0xE2u8, 0x80u8, 0x8Eu8, "שלום"), heb_stops, mut lrm_out) == 6u64
-    assert near(lrm_out[0u64], 0.0) && near(lrm_out[1u64], 9.50) && near(lrm_out[5u64], 39.375)
 }
 
-test "field_offsets: bidi_class maps combining marks and variation selectors to NSM" {
+test "bidi_class maps combining marks and variation selectors to NSM" {
     let cls_nsm = ui.tokens.BIDI_NSM
     let cls_on = ui.tokens.BIDI_ON
     let nsm_ranges: [(u32, u32); 5] = [
@@ -558,23 +357,23 @@ test "field_offsets: bidi_class maps combining marks and variation selectors to 
     ]
     for (lo, hi) in nsm_ranges {
         for cp in lo..=hi {
-            assert ui.bidi_class(cp) == cls_nsm
+            assert ui.tokens.bidi_class(cp) == cls_nsm
         }
     }
     // Immediate neighbors outside the added ranges are not classified as NSM (checked with
     // `!= cls_nsm` so unrelated fallback classes for U+180A/U+180E/U+FE1F/U+E00FF/U+E01F0
     // can be refined without breaking this test).
     for cp in [0x180Au32, 0x180Eu32, 0x1810u32, 0x1DBFu32, 0x1E00u32, 0xFE1Fu32, 0xE00FFu32, 0xE01F0u32] {
-        assert ui.bidi_class(cp) != cls_nsm
+        assert ui.tokens.bidi_class(cp) != cls_nsm
     }
-    assert ui.bidi_class(0xFE30u32) == cls_on
+    assert ui.tokens.bidi_class(0xFE30u32) == cls_on
 
     // W1: U+E0100 inherits R from Alef instead of acting as L and breaking R-ON-R.
     let vss_levels: Vec<u8> = [
-        ui.tokens.bidi_pack_class(ui.bidi_class(0x05D0u32), false),
-        ui.tokens.bidi_pack_class(ui.bidi_class(0xE0100u32), false),
-        ui.tokens.bidi_pack_class(ui.bidi_class(0x0021u32), false),
-        ui.tokens.bidi_pack_class(ui.bidi_class(0x05D1u32), false),
+        ui.tokens.bidi_pack_class(ui.tokens.bidi_class(0x05D0u32), false),
+        ui.tokens.bidi_pack_class(ui.tokens.bidi_class(0xE0100u32), false),
+        ui.tokens.bidi_pack_class(ui.tokens.bidi_class(0x0021u32), false),
+        ui.tokens.bidi_pack_class(ui.tokens.bidi_class(0x05D1u32), false),
     ]
     ui.tokens.bidi_resolve_implicit_in_place(mut vss_levels, false)
     for lvl in vss_levels {
@@ -583,25 +382,15 @@ test "field_offsets: bidi_class maps combining marks and variation selectors to 
 
     // W1: U+FE20 after Alef before 'a' under LTR base inherits R (level 1); as ON it would be 0.
     let half_levels: Vec<u8> = [
-        ui.tokens.bidi_pack_class(ui.bidi_class(0x05D0u32), false),
-        ui.tokens.bidi_pack_class(ui.bidi_class(0xFE20u32), false),
-        ui.tokens.bidi_pack_class(ui.bidi_class(0x0061u32), false),
+        ui.tokens.bidi_pack_class(ui.tokens.bidi_class(0x05D0u32), false),
+        ui.tokens.bidi_pack_class(ui.tokens.bidi_class(0xFE20u32), false),
+        ui.tokens.bidi_pack_class(ui.tokens.bidi_class(0x0061u32), false),
     ]
     ui.tokens.bidi_resolve_implicit_in_place(mut half_levels, false)
     assert half_levels[0u64] == 1u8 && half_levels[1u64] == 1u8 && half_levels[2u64] == 0u8
 }
 
-test "field_offsets: lone BN (ZWSP) inherits preceding level under X9 and coalesce clears runs" {
-    // LTR "a" (7.25) + "ש" (10.25) + ZWSP (9.50) + "b" (8.50).
-    // Under X9, ZWSP inherits the preceding Hebrew level (1), joining the RTL run [1..3)
-    // (width 19.75), so stop 2 sits at 7.25 + (19.75 - 10.25) = 16.75 rather than 17.50.
-    let bytes: Vec<u8> = [0x61u8, 0xD7u8, 0xA9u8, 0xE2u8, 0x80u8, 0x8Bu8, 0x62u8]
-    let stops: Vec<u64> = [0u64, 1u64, 3u64, 6u64, 7u64]
-    let out: Vec<f32> = []
-    assert table_offsets_with(1u64, bytes, stops, mut out) == 5u64
-    assert near(out[0u64], 0.0) && near(out[1u64], 7.25) && near(out[2u64], 16.75)
-        && near(out[3u64], 27.0) && near(out[4u64], 35.5)
-
+test "bidi_coalesce_and_reorder clears old runs" {
     // `bidi_coalesce_and_reorder` clears stale caller entries before emitting runs.
     let runs: Vec<ui.tokens.BidiRun> = [ui.tokens.BidiRun { start: 99u64, len: 5u64, level: 1u8 }]
     let lvls: [u8] = [0u8, 1u8, 1u8, 0u8]
@@ -612,14 +401,14 @@ test "field_offsets: lone BN (ZWSP) inherits preceding level under X9 and coales
     assert runs[2u64] == ui.tokens.BidiRun { start: 3u64, len: 1u64, level: 0u8 }
 }
 
-test "field_offsets: bidi_class tags are BN and bidi_offsets reduces multi-scalar clusters via BidiCluster" {
+test "bidi_class tags are BN and BidiCluster reduces several scalars" {
     // Assigned Unicode Tags are BN; U+E0100 starts Variation Selectors Supplement (NSM).
     // (Reserved U+E0000..=U+E00FF scalars are BN in Unicode DerivedBidiClass, so do not pin them != BN.)
-    assert ui.bidi_class(0xE0001u32) == ui.tokens.BIDI_BN
+    assert ui.tokens.bidi_class(0xE0001u32) == ui.tokens.BIDI_BN
     for cp in 0xE0020u32..=0xE007Fu32 {
-        assert ui.bidi_class(cp) == ui.tokens.BIDI_BN
+        assert ui.tokens.bidi_class(cp) == ui.tokens.BIDI_BN
     }
-    assert ui.bidi_class(0xE0100u32) == ui.tokens.BIDI_NSM
+    assert ui.tokens.bidi_class(0xE0100u32) == ui.tokens.BIDI_NSM
 
     // Direct BidiCluster edge cases: empty, all-BN, all-NSM, isolate formatter alone vs trailing non-BN.
     assert ui.tokens.BidiCluster.new().finish() == (ui.tokens.BIDI_BN | ui.tokens.BIDI_ORIG_L1_RESET)
@@ -635,30 +424,6 @@ test "field_offsets: bidi_class tags are BN and bidi_offsets reduces multi-scala
     assert iso.finish() == (ui.tokens.BIDI_ON | ui.tokens.BIDI_ORIG_L1_RESET)
     iso.push(0x21u32)
     assert iso.finish() == ui.tokens.BIDI_ON
-
-    // ES + trailing NSM or Fitzpatrick Extend demotes to ON (digits do not bind in W4).
-    let es_nsm = table_offsets("ש 1+\u{0301}2", [0u64, 2u64, 3u64, 4u64, 7u64, 8u64])
-    assert near(es_nsm[2u64], 28.75) && near(es_nsm[3u64], 22.75) && near(es_nsm[4u64], 6.875)
-    let es_fitz = table_offsets("ש 1+\u{1F3FB}2", [0u64, 2u64, 3u64, 4u64, 9u64, 10u64])
-    assert near(es_fitz[2u64], 28.75) && near(es_fitz[3u64], 22.75) && near(es_fitz[4u64], 6.875)
-
-    // WS + trailing NSM or Fitzpatrick Extend drops L1 reset, so preceding ZWSP stays with 'a'.
-    let ws_nsm = table_offsets("ש a\u{200B} \u{0301}", [0u64, 2u64, 3u64, 4u64, 7u64, 10u64])
-    assert near(ws_nsm[2u64], 30.0) && near(ws_nsm[3u64], 20.5) && near(ws_nsm[4u64], 13.25)
-    let ws_fitz = table_offsets("ש a\u{200B} \u{1F3FB}", [0u64, 2u64, 3u64, 4u64, 7u64, 12u64])
-    assert near(ws_fitz[2u64], 30.0) && near(ws_fitz[3u64], 20.5) && near(ws_fitz[4u64], 13.25)
-
-    // AN Prepend + AL promotes to AL, so W2 turns 1/2 into AN and '+' does not bind.
-    let prep = table_offsets("\u{0600}ب 1+2", [0u64, 4u64, 5u64, 6u64, 7u64, 8u64])
-    assert near(prep[2u64], 19.25) && near(prep[3u64], 13.25) && near(prep[4u64], 6.875)
-
-    // Tag flag and unenumerated combining marks (U+093C, U+1AB0) do not promote ON/EN to L.
-    let flag = table_offsets("ש \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F} 12", [0u64, 2u64, 3u64, 31u64, 32u64, 33u64, 34u64])
-    assert near(flag[3u64], 16.625) && near(flag[4u64], 12.875) && near(flag[5u64], 6.0)
-    let nukta = table_offsets("a א!\u{093C}ב", [0u64, 1u64, 2u64, 4u64, 8u64, 10u64])
-    assert near(nukta[2u64], 11.0) && near(nukta[3u64], 33.625) && near(nukta[4u64], 20.5)
-    let ext_nsm = table_offsets("ש 1\u{1AB0} 2", [0u64, 2u64, 3u64, 7u64, 8u64, 9u64])
-    assert near(ext_nsm[2u64], 26.125) && near(ext_nsm[3u64], 10.625) && near(ext_nsm[4u64], 6.875)
 }
 
 priv fn reduce_bidi_cluster(cps: [u32]) -> u8 {
@@ -670,7 +435,7 @@ priv fn reduce_bidi_cluster(cps: [u32]) -> u8 {
 test "BidiCluster restricts AN strong promotion to the 10 AN Prepend scalars" {
     let an_prepends: [u32] = [0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x0605, 0x06DD, 0x0890, 0x0891, 0x08E2]
     for cp in an_prepends {
-        assert ui.bidi_class(cp) == ui.tokens.BIDI_AN
+        assert ui.tokens.bidi_class(cp) == ui.tokens.BIDI_AN
         assert reduce_bidi_cluster([cp, 0x0041]) == ui.tokens.BIDI_L
         assert reduce_bidi_cluster([cp, 0x05D0]) == ui.tokens.BIDI_R
         assert reduce_bidi_cluster([cp, 0x0627]) == ui.tokens.BIDI_AL
@@ -686,7 +451,7 @@ test "BidiCluster restricts AN strong promotion to the 10 AN Prepend scalars" {
     // Non-Prepend BIDI_AN digits and separators (all 12) stay BIDI_AN on SpacingMark/Extend/strong scalars.
     let non_prepend_an: [u32] = [0x0660, 0x0661, 0x0662, 0x0663, 0x0664, 0x0665, 0x0666, 0x0667, 0x0668, 0x0669, 0x066B, 0x066C]
     for cp in non_prepend_an {
-        assert ui.bidi_class(cp) == ui.tokens.BIDI_AN
+        assert ui.tokens.bidi_class(cp) == ui.tokens.BIDI_AN
         assert reduce_bidi_cluster([cp, 0x093E]) == ui.tokens.BIDI_AN
         assert reduce_bidi_cluster([cp, 0x093C]) == ui.tokens.BIDI_AN
         assert reduce_bidi_cluster([cp, 0x0897]) == ui.tokens.BIDI_AN
@@ -702,17 +467,9 @@ test "BidiCluster restricts AN strong promotion to the 10 AN Prepend scalars" {
     for sample in ["\u{0661}\u{093E}", "\u{0661}\u{093C}", "\u{0661}\u{0897}"] {
         assert std.text.cluster_bounded(sample, 0, sample.len()).end == sample.len()
     }
-    // End-to-end: U+0661 U+0897 stays BIDI_AN beside U+0662 (both level 2, logical LTR order),
-    // rather than promoting to BIDI_AL (level 1) and reordering right of U+0662.
-    let an_ord = table_offsets("a \u{0661}\u{0897}\u{0662}", [0, 1, 2, 7, 9])
-    assert near(an_ord[0], 0.0)
-    assert near(an_ord[1], 7.25)
-    assert near(an_ord[2], 11.0)
-    assert near(an_ord[3], 26.0)
-    assert near(an_ord[4], 32.25)
 }
 
-test "field_offsets: macOS WindowHost wiring handles empty text, duplicates, and 512+ heap table stops" {
+test "the host handles empty text, duplicates, and 512+ heap table stops" {
     provide { ui.WindowHost, Arena } {
         let win = ui.Window.open(240.0, 100.0, "field-offsets-linear", .Dark, .Headless {})
         defer win.close()

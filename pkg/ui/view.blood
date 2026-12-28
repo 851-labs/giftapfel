@@ -348,7 +348,7 @@ fn View.begin_with_hover<Msg>(mut v: ui.View<Msg>, hover: ui.Id) {
 /// (queuing a same-frame host lookup resolved before presentation). Warm cache hits allocate
 /// zero heap memory and make zero host calls. `ui.run`, `RouteDriver`, and `RunDriver` resolve
 /// unseen misses and retry `draw` (up to `MAX_MEASURE_PASSES`) before committing membership and
-/// field state. Direct hostless `dispatch` / `Scene.input` / `ui.ios.route` calls (or a mismatched
+/// field state. Direct hostless `dispatch` / `Scene.input` calls (or a mismatched
 /// host, `MAX_MEASURE_PASSES`, or cache-capacity skip) commit the fallback-width declaration for
 /// that turn and queue misses for the next host `step`, so do not gate a stateful control's
 /// existence on an uncached measurement across hostless update calls.
@@ -358,7 +358,7 @@ pub fn View.measure_bytes<Msg>(mut v: ui.View<Msg>, text: [u8], font: ui.Font) -
     let size_pt = font.effective_pt()
     if !(sc > 0.0) || !(size_pt > 0.0) { return 0.0 }
     v.reads_measure = true
-    let (w, missed) = v.measure.lookup_or_queue(text, size_pt, sc, font.face, font.feature_bits())
+    let (w, missed) = v.measure.lookup_or_queue(text, size_pt, sc, font.face)
     if missed { v.measure_miss = true }
     w
 }
@@ -367,7 +367,7 @@ pub fn View.measure_bytes<Msg>(mut v: ui.View<Msg>, text: [u8], font: ui.Font) -
 /// requiring `ui.WindowHost` on `App.draw`. Shares cache entries with `View.measure_bytes` and
 /// allocates zero heap memory on warm hits. `ui.run`, `RouteDriver`, and `RunDriver` resolve
 /// unseen misses and retry `draw` (up to `MAX_MEASURE_PASSES`) before committing membership and
-/// field state; direct hostless `dispatch` / `Scene.input` / `ui.ios.route` calls commit the
+/// field state; direct hostless `dispatch` / `Scene.input` calls commit the
 /// fallback-width declaration for that turn and queue misses for the next host `step`, so do not
 /// gate a stateful control's existence on an uncached measurement across hostless update calls.
 pub fn View.measure_text<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font) -> f32 {
@@ -1348,7 +1348,7 @@ pub enum DragKind {
     Move
     /// Pointer released while the drag was active.
     End
-    /// Drag ended without a release (`Input.Cancel`, iOS blur/resize/scroll, or a new `Input.Down`).
+    /// Drag ended without a release (`Input.Cancel`, or a new `Input.Down`).
     /// Authority revocation, unmount and `Activate` release the drag silently.
     Cancel
 }
@@ -2371,7 +2371,6 @@ pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
         radius: ui.nonneg_f32(s.radius)
         border_w: ui.nonneg_f32(s.border_w)
         scale: ui.nonneg_f32(s.scale)
-        rotation: if std.f32.is_finite(s.rotation) { s.rotation } else { 0.0 }
         anchor_x: ui.clamp01(s.anchor_x)
         anchor_y: ui.clamp01(s.anchor_y)
         opacity: ui.clamp01(s.opacity)

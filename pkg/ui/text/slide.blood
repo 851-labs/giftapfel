@@ -7,8 +7,7 @@ pub struct TextSlide { node: u32, dx: f32, dy: f32, fade_y: f32, min_w: f32 = 0.
 
 namespace ui
 
-/// Shift the last text inside an existing clip. On the native backends
-/// (Metal, Linux, and Windows), `fade_y` feathers the top and bottom of the
+/// Shift the last text inside an existing clip. `fade_y` feathers the top and bottom of the
 /// stationary clip by that many points. Pass zero at rest for pixel-exact type.
 pub fn View.slide_text<Msg>(mut v: View<Msg>, dx: f32, dy: f32, fade_y: f32) -> bool {
     let .Some(node) = last_scoped_node(v) else { return false }

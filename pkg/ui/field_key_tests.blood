@@ -518,7 +518,7 @@ test "a focused field keeps caret movement, select-all, undo, and redo ahead of 
     focus_node(mut scene, mut state, mut shell, field)
     assert caret_offset(scene, field) == .Some(4u32)
 
-    // Cmd/Ctrl+A selects all four bytes of "plum" without firing the window shortcut.
+    // Cmd+A selects all four bytes of "plum" without firing the window shortcut.
     send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, command)
     assert selection_range(scene, field) == .Some((0u32, 4u32))
     assert state.fired.is_empty()
@@ -538,24 +538,15 @@ test "a focused field keeps caret movement, select-all, undo, and redo ahead of 
     assert caret_offset(scene, field) == .Some(0u32)
     assert state.fired.is_empty()
 
-    // Vertical arrows jump/extend to line edges on macOS and fall through elsewhere.
+    // Vertical arrows jump/extend to line edges.
     send_key(mut scene, mut state, mut shell, .Right, plain)
     send_key(mut scene, mut state, mut shell, .Up, plain)
     send_key(mut scene, mut state, mut shell, .Down, plain)
     send_key(mut scene, mut state, mut shell, .Up, shift)
-    if std.os.macos() {
-        assert selection_range(scene, field) == .Some((4u32, 0u32))
-        assert state.fired.is_empty()
-    } else {
-        assert caret_offset(scene, field) == .Some(1u32)
-        assert state.fired.len() == 3u64
-        assert state.fired[0] == .Up
-        assert state.fired[1] == .Down
-        assert state.fired[2] == .ShiftUp
-        state.fired.clear()
-    }
+    assert selection_range(scene, field) == .Some((4u32, 0u32))
+    assert state.fired.is_empty()
 
-    // Undo and redo stay with the field; Cmd+Y is redo only off macOS.
+    // Undo and redo stay with the field; Cmd+Y is not redo.
     send_key(mut scene, mut state, mut shell, .End, plain)
     send_key(mut scene, mut state, mut shell, .Char { ch: 's' }, plain)
     assert state.simple_value == "plums"
@@ -568,17 +559,12 @@ test "a focused field keeps caret movement, select-all, undo, and redo ahead of 
     send_key(mut scene, mut state, mut shell, .Char { ch: 'z' }, command)
     assert state.simple_value == "plum"
     send_key(mut scene, mut state, mut shell, .Char { ch: 'y' }, command)
-    if std.os.macos() {
-        assert state.simple_value == "plum"
-        assert state.fired.len() == 1u64
-        assert state.fired[0] == .CommandY
-        state.fired.clear()
-    } else {
-        assert state.simple_value == "plums"
-        assert state.fired.is_empty()
-    }
+    assert state.simple_value == "plum"
+    assert state.fired.len() == 1u64
+    assert state.fired[0] == .CommandY
+    state.fired.clear()
 
-    // Moving focus out of the field lets Cmd/Ctrl+A reach the window again.
+    // Moving focus out of the field lets Cmd+A reach the window again.
     focus_node(mut scene, mut state, mut shell, done_button_id())
     send_key(mut scene, mut state, mut shell, .Char { ch: 'a' }, command)
     assert state.fired.len() == 1u64

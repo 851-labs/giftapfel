@@ -160,7 +160,6 @@ pub const TRI_BAND_SHIFT: u32 = 8u32
 pub const TRI_BAND_MASK: u32 = 0xFF00u32
 pub const STROKE_BAND_SHIFT: u32 = 8u32
 pub const STROKE_BAND_MASK: u32 = 0xFF00u32
-/// Legacy overlay-band names kept as integer literals for existing callers and `abi_check.js`.
 /// Bit 6 in `QuadInst.flags`: internal caret, selection, or IME preedit mark emitted from
 /// `Shown.field_paints` for the focused single-line text field. Ignored by GPU shaders; hosts
 /// rendering native text inputs (such as `pkg/ui_web`) suppress quads carrying this bit directly.
@@ -288,11 +287,10 @@ namespace ui.engine
 /// Sentinel clip-buffer index (`0xFFFFFFFF`) leaving a glyph, stroke or triangle unclipped.
 pub const NO_CLIP: u32 = 0xFFFFFFFFu32
 
-/// Slots in the GPU clip buffer (`MAX_CLIPS` in `metal_mac.m`, `wgpu_linux.c` and
-/// `d3d12_win.c`, and `UI_CLIP_CAP` in `ui_clips.h`). The frame's `FrameBuffers.clips` fill
+/// Slots in the GPU clip buffer (`MAX_CLIPS` in `metal_mac.m` and `UI_CLIP_CAP` in `ui_clips.h`). The frame's `FrameBuffers.clips` fill
 /// slots `0..clips.len()`; the host appends the clips it shapes text and icons with after them, so
 /// neither overwrites the other. A frame with more distinct clips than this uploads the first
-/// `MAX_CLIPS`; the hosts drop (never draw unclipped) any instance naming a slot past them.
+/// `MAX_CLIPS`; the host drops (never draw unclipped) any instance naming a slot past them.
 pub const MAX_CLIPS: u64 = 16_384u64
 
 /// One slot of the GPU clip buffer: `rect` (`x, y, w, h` in points) and per-corner radii
@@ -423,7 +421,7 @@ pub const TRI_SHARP_AB: u32 = 8u32
 pub const TRI_SHARP_BC: u32 = 16u32
 pub const TRI_SHARP_CA: u32 = 32u32
 
-/// One run of text the shell shapes (CoreText on the Mac, HarfBuzz on Linux): 64 bytes.
+/// One run of text the shell shapes with Core Text: 64 bytes.
 @repr(C, nopad) @derive(abi.C, Copy)
 pub struct TextRun {
     /// Where the run rests, in points. The shell puts a resting run's baseline on a whole device

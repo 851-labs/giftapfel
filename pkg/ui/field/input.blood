@@ -44,7 +44,6 @@ priv fn field_command(mut f: TextField, does: ui.TextCommand, ns: u64) -> FieldA
     done
 }
 
-/// HostEvent's primary bit is Command on macOS and Control on Linux/Windows.
 /// Let the containing form decide what Return, Tab, Escape and vertical arrows do.
 pub fn TextField.key(mut f: TextField, ev: ui.engine.HostEvent) -> FieldAction {
     let mods = ui.engine.mac_mods(ev.mods)

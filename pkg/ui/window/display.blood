@@ -16,9 +16,9 @@ pub struct DisplayMetrics {
     visible: simd<f32, 4>
     /// `(left, top, right, bottom)` safe-area insets in logical points (notch top inset on macOS 12+).
     safe_insets: simd<f32, 4>
-    /// Left ear width next to a top notch in logical points (`0` when un-notched or on Linux).
+    /// Left ear width next to a top notch in logical points (`0` without a notch).
     aux_top_left_w: f32
-    /// Right ear width next to a top notch in logical points (`0` when un-notched or on Linux).
+    /// Right ear width next to a top notch in logical points (`0` without a notch).
     aux_top_right_w: f32
     /// Backing pixel scale factor (`1.0`, `2.0`, ...).
     scale: f32

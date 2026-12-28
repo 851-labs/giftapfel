@@ -180,10 +180,8 @@ pub struct Scene<Msg> {
     frames: u64
     quit: bool
     /// True iff the latest `Input.Key` ran a binding, was taken by an `on_input` handler or did
-    /// something built in, so a host can leave a key nobody wanted (such as Android's Back) to the system.
+    /// something built in.
     pub key_handled: bool = false
-    /// Hosts that map system Back to Escape can dismiss without switching to keyboard focus.
-    pub escape_keeps_pointer_focus: bool = false
     /// Set when an effect asked to enter or leave full screen; the next step hands it to the shell.
     fullscreen: bool
     /// Field clipboard last written by Cmd+C/Cmd+X and read by Cmd+V.
@@ -3468,9 +3466,8 @@ priv fn InputDriver.go_on<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                         w.key_handled = true
                         let st = std.mem.replace(mut w.input_stashed, .None)
                         if opens_menu { w.menus.trigger = .Some(w.eph.focus) }
-                        let is_escape = w.escape_keeps_pointer_focus && st is .Some(ui.Input.Key { key: ui.KeyIn.Escape, .. })
-                        let reveal = !is_escape && w.eph.pointer_focus
-                        if !is_escape { w.eph.pointer_focus = false }
+                        let reveal = w.eph.pointer_focus
+                        w.eph.pointer_focus = false
                         if reveal { d.need = d.need.join(ui.engine.FrameKind.Paint) }
                         if reply is .Some(msg) {
                             d.phase = .AfterDraw
@@ -3897,7 +3894,6 @@ priv fn shown_prop_pose(shown: ui.engine.Shown, id: ui.Id, prop: ui.Prop) -> mot
         .Some(row) => match prop {
             .Width => shown.presented[row].w
             .Height => shown.presented[row].h
-            .Rotation => shown.style[row].rotation
             .Alpha => ui.clamp01(shown.style[row].opacity)
             .Radius => ui.nonneg_f32(shown.style[row].radius)
             .Border => ui.nonneg_f32(shown.style[row].border_w)
@@ -4032,7 +4028,7 @@ priv fn plain_field_key(key: ui.KeyIn, mods: ui.Mods) -> bool {
     match key {
         .Space => true
         .Char { ch } => !ui.is_function_key_scalar(ch)
-        .Up | .Down => std.os.macos()
+        .Up | .Down => true
         .Tab | .Enter | .Escape | .Backspace | .Insert | .Delete
             | .Home | .End | .PageUp | .PageDown | .Left | .Right
             | .F | .Command => false
@@ -4112,7 +4108,7 @@ priv fn needs_key_refresh<Msg>(w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -
 }
 
 /// Editing chords decode once through `ui.edit_key`, the table `TextField.key` reads too: arrows
-/// step graphemes, Option (Control off macOS) words and Command line edges, Home/End jump to the
+/// step graphemes, Option words and Command line edges, Home/End jump to the
 /// edges, Shift extends, and Backspace/Delete remove the same units in the focused field.
 /// Tab / Shift+Tab cycle focus across visible enabled buttons, plain Enter or Space presses the
 /// focused one, Up/Down jump a single-line field to its edges on macOS, and Escape collapses a
@@ -4161,7 +4157,7 @@ priv fn own_key<Msg: std.Clone>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mo
             (ui.engine.FrameKind.Idle, .Done)
         }
         ui.KeyIn.Up | ui.KeyIn.Down => {
-            if !std.os.macos() || ui.engine.focused_single_field(w) is .None { return (.Idle, .Done) }
+            if ui.engine.focused_single_field(w) is .None { return (.Idle, .Done) }
             (ui.engine.step_caret_key(mut w, .Line, key is ui.KeyIn.Down, mods.shift), .Done)
         }
         ui.KeyIn.Escape => (ui.engine.collapse_field_selection(mut w), .Done)
@@ -4470,9 +4466,8 @@ fn input_begin<Msg: std.Clone>(mut w: Scene<Msg>, ev: Input, serial: u64) -> Inp
         ui.Input.Pan { x, y, dy } => (ui.engine.on_pan(mut w, x, y, dy), .Done)
         ui.Input.Pinch { .. } | ui.Input.Control { .. } | ui.Input.ControlText { .. } => (ui.engine.FrameKind.Idle, .Done)
         ui.Input.Key { key, mods } => {
-            let is_escape = w.escape_keeps_pointer_focus && key is ui.KeyIn.Escape
-            let reveal = !is_escape && w.eph.pointer_focus
-            if !is_escape { w.eph.pointer_focus = false }
+            let reveal = w.eph.pointer_focus
+            w.eph.pointer_focus = false
             w.key_handled = false
             if needs_key_refresh(w, key, mods) {
                 return .Ready {

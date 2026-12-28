@@ -37,7 +37,6 @@ pub enum Prop {
     OffsetW
     OffsetH
     Scale
-    Rotation
 }
 
 /// Where `p` rests with no track: on the layout target, opaque, any handoff done.
@@ -58,11 +57,11 @@ priv const MAX_TABLE_SIZE: u64 = 1u64 << 62
 /// Initial reserved track slot count, decoupled from node capacity.
 pub const INITIAL_TRACK_CAP: u64 = 64u64
 /// Props cleared by an explicit `Transition.Snap` (all but `Scroll`, which belongs to `Ephemera`).
-const SNAP_PROPS: [ui.Prop; 16] = [
+const SNAP_PROPS: [ui.Prop; 15] = [
     ui.Prop.X, ui.Prop.Y, ui.Prop.Alpha, ui.Prop.Shared,
     ui.Prop.Width, ui.Prop.Height, ui.Prop.Radius, ui.Prop.Border,
     ui.Prop.Red, ui.Prop.Green, ui.Prop.Blue, ui.Prop.FillAlpha,
-    ui.Prop.OffsetW, ui.Prop.OffsetH, ui.Prop.Scale, ui.Prop.Rotation
+    ui.Prop.OffsetW, ui.Prop.OffsetH, ui.Prop.Scale
 ]
 
 const FOLD_PROPS: [ui.Prop; 4] = [ui.Prop.X, ui.Prop.Y, ui.Prop.OffsetW, ui.Prop.OffsetH]
@@ -243,7 +242,7 @@ priv fn prop_channel(prop: ui.Prop) -> ui.motion.Channel {
     match prop {
         .Alpha | .Red | .Green | .Blue | .FillAlpha => .Fade
         .Scroll => .Scroll
-        .X | .Y | .Shared | .Width | .Height | .Radius | .Border | .OffsetW | .OffsetH | .Scale | .Rotation => .Geometry
+        .X | .Y | .Shared | .Width | .Height | .Radius | .Border | .OffsetW | .OffsetH | .Scale => .Geometry
     }
 }
 
@@ -281,8 +280,7 @@ priv fn prop_bits(p: ui.Prop) -> u64 {
         .FillAlpha => 12,
         .OffsetW => 13,
         .OffsetH => 14,
-        .Scale => 15,
-        .Rotation => 16
+        .Scale => 15
     }
 }
 
@@ -495,7 +493,7 @@ priv fn track_kind(p: ui.Prop) -> Tracks.Kind {
         .Width | .Height => .Sizing
         .Radius | .Border | .Red | .Green | .Blue | .FillAlpha => .Styling
         .OffsetW | .OffsetH => .Stretching
-        .X | .Y | .Alpha | .Shared | .Scroll | .Scale | .Rotation => .Plain
+        .X | .Y | .Alpha | .Shared | .Scroll | .Scale => .Plain
     }
 }
 

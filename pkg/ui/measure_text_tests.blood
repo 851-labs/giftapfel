@@ -1236,24 +1236,3 @@ test "a spring towards a measured width never starts from the first pass's guess
         assert node_width(w, line) == 50.0 && w.wants_frame_now()
     }
 }
-
-test "tracking distinguishes pending and warm widths even when the face and text match" {
-    let cfg = std.hot.box_new<MockHostCfg>(MockHostCfg { per_byte: 5.0 })
-    defer std.hot.box_drop<MockHostCfg>(cfg)
-    let c = ui.engine.TextMeasureCache.empty()
-    c.sync_host(ui.engine.HostText { handle: 3u64, fallback_adv: 7.8, fontset_rev: 0u64 })
-    provide { MockMeasureHost(cfg) } {
-        let (normal, _) = c.lookup_or_queue("abcd", 13.0, 1.0, 0u8)
-        let (tight, _) = c.lookup_or_queue("abcd", 13.0, 1.0, 0u8, 1065u32)
-        assert tight < normal
-        let digits = ui.Font { tabular_digits: true }
-        let (first, _) = c.lookup_or_queue("abcd", 13.0, 1.0, 0u8, digits.feature_bits())
-        assert first == normal
-        assert digits.run_style() == digits.measure_key()
-        let wide = ui.Font { size_pt: 16.0, letter_spacing: 2.5 }
-        assert wide.feature_bits() == 384u32
-        assert c.resolve_pending() == 3u64
-        let (_, missed) = c.lookup_or_queue("abcd", 13.0, 1.0, 0u8, 1065u32)
-        assert !missed
-    }
-}
