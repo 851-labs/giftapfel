@@ -6,73 +6,80 @@ priv enum Does { Send(Msg), Menu(Msg) }
 /// A symbol on glass. `x` is its middle and `w` how much of the glass is its own, both in the glass.
 priv struct Tool { symbol: str, label: str, x: f32, from: f32, w: f32, enabled: bool = true, does: Does }
 
-priv const GAP: f32 = 8.0
-priv const FIELD: f32 = 270.0
-priv const FIELD_LEAST: f32 = 170.0
-/// The view buttons, the groups button and the actions with the gaps between them.
-priv const RIGHT: f32 = 160.0 + 46.5 + 111.0 + GAP * 3.0
-priv const NAV: f32 = 74.0
-
-/// How wide the search field is, or 36 for its button. The title keeps some room.
-priv fn State.field_w(s: State, room: f32) -> f32 {
-    if room >= FIELD_LEAST { std.num.min(FIELD, room) } else if s.searching { std.num.clamp(room + 80.0, FIELD_LEAST, FIELD) } else { giftapfel.GLASS }
-}
-
 fn toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
     let w = v.width()
     let look = v.look()
-    let start = std.num.max(giftapfel.LIGHTS + 4.0 + giftapfel.GLASS, left) + GAP
-    let after = start + NAV + 12.0
-    let field = s.field_w(w - GAP - RIGHT - after - 150.0)
+    let start = std.num.max(giftapfel.LIGHTS + 4.0, left + BETWEEN)
+    let face = font(15.0, SEMIBOLD)
+    let p = bar_plan(w, start, v.measure_text(s.heading(), face), s.searching)
     let y: f32 = 8.0
     let box = v.scope_id().child("search").child("field").child("on").child("in").child("words")
     if s.search_at != box { v.tell(.SearchAt(box)) }
-    let side: Vec<Tool> = [Tool { symbol: "sidebar.left", label: "Toggle Sidebar", x: 18.25, from: 0.0, w: giftapfel.GLASS, does: .Send(.Chrome(.ToggleSide)) }]
-    kit.place_at(mut v, "side", giftapfel.LIGHTS + 4.0, y) { mut v => glass(mut v, "glass", giftapfel.GLASS, move side, .None) }
-    let nav: Vec<Tool> = [
-        Tool { symbol: "chevron.left", label: "Back", x: 19.0, from: 0.0, w: 37.0, enabled: s.trail.can(true), does: .Send(.Turn(true)) }
-        Tool { symbol: "chevron.right", label: "Forward", x: 56.25, from: 37.0, w: 37.0, enabled: s.trail.can(false), does: .Send(.Turn(false)) }
-    ]
-    kit.place_at(mut v, "nav", start, y) { mut v => glass(mut v, "glass", NAV, move nav, .Some(37.5)) }
-
-    let views = w - GAP - field - RIGHT
-    let title_w = views - after - 12.0
-    if title_w > 64.0 {
-        kit.place_at(mut v, "title", after, 0.0) { mut v =>
+    if p.nav {
+        let nav: Vec<Tool> = [
+            Tool { symbol: "chevron.left", label: "Back", x: 18.5, from: 0.0, w: 36.5, enabled: s.trail.can(true), does: .Send(.Turn(true)) }
+            Tool { symbol: "chevron.right", label: "Forward", x: 55.0, from: 36.5, w: 36.5, enabled: s.trail.can(false), does: .Send(.Turn(false)) }
+        ]
+        kit.place_at(mut v, "nav", start, y) { mut v => glass(mut v, "glass", NAV, move nav, .Some(36.75)) }
+    }
+    let over = p.over(w)
+    let title_w = (if p.items > 0 { p.first } else { over }) - p.title - 12.0
+    if title_w > 24.0 {
+        kit.place_at(mut v, "title", p.title, 0.0) { mut v =>
             v.stack("words", ui.Box { w: .Fixed(title_w), h: .Fixed(giftapfel.BAR) }) { mut v =>
                 let ink = if look.active { look.colors.label.with_alpha(if look.dark { 0.87 } else { 0.7 }) } else { look.colors.tertiary_label }
-                words(mut v, s.heading(), 0.0, 31.0, title_w, font(15.0, SEMIBOLD), ink)
+                words(mut v, s.heading(), 0.0, 31.0, title_w, face, ink)
             }
             v.describe_heading(1)
             v.describe_name(s.heading())
         }
     }
-    kit.place_at(mut v, "views", views, y) { mut v => modes(s, mut v) }
-    let group: Vec<Tool> = [Tool { symbol: "square.grid.3x1.below.line.grid.1x2", label: "Group", x: 17.0, from: 0.0, w: 46.5, does: .Menu(.GroupMenu) }]
-    kit.place_at(mut v, "groups", views + 160.0 + GAP, y) { mut v =>
-        glass(mut v, "glass", 46.5, move group, .None)
-        symbol_at(mut v, "arrow", "chevron.down", 35.5, 18.0, 9.0, ui.SYMBOL_BOLD, giftapfel.glass_ink(look, look.active))
+    let x = p.first
+    let some = !s.choice.ids.is_empty()
+    if p.items > 0 {
+        if p.one_view {
+            kit.place_at(mut v, "view", x, y) { mut v =>
+                let one: Vec<Tool> = [Tool { symbol: MODE_SYMBOLS[s.mode.place()], label: "View", x: 16.75, from: 0.0, w: ARROWED, does: .Menu(.ModeMenu) }]
+                glass(mut v, "glass", ARROWED, move one, .None)
+                symbol_at(mut v, "arrow", "chevron.up.chevron.down", 35.0, 18.0, 10.0, ui.SYMBOL_BOLD, giftapfel.glass_ink(look, look.active))
+            }
+            x += ARROWED + BETWEEN
+        } else {
+            kit.place_at(mut v, "views", x - 0.5, y) { mut v => modes(s, mut v) }
+            x += VIEWS + BETWEEN
+        }
     }
-    let actions: Vec<Tool> = [
-        Tool { symbol: "square.and.arrow.up", label: "Share", x: 19.0, from: 0.0, w: 37.0, does: .Menu(.ShareMenu) }
-        Tool { symbol: "tag", label: "Edit Tags", x: 55.5, from: 37.0, w: 37.0, does: .Menu(.TagMenu) }
-        Tool { symbol: "ellipsis.circle", label: "More", x: 92.0, from: 74.0, w: 37.0, does: .Menu(.MoreMenu) }
-    ]
-    kit.place_at(mut v, "actions", views + 160.0 + 46.5 + GAP * 2.0, y) { mut v => glass(mut v, "glass", 111.0, move actions, .None) }
-    kit.place_at(mut v, "search", w - GAP - field, y) { mut v => search(s, field, mut v) }
+    if p.items > 1 {
+        let group: Vec<Tool> = [Tool { symbol: "square.grid.3x1.below.line.grid.1x2", label: "Group", x: 17.0, from: 0.0, w: ARROWED, does: .Menu(.GroupMenu) }]
+        kit.place_at(mut v, "groups", x, y) { mut v =>
+            glass(mut v, "glass", ARROWED, move group, .None)
+            symbol_at(mut v, "arrow", "chevron.down", 35.5, 18.0, 9.0, ui.SYMBOL_BOLD, giftapfel.glass_ink(look, look.active))
+        }
+        x += ARROWED + BETWEEN
+    }
+    if p.items > 2 {
+        let actions: Vec<Tool> = [Tool { symbol: "square.and.arrow.up", label: "Share", x: if p.items > 3 { 19.0 } else { 18.25 }, from: 0.0, w: TOOL, enabled: some, does: .Menu(.ShareMenu) }]
+        if p.items > 3 { actions.push(Tool { symbol: "tag", label: "Edit Tags", x: 55.5, from: TOOL, w: TOOL, enabled: some, does: .Menu(.TagMenu) }) }
+        if p.items > 4 { actions.push(Tool { symbol: "ellipsis", label: "Action", x: 92.0, from: TOOL * 2.0, w: TOOL, does: .Menu(.MoreMenu) }) }
+        kit.place_at(mut v, "actions", x, y) { mut v => glass(mut v, "glass", TOOL * (p.items - 2).to_f32(), move actions, .None) }
+    }
+    if p.items < 5 {
+        let more: Vec<Tool> = [Tool { symbol: "chevron.right.2", label: "More", x: 18.5, from: 0.0, w: TOOL, does: .Menu(.HiddenMenu { items: p.items, nav: p.nav }) }]
+        kit.place_at(mut v, "over", over, y) { mut v => glass(mut v, "glass", TOOL, move more, .None) }
+    }
+    kit.place_at(mut v, "search", w - BETWEEN - p.field, y) { mut v => search(s, p.field, mut v) }
 }
 fn State.heading(s: State) -> str {
-    if s.searching && !s.search.trim().is_empty() { "Searching “${s.title()}”" } else { s.title() }
+    if s.is_finding() { "Searching “${if s.everywhere { "This Mac" } else { s.title() }}”" } else { s.title() }
 }
 
+fn Mode.place(m: Mode) -> u64 { match m { .Icons => 0, .List => 1, .Columns => 2, .Gallery => 3 } }
 /// The middles of the four symbols.
 priv const MODES_AT: [f32; 4] = [20.75, 60.0, 100.25, 139.25]
 /// The four ways to see the files. What is chosen lies on a gray pill that slides.
 priv fn modes(s: State, mut v: ui.View<Msg>) {
     let look = v.look()
-    let at: u64 = match s.mode { .Icons => 0, .List => 1, .Columns => 2, .Gallery => 3 }
-    let names = ["square.grid.2x2", "list.bullet", "rectangle.split.3x1", "squares.below.rectangle"]
-    let labels = ["Icons", "List", "Columns", "Gallery"]
+    let at = s.mode.place()
     let h = giftapfel.GLASS
     let g = v.open_stack("glass", ui.Box { w: .Fixed(160.0), h: .Fixed(h) })
     v.native_glass("glass", ui.NativeGlass { radius: h / 2.0 }, .Fill, .Fill)
@@ -83,14 +90,14 @@ priv fn modes(s: State, mut v: ui.View<Msg>) {
     // A line between two that are not chosen.
     for i in 0..3 { if at != i && at != i + 1 { kit.fill(mut v, ui.Rect.new(40.0 * (i + 1).to_f32() - 0.5, 8.0, 1.0, 20.0), ink) } }
     for i in 0..4 {
-        kit.place_at(mut v, labels[i], i.to_f32() * 40.0, 0.0) { mut v =>
+        kit.place_at(mut v, MODE_NAMES[i], i.to_f32() * 40.0, 0.0) { mut v =>
             v.stack("tool", ui.Box { w: .Fixed(40.0), h: .Fixed(h) }) { mut v =>
-                symbol_at(mut v, "symbol", names[i], MODES_AT[i] - i.to_f32() * 40.0, h / 2.0 - 0.25, 17.0, ui.SYMBOL_REGULAR, giftapfel.glass_ink(look, look.active))
+                symbol_at(mut v, "symbol", MODE_SYMBOLS[i], MODES_AT[i] - i.to_f32() * 40.0, h / 2.0 - 0.25, 17.0, ui.SYMBOL_REGULAR, giftapfel.glass_ink(look, look.active))
             }
             v.on_click(.Show(MODES[i]))
             v.keep_focus()
             v.describe_role(.Button)
-            v.describe_name(labels[i])
+            v.describe_name(MODE_NAMES[i])
             v.describe(if at == i { ui.SELECTED } else { 0u8 }, "")
         }
     }
@@ -126,7 +133,7 @@ priv fn glass(mut v: ui.View<Msg>, key: str, w: f32, move tools: Vec<Tool>, spli
                 let at = if alone { ui.Rect.new(0.0, 0.0, own, h) } else { ui.Rect.new(2.0, 4.0, own - 4.0, h - 8.0) }
                 kit.fill(mut v, at, fill, at.h / 2.0)
             }
-            symbol_at(mut v, "symbol", symbol, x - from, h / 2.0 + dip(symbol), 17.0, ui.SYMBOL_REGULAR, giftapfel.glass_ink(look, enabled && look.active))
+            symbol_at(mut v, "symbol", symbol, x - from, h / 2.0 + dip(symbol), 17.0, ui.SYMBOL_REGULAR, if enabled || look.active { giftapfel.glass_ink(look, enabled && look.active) } else { giftapfel.glass_ink(look, false).with_alpha(0.17) })
             v.end(move b)
             v.describe_role(.Button)
             v.describe_name(label)
@@ -143,7 +150,7 @@ priv fn glass(mut v: ui.View<Msg>, key: str, w: f32, move tools: Vec<Tool>, spli
     v.end(move g)
 }
 /// How far a symbol lies from the middle, up or down.
-priv fn dip(symbol: str) -> f32 { match symbol { "square.and.arrow.up" => -0.75, "tag" => 0.5, "ellipsis.circle" => 0.0, _ => -0.25 } }
+priv fn dip(symbol: str) -> f32 { match symbol { "square.and.arrow.up" => -0.75, "tag" => 0.5, _ => -0.25 } }
 /// The light under the pointer: there at once, gone softly.
 priv const LIT: motion.Token = motion.Token {
     enter: motion.Spring { duration: 0.02, bounce: 0.0 }, exit: motion.Spring { duration: 0.25, bounce: 0.0 }
@@ -153,8 +160,8 @@ priv const LIT: motion.Token = motion.Token {
 priv fn search(s: State, w: f32, mut v: ui.View<Msg>) {
     let look = v.look()
     let h = giftapfel.GLASS
-    if w <= h {
-        let one: Vec<Tool> = [Tool { symbol: "magnifyingglass", label: "Search", x: 18.5, from: 0.0, w: h, does: .Send(.BeginSearch) }]
+    if w <= TOOL {
+        let one: Vec<Tool> = [Tool { symbol: "magnifyingglass", label: "Search", x: 18.75, from: 0.0, w, does: .Send(.BeginSearch) }]
         return glass(mut v, "field", w, move one, .None)
     }
     giftapfel.glass_box(mut v, "field", .Fixed(w), h) { mut v => search_inside(s, w, mut v) }

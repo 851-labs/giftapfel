@@ -3,11 +3,11 @@ namespace finder
 
 priv const ROW: f32 = 24.0
 priv const ABOVE: f32 = 5.0
-priv const PREVIEW: f32 = 260.0
+priv const PREVIEW: f32 = 240.0
 
 fn columns(s: State, w: f32, h: f32, bottom: f32, mut v: ui.View<Msg>) {
     let look = v.look()
-    let top = giftapfel.BAR
+    let top = s.top()
     let folders = s.columns()
     let shown: Option<u64> = if s.choice.one() is .Some(i) && !s.files.is_folder(i) { .Some(i) } else { .None }
     let total: f32 = if shown is .Some(_) { PREVIEW } else { 0.0 }
@@ -23,16 +23,16 @@ fn columns(s: State, w: f32, h: f32, bottom: f32, mut v: ui.View<Msg>) {
         let line = v.open_row("line", ui.Box { w: .Fixed(w + pan), h: .Fill, justify: if most > 0.0 { .End } else { .Start } })
         for i in 0..folders.len() { column(s, i, folders, h, bottom, front, mut v) }
         if shown is .Some(id) {
-            v.stack("preview", ui.Box { w: .Fixed(if most > 0.0 { PREVIEW } else { std.num.max(PREVIEW, w - total + PREVIEW) }), h: .Fill }) { mut v =>
-                let own = if most > 0.0 { PREVIEW } else { std.num.max(PREVIEW, w - total + PREVIEW) }
-                preview(s, id, own, top, std.num.clamp(h - top - bottom - 230.0, 60.0, 300.0), mut v)
+            v.stack("preview", ui.Box { w: .Fixed(PREVIEW), h: .Fill }) { mut v =>
+                kit.fill(mut v, ui.Rect.new(PREVIEW - 1.0, top, 1.0, h - top), pane_line(look))
+                preview(s, id, PREVIEW, top, h - bottom, mut v)
             }
         }
         v.end(move line)
     }
     v.on_input { move e => if e.kind is .Wheel { dx, dy, .. } && dx.abs() > dy.abs() && most > 0.0 { .Send(.Pan(std.num.clamp(pan + dx, 0.0, most))) } else { .Pass } }
     v.keep_focus()
-    bar_ground(mut v, "columns", top, look)
+    bar_ground(mut v, "columns", top, bar_line(look), look)
 }
 
 priv fn column(s: State, at: u64, folders: [u64], h: f32, bottom: f32, front: bool, mut v: ui.View<Msg>) {
@@ -43,9 +43,9 @@ priv fn column(s: State, at: u64, folders: [u64], h: f32, bottom: f32, front: bo
     let next: Option<u64> = if at + 1 < folders.len { .Some(folders[at + 1]) } else { .None }
     // The keyboard is in the column of what was chosen last.
     let here = s.choice.at is .Some(i) && place(ids, i) is .Some(_)
-    let all = std.num.max(ABOVE * 2.0 + ids.len().to_f32() * ROW, h - giftapfel.BAR - bottom)
+    let all = std.num.max(ABOVE * 2.0 + ids.len().to_f32() * ROW, h - s.top() - bottom)
     let g = v.open_stack_ix(folder, ui.Box { w: .Fixed(w), h: .Fill })
-    v.scroll("scroll", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom } }) { mut v =>
+    v.scroll("scroll", ui.Box { h: .Fill, pad: ui.Insets { top: s.top(), bottom } }) { mut v =>
         v.stack("rows", ui.Box { h: .Fixed(all) }) { mut v =>
             for i in 0..ids.len() {
                 let on = s.choice.has(ids[i])
@@ -53,17 +53,17 @@ priv fn column(s: State, at: u64, folders: [u64], h: f32, bottom: f32, front: bo
                 column_row(s, ids[i], ABOVE + i.to_f32() * ROW, w, on, open, on && front && here, mut v)
             }
         }
+        v.on_input { move e =>
+            let y = e.y - ABOVE
+            let i = if y < 0.0 { ids.len() } else { (y / ROW).floor().to_u64() }
+            if i < ids.len() { return pointer(e, .Some(ids[i])) }
+            if e.kind is .Down { button, .. } && button is .Left { .Send(.Column(folder)) } else { pointer(e, .None) }
+        }
+        v.keep_focus()
     }
-    v.on_input { move e =>
-        let y = e.y - ABOVE
-        let i = if y < 0.0 { ids.len() } else { (y / ROW).floor().to_u64() }
-        if i < ids.len() { return pointer(e, .Some(ids[i])) }
-        if e.kind is .Down { button, .. } && button is .Left { .Send(.Column(folder)) } else { pointer(e, .None) }
-    }
-    v.keep_focus()
     // Lies over the rows without being in the way of their clicks.
     v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-        kit.fill(mut v, ui.Rect.new(w - 1.0, giftapfel.BAR, 1.0, h - giftapfel.BAR), header_line(look))
+        kit.fill(mut v, ui.Rect.new(w - 1.0, s.top(), 1.0, h - s.top()), pane_line(look))
         grip(s, PANES + at, w - 4.0, w, h - bottom, mut v)
     }
     v.end(move g)
@@ -77,10 +77,10 @@ priv fn column_row(s: State, id: u64, y: f32, w: f32, on: bool, open: bool, fron
     if on || open { kit.fill(mut v, ui.Rect.new(10.0, 0.0, w - 21.0, ROW), chosen(look, front), 8.0) }
     let ink = if on { chosen_ink(look, front) } else { c.label }
     let dots = tag_count(n.tags)
-    let room = w - 36.0 - 32.0 - if dots > 0 { 8.0 + dots.to_f32() * 5.0 } else { 0.0 }
+    let room = w - 39.0 - 32.0 - if dots > 0 { 8.0 + dots.to_f32() * 5.0 } else { 0.0 }
     tag_dots(n.tags, w - 34.0, ROW / 2.0, if front { .Some(chosen(look, true)) } else { .None }, mut v)
-    if s.is_named(id) { name_field(s, 34.0, 3.0, w - 50.0, .Left, font(13.0), mut v) } else { words(mut v, n.name, 36.0, 16.5, room, font(13.0), ink, .Middle) }
-    icon_at(mut v, "icon", n.kind, 16.0, 4.0, 16.0)
+    if s.is_named(id) { name_field(s, 37.0, 3.0, w - 53.0, .Left, font(13.0), mut v) } else { words(mut v, n.name, 39.0, 16.5, room, font(13.0), ink, .Middle) }
+    icon_at(mut v, "icon", n.kind, 16.0, 3.0, 18.0)
     if n.kind is .Folder { symbol_at(mut v, "arrow", "chevron.right", w - 19.5, ROW / 2.0, 10.0, ui.SYMBOL_MEDIUM, if front { ink } else { c.secondary_label }) }
     v.end(move g)
     v.describe_role(.ListItem)

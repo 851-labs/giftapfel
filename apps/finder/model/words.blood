@@ -26,10 +26,18 @@ fn date_words(minutes: u64) -> str {
     let when = if day == today { "Today" } else if day + 1 == today { "Yesterday" } else { day_words(day) }
     "$when at ${clock_words(minutes % 1440)}"
 }
+/// The same beside a file's preview, with the month in full.
+fn long_date_words(minutes: u64) -> str {
+    let short = date_words(minutes)
+    for i in 0..MONTHS.len { if short.starts_with(MONTHS[i]) { return "${FULL_MONTHS[i]}${short[MONTHS[i].len()..]}" } }
+    short
+}
+priv const FULL_MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+/// A narrow space that doesn't break stands before AM and PM.
 priv fn clock_words(minute: u64) -> str {
     let (h, m) = (minute / 60, minute % 60)
     let hour = if h % 12 == 0 { 12 } else { h % 12 }
-    "$hour:${if m < 10 { "0" } else { "" }}$m ${if h < 12 { "AM" } else { "PM" }}"
+    "$hour:${if m < 10 { "0" } else { "" }}$m ${if h < 12 { "AM" } else { "PM" }}"
 }
 /// The day of the Gregorian calendar, `days` after 1 January 1970.
 priv fn day_words(days: u64) -> str {

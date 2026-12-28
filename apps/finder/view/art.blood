@@ -12,8 +12,8 @@ fn art(mut v: ui.View<Msg>, key: str, n: Node, id: u64, w: f32, h: f32) {
         let fit = std.num.min(w / own_w, h / own_h)
         let (pw, ph) = ((fit * own_w).round(), (fit * own_h).round())
         kit.place_at(mut v, key, ((w - pw) / 2.0).round(), ((h - ph) / 2.0).round()) { mut v =>
-            v.stack("picture", ui.Box { w: .Fixed(pw), h: .Fixed(ph) }) { mut v =>
-                kit.fill(mut v, ui.Rect.new(-0.5, -0.5, pw + 1.0, ph + 1.0), v.look().colors.label.with_alpha(0.15), 2.5)
+            let round: f32 = if pw > 100.0 { 6.0 } else if pw > 30.0 { 2.0 } else { 1.0 }
+            v.stack("picture", ui.Box { w: .Fixed(pw), h: .Fixed(ph), style: v.style(ui.Style { radius: round, clip_children: true }) }) { mut v =>
                 kit.images.paint(mut v, if shot { "window-1" } else { "ridge-${id % 48}" }, pw, ph)
             }
         }
@@ -59,38 +59,5 @@ priv fn page(mut v: ui.View<Msg>, k: Kind, id: u64, w: f32, h: f32) {
             let long = if i % 7 == 5 { 34.0 } else { 68.0 + ((id * 13 + i * 7) % 9).to_f32() }
             kit.fill(mut v, ui.Rect.new(12.0 * u, (24.0 + i.to_f32() * 4.4) * u, long * u, 1.5 * u), soft, 0.7 * u)
         }
-    }
-}
-
-/// The preview beside the columns and the gallery: what is in the file, its name, and what is known of it.
-fn preview(s: State, id: u64, w: f32, top: f32, big: f32, mut v: ui.View<Msg>) {
-    let look = v.look()
-    let c = look.colors
-    let n: view Node = s.files.all[id]
-    let left: f32 = 16.0
-    let room = w - left * 2.0
-    let y = top + 20.0
-    if big > 0.0 {
-        kit.place_at(mut v, "big", left, y) { mut v => v.stack("art", ui.Box { w: .Fixed(room), h: .Fixed(big) }) { mut v => art(mut v, "art", n, id, room, big) } }
-        y += big + 18.0
-    }
-    kit.place_at(mut v, "facts", 0.0, y) { mut v =>
-        v.stack("all", ui.Box { w: .Fixed(w), h: .Fixed(170.0) }) { mut v =>
-            words(mut v, n.name, left, 14.0, room, font(15.0, SEMIBOLD), c.label, .Middle)
-            words(mut v, "${n.kind.words()} - ${size_words(n)}", left, 32.0, room, font(11.0), c.secondary_label)
-            words(mut v, "Information", left, 60.0, room, font(11.0, SEMIBOLD), c.label)
-            let facts: [(str, str); 3] = [("Created", date_words(n.changed)), ("Modified", date_words(n.changed)), ("Where", s.files.all[n.up].name.clone())]
-            for i in 0..3 {
-                let line = 78.0 + i.to_f32() * 20.0
-                words(mut v, facts[i].0, left, line, 60.0, font(11.0), c.secondary_label)
-                words_right(mut v, facts[i].1, w - left, line, room - 62.0, font(11.0), c.label)
-                if i < 2 { kit.fill(mut v, ui.Rect.new(left, line + 6.5, room, 1.0), c.separator) }
-            }
-            if n.tags != 0 {
-                words(mut v, "Tags", left, 144.0, 60.0, font(11.0, SEMIBOLD), c.label)
-                tag_dots(n.tags, w - left - 5.0, 140.0, .None, mut v)
-            }
-        }
-        v.describe_name(n.name)
     }
 }

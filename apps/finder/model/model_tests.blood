@@ -94,9 +94,10 @@ test "Search looks into folders, and names stay their own" {
 test "Sizes and dates read as in the Finder" {
     assert bytes_words(4000) == "4 KB" && bytes_words(1_200_000) == "1.2 MB" && bytes_words(184_000_000) == "184 MB"
     assert bytes_words(245_310_000_000) == "245.31 GB" && bytes_words(0) == "Zero KB"
-    assert date_words(NOW) == "Today at 3:00 PM"
-    assert date_words(NOW - 1440 - 895) == "Yesterday at 12:05 AM"
-    assert date_words(NOW - 21 * 1440) == "Nov 3, 2026 at 3:00 PM"
+    assert date_words(NOW) == "Today at 3:00 PM"
+    assert date_words(NOW - 1440 - 895) == "Yesterday at 12:05 AM"
+    assert date_words(NOW - 21 * 1440) == "Nov 3, 2026 at 3:00 PM"
+    assert long_date_words(NOW - 21 * 1440) == "November 3, 2026 at 3:00 PM"
 }
 
 test "a long name goes on after a space, or in a word without one" {
@@ -136,4 +137,34 @@ test "what a menu does: a copy, a tag, the trash and a new folder to name" {
     assert s.files.inside(DOCUMENTS).len() == n && s.choice.ids.is_empty()
     let _ = on(mut s, .Do(.NewFolder), ui.Cmds.new<Msg>())
     assert s.naming is .Some(_) && s.files.inside(DOCUMENTS).len() == n + 1
+}
+test "a toolbar gives up its field, its views and then its buttons, as the Finder's does" {
+    // Windows with a sidebar of 168, and titles as wide as those that were measured.
+    let wide = bar_plan(1059.0, 176.0, 89.0, false)
+    assert !wide.one_view && wide.items == 5 && (wide.field - 187.0).abs() < 1.0 && (wide.first - 522.0).abs() < 1.0
+    assert bar_plan(1920.0, 176.0, 89.0, false).field == 323.0
+    let busy = bar_plan(1060.0, 176.0, 122.0, true)
+    assert busy.one_view && busy.items == 5 && (busy.field - 303.0).abs() < 3.0
+    let small = bar_plan(756.0, 176.0, 89.0, false)
+    assert small.one_view && small.items == 5 && small.field == TOOL && (small.first - 484.0).abs() < 1.5
+    let less = bar_plan(676.0, 176.0, 122.0, false)
+    assert less.items == 3 && (less.first - 416.5).abs() < 1.0 && (less.over(676.0) - 587.0).abs() < 1.5
+    let least = bar_plan(571.0, 176.0, 122.0, false)
+    assert least.items == 1 && least.nav
+    assert !bar_plan(484.0, 176.0, 122.0, false).nav && bar_plan(484.0, 176.0, 122.0, false).items == 0
+}
+test "names in the list take what the other columns leave, down to a least width" {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
+    assert s.lines(891.0)[0] == 481.5 && s.lines(891.0)[3] == 891.0
+    assert s.lines(588.0)[0] == 202.5 && s.lines(588.0)[3] > 588.0
+    let _ = on(mut s, .Pull(.Take { line: 0, x: 481.5, w: 481.5 }), ui.Cmds.new<Msg>())
+    let _ = on(mut s, .Pull(.Move(400.0)), ui.Cmds.new<Msg>())
+    assert s.lines(891.0)[0] == 400.0 && s.lines(891.0)[3] == 891.0
+}
+test "a search goes through the folder, or through everything" {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
+    let _ = on(mut s, .Search("apple"), ui.Cmds.new<Msg>())
+    assert s.order().len() == 2
+    let _ = on(mut s, .Everywhere(false), ui.Cmds.new<Msg>())
+    assert names(s.files, s.order()) == "Apple Pie Recipe.pdf"
 }

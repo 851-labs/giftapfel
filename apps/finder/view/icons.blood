@@ -1,22 +1,21 @@
 /// Icons in a grid, with names of up to two lines on a pill when they are chosen.
 namespace finder
 
-priv const SIDE: f32 = 20.0
-priv const LINE: f32 = 15.0
+priv const SIDE: f32 = 10.0
+priv const LINE: f32 = 16.0
 priv const HEAD: f32 = 34.0
 
 fn icons(s: State, w: f32, h: f32, bottom: f32, mut v: ui.View<Msg>) {
     let look = v.look()
     let groups = s.groups()
-    let top = giftapfel.BAR
-    let least = std.num.max(s.icon + 40.0, 104.0)
-    let across = std.num.max(1.0, ((w - SIDE * 2.0) / least).floor())
-    let cell_w = ((w - SIDE * 2.0) / across).floor()
-    let cell_h = s.icon + 58.0
+    let top = s.top()
+    let cell_w = std.num.max(s.icon + 48.0, 104.0)
+    let across = std.num.max(1.0, ((w - SIDE * 2.0) / cell_w).floor())
+    let cell_h = s.icon + 48.0
     let front = s.has_keys(mut v)
     let spots: Vec<(u64, f32, f32)> = []
     let heads: Vec<(str, f32)> = []
-    let y: f32 = 14.0
+    let y: f32 = 7.5
     for (name, ids) in groups {
         if !name.is_empty() { heads.push((name.clone(), y)); y += HEAD }
         for i in 0..ids.len() {
@@ -49,7 +48,7 @@ fn icons(s: State, w: f32, h: f32, bottom: f32, mut v: ui.View<Msg>) {
         }
         v.keep_focus()
     }
-    bar_ground(mut v, "icons", top, look)
+    bar_ground(mut v, "icons", top, bar_line(look), look)
 }
 
 priv fn icon_cell(s: State, id: u64, x: f32, y: f32, w: f32, h: f32, front: bool, mut v: ui.View<Msg>) {
@@ -61,11 +60,11 @@ priv fn icon_cell(s: State, id: u64, x: f32, y: f32, w: f32, h: f32, front: bool
     let g = v.open_stack_ix(id, ui.Box { w: .Fixed(w), h: .Fixed(h) })
     let mid = w / 2.0
     let f = font(12.0)
-    if on { kit.fill(mut v, ui.Rect.new(mid - s.icon / 2.0 - 4.0, 0.0, s.icon + 8.0, s.icon + 8.0), if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.14) } else { ui.Color.from_rgb(0x000000, 0.1) }, 6.0) }
-    let under = s.icon + 11.0
+    if on { kit.fill(mut v, ui.Rect.new(mid - s.icon / 2.0 - 4.0, 0.0, s.icon + 8.0, s.icon + 8.0), if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.1) } else { ui.Color.from_rgb(0x000000, 0.1) }, 7.0) }
+    let under = s.icon + 10.0
     if s.is_named(id) { name_field(s, mid, under - 1.0, w + 20.0, .Center, f, mut v) } else {
         let dots = tag_count(n.tags)
-        let room = w - 14.0 - if dots > 0 { 12.0 } else { 0.0 }
+        let room = w - 8.0 - if dots > 0 { 12.0 } else { 0.0 }
         let cut = split_at(n.name, { t => v.measure_text(t.trim(), f) <= room })
         let one = n.name[0..cut].trim().clone()
         let two = if cut < n.name.len() { kit.shorten(mut v, n.name[cut..].clone(), f, room, .Middle) } else { "" }
@@ -73,11 +72,11 @@ priv fn icon_cell(s: State, id: u64, x: f32, y: f32, w: f32, h: f32, front: bool
         let (a, b) = (v.measure_text(one, f), if two.is_empty() { 0.0 } else { v.measure_text(two, f) })
         if on {
             let fill = chosen(look, front)
-            kit.fill(mut v, ui.Rect.new(mid - a / 2.0 - 5.0, under, a + 10.0, LINE + 2.0), fill, 4.0)
-            if !two.is_empty() { kit.fill(mut v, ui.Rect.new(mid - b / 2.0 - 5.0, under + LINE, b + 10.0, LINE + 2.0), fill, 4.0) }
+            kit.fill(mut v, ui.Rect.new(mid - a / 2.0 - 4.25, under, a + 8.5, LINE + 1.0), fill, 4.5)
+            if !two.is_empty() { kit.fill(mut v, ui.Rect.new(mid - b / 2.0 - 4.25, under + LINE, b + 8.5, LINE + 1.0), fill, 4.5) }
         }
-        words(mut v, one, mid - a / 2.0, under + 12.5, a + 1.0, f, ink)
-        if !two.is_empty() { words(mut v, two, mid - b / 2.0, under + LINE + 12.5, b + 1.0, f, ink) }
+        words(mut v, one, mid - a / 2.0, under + 13.25, a + 1.0, f, ink)
+        if !two.is_empty() { words(mut v, two, mid - b / 2.0, under + LINE + 13.25, b + 1.0, f, ink) }
         if dots > 0 { tag_dots(n.tags, mid - a / 2.0 - 11.0, under + 8.5, .None, mut v) }
     }
     kit.place_at(mut v, "art", mid - s.icon / 2.0, 4.0) { mut v =>

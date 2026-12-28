@@ -27,11 +27,49 @@ fn content(s: State, w: f32, mut v: ui.View<Msg>) {
     v.always_tab()
     v.describe_role(.List)
     v.describe_name(s.title())
+    if s.is_finding() { scope_bar(s, w, mut v) }
     bars(s, w, h, mut v)
+}
+const SCOPE_H: f32 = 32.0
+/// Where the files begin: below the toolbar, and below the bar of a search.
+fn State.top(s: State) -> f32 { giftapfel.BAR + if s.is_finding() { SCOPE_H } else { 0.0 } }
+/// Where a search looks. `Save` and `+` are only shown.
+priv fn scope_bar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let c = look.colors
+    let f = font(12.0, SEMIBOLD)
+    let button = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if look.dark { 0.07 } else { 0.05 })
+    kit.place_at(mut v, "scope", 0.0, giftapfel.BAR) { mut v =>
+        v.stack("bar", ui.Box { h: .Fixed(SCOPE_H) }) { mut v =>
+            words(mut v, "Search:", 10.0, 20.5, 60.0, f, c.tertiary_label)
+            kit.fill(mut v, ui.Rect.new(w - 90.5, 6.0, 47.5, 20.0), button, 5.0)
+            kit.fill(mut v, ui.Rect.new(w - 41.0, 6.0, 32.0, 20.0), button, 5.0)
+            words(mut v, "Save", w - 80.5, 20.5, 40.0, font(12.0, ui.FACE_MEDIUM), c.label)
+            let x: f32 = 62.5
+            for all in [true, false] {
+                let name = if all { "This Mac" } else { "“${s.title()}”" }
+                let on = s.everywhere == all
+                let own = std.num.min(v.measure_text(name, f), std.num.max(20.0, w - x - 130.0)) + 21.0
+                kit.place_at(mut v, if all { "all" } else { "here" }, x, 6.0) { mut v =>
+                    v.stack("button", ui.Box { w: .Fixed(own), h: .Fixed(20.0) }) { mut v =>
+                        if on { kit.fill(mut v, ui.Rect.new(0.0, 0.0, own, 20.0), button.with_alpha(if look.dark { 0.13 } else { 0.1 }), 5.0) }
+                        words(mut v, name, 10.5, 14.5, own - 20.0, f, if on { c.label } else { c.secondary_label })
+                    }
+                    v.on_click(.Everywhere(all))
+                    v.keep_focus()
+                    v.describe_role(.Button)
+                    v.describe_name(name)
+                    v.describe(if on { ui.SELECTED } else { 0u8 }, "")
+                }
+                x += own + 2.0
+            }
+            symbol_at(mut v, "plus", "plus", w - 25.0, 16.0, 11.0, ui.SYMBOL_REGULAR, c.label)
+        }
+    }
 }
 
 const PATH_H: f32 = 28.0
-const STATUS_H: f32 = 24.0
+const STATUS_H: f32 = 28.0
 
 /// Whether the files have the keyboard, or the field on one of them.
 fn State.has_keys<Msg>(s: State, mut v: ui.View<Msg>) -> bool { (v.is_focused(s.keys) || s.naming is .Some(_)) && v.look().key }
@@ -42,7 +80,7 @@ fn bars(s: State, w: f32, h: f32, mut v: ui.View<Msg>) {
     let high = (if s.path_bar { PATH_H } else { 0.0 }) + if s.status_bar { STATUS_H } else { 0.0 }
     if high == 0.0 { return }
     kit.place_at(mut v, "bars", 0.0, h - high) { mut v =>
-        v.col("all", ui.Box { h: .Fixed(high), style: v.style(ui.Style { bg: .Some(ground(look)) }) }) { mut v =>
+        v.col("all", ui.Box { h: .Fixed(high), style: v.style(ui.Style { bg: .Some(if s.mode is .Gallery { bar_face(look) } else { ground(look) }) }) }) { mut v =>
             if s.path_bar {
                 v.stack("path", ui.Box { h: .Fixed(PATH_H) }) { mut v =>
                     kit.fill(mut v, ui.Rect.new(0.0, 0.0, w, 1.0), header_line(look))
@@ -52,7 +90,8 @@ fn bars(s: State, w: f32, h: f32, mut v: ui.View<Msg>) {
             }
             if s.status_bar {
                 v.stack("status", ui.Box { h: .Fixed(STATUS_H) }) { mut v =>
-                    kit.fill(mut v, ui.Rect.new(0.0, 0.0, w, 1.0), header_line(look))
+                    if !s.path_bar { kit.fill(mut v, ui.Rect.new(0.0, 0.0, w, 1.0), header_line(look)) }
+                    else { kit.fill(mut v, ui.Rect.new(0.0, 0.5, w, 0.5), grey(look, 0xE5E5E5, 0x000000)) }
                     status_bar(s, w, mut v)
                 }
                 v.describe_name("Status")
@@ -68,31 +107,50 @@ priv fn path_bar(s: State, w: f32, mut v: ui.View<Msg>) {
     let all = s.files.path(end)
     let f = font(11.0)
     let full = [v.measure_text(s.files.all[i].name, f) for i in all]
-    // Without room, names in the middle give way first.
-    let room = w - 12.0 - all.len().to_f32() * 36.0
-    let sum: f32 = 0.0
-    for x in full { sum += x }
-    let share = if sum > room { std.num.max(0.0, (room - full[full.len() - 1]) / std.num.max(1.0, all.len().to_f32() - 1.0)) } else { 10000.0 }
-    let x: f32 = 6.0
+    let names = path_names(full, w - 24.0)
+    let x: f32 = 12.0
     for k in 0..all.len() {
         let n: view Node = s.files.all[all[k]]
         let last = k + 1 == all.len()
-        let own = if last { std.num.min(full[k], std.num.max(24.0, w - x - 26.0)) } else { std.num.min(full[k], share) }
-        let ink = if look.active { c.secondary_label } else { c.tertiary_label }
+        let own = names[k]
+        let ink = c.secondary_label
         kit.place_at(mut v, "step $k", x, 0.0) { mut v =>
-            v.stack("item", ui.Box { w: .Fixed(20.0 + own), h: .Fixed(PATH_H) }) { mut v =>
-                words(mut v, n.name, 20.0, 18.5, own + 0.5, f, ink)
-                if all[k] == TOP { symbol_at(mut v, "disk", "internaldrive", 8.0, 14.5, 12.0, ui.SYMBOL_REGULAR, ink) } else { icon_at(mut v, "icon", n.kind, 0.0, 6.0, 16.0) }
+            v.stack("item", ui.Box { w: .Fixed(18.0 + own), h: .Fixed(PATH_H) }) { mut v =>
+                if own > 0.0 { words(mut v, n.name, 18.0, 18.0, own + 0.5, f, ink) }
+                if all[k] == TOP { disk(mut v, 1.75, 7.75) } else { icon_at(mut v, "icon", n.kind, 0.0, 7.0, 14.0) }
             }
             if n.kind is .Folder { v.on_click(.Go(.Folder(all[k]))) }
             v.keep_focus()
             v.describe_role(.Button)
             v.describe_name(n.name)
         }
-        x += 20.0 + own
-        if !last { symbol_at(mut v, "after $k", "chevron.right", x + 8.0, 14.5, 7.0, ui.SYMBOL_BOLD, ink) }
-        x += 16.0
+        x += if own > 0.0 { 18.0 + own } else { 13.5 }
+        if !last { symbol_at(mut v, "after $k", "chevron.right", x + 7.0, 14.5, 7.0, ui.SYMBOL_BOLD, ink) }
+        x += if own > 0.0 { 16.0 } else { 15.5 }
     }
+}
+/// How wide each name of the path is in `room`. Without room for all, the first ones are only icons, then the folder
+/// around the last one is cut off, and then the last one.
+fn path_names(full: [f32], room: f32) -> Vec<f32> {
+    let out = [x for x in full]
+    if full.is_empty() { return out }
+    let used = -16.0f32
+    for x in full { used += x + 34.0 }
+    let last = full.len - 1
+    for k in 0..last {
+        if used <= room { return out }
+        let left = out[k] - (used - room)
+        if k + 1 == last && left >= 24.0 { out[k] = left; return out }
+        used -= out[k] + 5.0
+        out[k] = 0.0
+    }
+    if used > room { out[last] = std.num.max(24.0, out[last] - (used - room)) }
+    out
+}
+/// A small gray drive.
+priv fn disk(mut v: ui.View<Msg>, x: f32, y: f32) {
+    kit.fill(mut v, ui.Rect.new(x, y, 10.5, 12.5), ui.Color.from_rgb(0x8E9092, 1.0), 1.5)
+    kit.fill(mut v, ui.Rect.new(x + 0.5, y + 0.5, 9.5, 9.5), ui.Color.from_rgb(0xC6C7C9, 1.0), 1.0)
 }
 priv fn status_bar(s: State, w: f32, mut v: ui.View<Msg>) {
     let look = v.look()
@@ -102,10 +160,10 @@ priv fn status_bar(s: State, w: f32, mut v: ui.View<Msg>) {
     let text = "${if some > 0 { "$some of $all selected" } else { items }}, 212.4 GB available"
     let f = font(11.0)
     let own = v.measure_text(text, f)
-    words(mut v, text, (w - own) / 2.0, 16.0, own + 1.0, f, if look.active { look.colors.secondary_label } else { look.colors.tertiary_label })
+    words(mut v, text, (w - own) / 2.0, 18.0, own + 1.0, f, if look.active { look.colors.secondary_label } else { look.colors.tertiary_label })
     if s.mode is .Icons {
-        kit.place_at(mut v, "size", w - 110.0, 6.0) { mut v =>
-            v.native_slider("slider", "Icon Size", s.icon, 32.0, 128.0, ui.ControlLook { size: .Mini, w: .Some(100.0) }) { x => .IconSize(x) }
+        kit.place_at(mut v, "size", w - 96.0, 8.0) { mut v =>
+            v.native_slider("slider", "Icon Size", s.icon, 16.0, 192.0, ui.ControlLook { size: .Mini, w: .Some(80.0) }) { x => .IconSize(x) }
         }
     }
 }

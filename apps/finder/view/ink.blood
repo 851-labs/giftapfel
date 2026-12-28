@@ -9,12 +9,16 @@ fn grey(look: ui.Look, light: u32, dark: u32) -> ui.Color { ui.Color.from_rgb(if
 
 /// What the files lie on. A dark window has a little of the desktop's color, which the system gives to nobody, so this is
 /// how it looks over a gray-blue one.
-fn ground(look: ui.Look) -> ui.Color { grey(look, 0xFFFFFF, 0x222428) }
+fn ground(look: ui.Look) -> ui.Color { grey(look, 0xFFFFFF, 0x212429) }
 /// Every other row.
-fn stripe(look: ui.Look) -> ui.Color { grey(look, 0xF4F5F5, 0x2C2E32) }
+fn stripe(look: ui.Look) -> ui.Color { grey(look, 0xF4F5F5, 0x2B2E33) }
 /// The toolbar and the header under it.
-fn bar_face(look: ui.Look) -> ui.Color { grey(look, 0xFFFFFF, 0x2A2B30) }
-fn header_line(look: ui.Look) -> ui.Color { grey(look, 0xE5E5E5, 0x44454A) }
+fn bar_face(look: ui.Look) -> ui.Color { grey(look, 0xFFFFFF, 0x292B30) }
+fn header_line(look: ui.Look) -> ui.Color { grey(look, 0xE5E5E5, 0x43464B) }
+/// The line under a toolbar that has no header below it.
+fn bar_line(look: ui.Look) -> ui.Color { grey(look, 0xE5E5E5, 0x313338) }
+/// Between the columns of the column view.
+fn pane_line(look: ui.Look) -> ui.Color { grey(look, 0xE5E5E5, 0x393939) }
 fn column_line(look: ui.Look) -> ui.Color { grey(look, 0xE5E5E5, 0x4E4F54) }
 
 /// What is chosen, with the keyboard or without it.

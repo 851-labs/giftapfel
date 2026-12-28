@@ -16,7 +16,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Go(to) => s.go(to, mut c)
         .Turn(back) => if s.trail.turn(back) { s.arrive(mut c) }
         .Fold(bit) => s.folded = s.folded ^ bit
-        .Show(mode) => { s.finish_name(true); s.mode = mode; s.pan = 0.0; if !(mode is .Columns) { s.choice.keep(s.order()) }; s.gallery_picks(); c.focus(s.keys) }
+        .Show(mode) => { s.finish_name(true); s.mode = mode; if (mode is .Gallery) != s.chrome.shows_inspector() { s.chrome.on(.ToggleInspector, c.now()) }; s.pan = 0.0; if !(mode is .Columns) { s.choice.keep(s.order()) }; s.gallery_picks(); c.focus(s.keys) }
         .Pan(x) => s.pan = std.num.max(0.0, x)
         .Sort(by) => s.sort = s.sort.press(by)
         .GroupBy(g) => s.group = g
@@ -42,6 +42,9 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .MoreMenu => c.pull_down(s.more_menu())
         .TagMenu => c.pull_down(s.tag_menu())
         .ShareMenu => c.pull_down(share_menu())
+        .ModeMenu => c.pull_down(s.mode_menu())
+        .HiddenMenu { items, nav } => c.pull_down(s.hidden_menu(items, nav))
+        .Everywhere(on) => { s.everywhere = on; s.choice.keep(s.order()) }
         .Search(words) => { s.search = move words; s.searching = true; s.choice.keep(s.order()) }
         .SearchAt(id) => s.search_at = id
         .BeginSearch => { s.searching = true; c.focus(s.search_at) }

@@ -1,7 +1,7 @@
 /// Where the window is, and where it was: the back and forward buttons.
 namespace finder
 
-@derive(Copy, Eq) enum Place { Folder(u64), Recents, AirDrop, Tag(u64) }
+@derive(Copy, Eq) enum Place { Folder(u64), Recents, Shared, AirDrop, Network, Tag(u64) }
 
 struct Trail { back: Vec<Place> = [], now: Place = .Folder(DOCUMENTS), forward: Vec<Place> = [] }
 

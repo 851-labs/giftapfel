@@ -28,6 +28,8 @@ struct State {
     folded: u8 = 0
     search: str = ""
     searching: bool = false
+    /// Looks through everything and not only the folder.
+    everywhere: bool = true
     naming: Option<Naming> = .None
     path_bar: bool = true
     status_bar: bool = true
@@ -60,8 +62,9 @@ enum Msg {
     Pull(PullMsg)
     Key { key: ui.KeyIn, mods: ui.Mods }, Type(str)
     Menu { id: Option<u64>, pointer: bool }
-    GroupMenu, MoreMenu, TagMenu, ShareMenu
-    Search(str), SearchAt(ui.Id), BeginSearch, EndSearch
+    GroupMenu, MoreMenu, TagMenu, ShareMenu, ModeMenu
+    HiddenMenu { items: u64, nav: bool }
+    Search(str), SearchAt(ui.Id), BeginSearch, EndSearch, Everywhere(bool)
     Do(Act), Tag(u64)
     Name(NameMsg)
 }
@@ -70,13 +73,13 @@ enum Msg {
 @derive(Copy, Eq) enum Act { Open, Rename, Duplicate, Trash, NewFolder, SelectAll, PathBar, StatusBar, Nothing }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
-    let frame = giftapfel.Frame { bar_face: false, least: 480.0, ground: .Some(ground(v.look())) }
+    let frame = giftapfel.Frame { bar_face: false, least: 300.0, ground: .Some(ground(v.look())), inspector_from: giftapfel.BAR }
     giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
-        { mut v, w => sidebar(s, w, mut v) }, { mut v, w => content(s, w, mut v) }, { mut v, l, _ => toolbar(s, l, mut v) }, { mut _v, _ => })
+        { mut v, w => sidebar(s, w, mut v) }, { mut v, w => content(s, w, mut v) }, { mut v, l, _ => toolbar(s, l, mut v) }, { mut v, w => about(s, w, mut v) })
 }
 
 pub fn main() -> u8 {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { side: giftapfel.PaneSize { usual: 220.0, min: 160.0, max: 320.0 } }), files: made_up() }
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { side: giftapfel.PaneSize { usual: 168.0, min: 140.0, max: 320.0 }, inspector: giftapfel.PaneSize { usual: 240.0, min: 240.0, max: 400.0 } }), files: made_up() }
     s.choice.only(12)
-    provide { ui.WindowHost } { giftapfel.run("Finder", giftapfel.WindowSize { w: 980.0, h: 600.0, least_w: 720.0 }, move s, draw, on) }
+    provide { ui.WindowHost } { giftapfel.run("Finder", giftapfel.WindowSize { w: 1060.0, h: 640.0, least_w: 480.0 }, move s, draw, on) }
 }

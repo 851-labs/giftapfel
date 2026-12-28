@@ -1,35 +1,34 @@
-/// One file large, what is known of it beside it, and all of them in a strip below.
+/// One file large, and all of them in a strip below. What is known of it is in the inspector.
 namespace finder
 
-priv const STRIP: f32 = 84.0
-priv const CELL: f32 = 68.0
-priv const FACTS: f32 = 240.0
+priv const STRIP: f32 = 59.0
+priv const CELL: f32 = 59.0
+/// The gray shape around a chosen one.
+priv const HELD: f32 = 54.0
 
 fn gallery(s: State, w: f32, h: f32, bottom: f32, mut v: ui.View<Msg>) {
     let look = v.look()
-    let top = giftapfel.BAR
+    let top = s.top()
     let ids = s.order()
     let front = s.has_keys(mut v)
     let at: Option<u64> = match s.choice.at { .Some(i) => place(ids, i), .None => .None }
-    let side = if w > 620.0 { FACTS } else { 0.0 }
     let high = h - top - bottom - STRIP
     v.stack("gallery", ui.Box { h: .Fill }) { mut v =>
         if ids.is_empty() { nothing(s, w, top, h - top - bottom, mut v) }
-        kit.fill(mut v, ui.Rect.new(0.0, top + high, w, 1.0), header_line(look))
-        if side > 0.0 && at is .Some(_) { kit.fill(mut v, ui.Rect.new(w - side, top, 1.0, high), header_line(look)) }
         if at is .Some(i) {
             let id = ids[i]
-            let (aw, ah) = (std.num.max(40.0, w - side - 64.0), std.num.max(40.0, high - 48.0))
-            kit.place_at(mut v, "large", 32.0, top + 24.0) { mut v => v.stack("art", ui.Box { w: .Fixed(aw), h: .Fixed(ah) }) { mut v => art(mut v, "file", s.files.all[id], id, aw, if s.files.is_folder(id) { std.num.min(ah, 256.0) } else { ah }) } }
-            if side > 0.0 { kit.place_at(mut v, "side", w - side, 0.0) { mut v => v.stack("facts", ui.Box { w: .Fixed(side), h: .Fixed(top + high) }) { mut v => preview(s, id, side, top, 0.0, mut v) } } }
+            let (aw, ah) = (std.num.max(40.0, w - 64.0), std.num.max(40.0, high - 48.0))
+            // A folder is only its icon, and that isn't larger than it is.
+            let own = if s.files.is_folder(id) { std.num.min(ah, 256.0) } else { ah }
+            kit.place_at(mut v, "large", 32.0, top + (high - own) / 2.0) { mut v => v.stack("art", ui.Box { w: .Fixed(aw), h: .Fixed(own) }) { mut v => art(mut v, "file", s.files.all[id], id, aw, own) } }
         }
         // The strip moves so that what is chosen is in its middle, as far as there is more to see.
         let long = ids.len().to_f32() * CELL
         let want = w / 2.0 - ((at ?? 0).to_f32() + 0.5) * CELL
         let to = if long <= w - 16.0 { (w - long) / 2.0 } else { std.num.clamp(want, w - 8.0 - long, 8.0) }
         let from = v.spring("strip", to, STRIP_MOVES)
-        kit.place_at(mut v, "strip", 0.0, top + high + 1.0) { mut v =>
-            v.stack("rows", ui.Box { w: .Fixed(w), h: .Fixed(STRIP - 1.0), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        kit.place_at(mut v, "strip", 0.0, top + high) { mut v =>
+            v.stack("rows", ui.Box { w: .Fixed(w), h: .Fixed(STRIP), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
                 let base = v.scope_id()
                 if s.base != base { v.tell(.Placed { keys: s.files_id(mut v), base, across: 1 }) }
                 for i in 0..ids.len() {
@@ -46,7 +45,7 @@ fn gallery(s: State, w: f32, h: f32, bottom: f32, mut v: ui.View<Msg>) {
             v.keep_focus()
         }
     }
-    bar_ground(mut v, "gallery", top, look)
+    bar_ground(mut v, "gallery", top, bar_line(look), look)
 }
 priv const STRIP_MOVES: motion.Token = motion.Token {
     enter: motion.Spring { duration: 0.25, bounce: 0.0 }, exit: motion.Spring { duration: 0.25, bounce: 0.0 }
@@ -55,9 +54,9 @@ priv fn strip_cell(s: State, id: u64, x: f32, on: bool, front: bool, mut v: ui.V
     let look = v.look()
     let n: view Node = s.files.all[id]
     let hold = kit.open_at(mut v, "at $id", x, 0.0)
-    let g = v.open_stack_ix(id, ui.Box { w: .Fixed(CELL), h: .Fixed(STRIP - 1.0) })
-    if on { kit.fill(mut v, ui.Rect.new(2.0, 9.0, CELL - 4.0, CELL - 4.0), if front { chosen(look, true) } else { chosen(look, false) }, 8.0) }
-    kit.place_at(mut v, "art", 8.0, 15.0) { mut v => v.stack("box", ui.Box { w: .Fixed(52.0), h: .Fixed(52.0) }) { mut v => art(mut v, "file", n, id, 52.0, 52.0) } }
+    let g = v.open_stack_ix(id, ui.Box { w: .Fixed(CELL), h: .Fixed(STRIP) })
+    if on { kit.fill(mut v, ui.Rect.new((CELL - HELD) / 2.0, 0.0, HELD, HELD), if front { chosen(look, true) } else { grey(look, 0xD0D0D2, 0x5A5C61) }, 6.0) }
+    kit.place_at(mut v, "art", 5.5, 3.0) { mut v => v.stack("box", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0) }) { mut v => art(mut v, "file", n, id, 48.0, 48.0) } }
     v.end(move g)
     v.describe_role(.ListItem)
     v.describe_name(n.name)
