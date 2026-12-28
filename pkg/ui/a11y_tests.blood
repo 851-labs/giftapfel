@@ -582,7 +582,7 @@ priv fn backdrop_case_app_draw(s: BackdropCaseApp, mut v: ui.View<u64>) {
         }
         if s.mode == 1u64 {
             let zero_st = v.style(ui.Style { overlay: true, opacity: 0.0 })
-            v.col("zero_ov", ui.Box.with_style(ui.Box.fill(), zero_st), |mut v| {
+            v.col("zero_ov", ui.Box { style: zero_st, ..ui.Box.fill() }, |mut v| {
                 v.button_box("ghost_btn", "Ghost", ui.Sizing.Fixed { pt: 80.0 }, ui.Sizing.Fixed { pt: 24.0 }, ui.StyleId.none(), 4u64)
             })
         }
@@ -599,7 +599,7 @@ priv fn backdrop_case_app_draw(s: BackdropCaseApp, mut v: ui.View<u64>) {
         if s.mode == 3u64 {
             v.col("wrap", ui.Box.fill(), |mut v| {
                 let m1_st = v.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().surface) })
-                v.col("m1", ui.Box.with_style(ui.Box.fill(), m1_st), |mut v| {
+                v.col("m1", ui.Box { style: m1_st, ..ui.Box.fill() }, |mut v| {
                     v.col("m1_in", ui.Box { w: ui.Sizing.Fixed { pt: 120.0 }, h: ui.Sizing.Fixed { pt: 40.0 } }, |mut v| {
                         v.button_box("m1_btn", "M1", ui.Sizing.Fixed { pt: 80.0 }, ui.Sizing.Fixed { pt: 24.0 }, ui.StyleId.none(), 6u64)
                     })
@@ -607,7 +607,7 @@ priv fn backdrop_case_app_draw(s: BackdropCaseApp, mut v: ui.View<u64>) {
             })
 
             let m2_st = v.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().surface) })
-            v.col("m2", ui.Box.with_style(ui.Box.fill(), m2_st), |mut v| {
+            v.col("m2", ui.Box { style: m2_st, ..ui.Box.fill() }, |mut v| {
                 v.col("m2_in", ui.Box { w: ui.Sizing.Fixed { pt: 120.0 }, h: ui.Sizing.Fixed { pt: 40.0 } }, |mut v| {
                     v.button_box("m2_btn", "M2", ui.Sizing.Fixed { pt: 80.0 }, ui.Sizing.Fixed { pt: 24.0 }, ui.StyleId.none(), 7u64)
                 })
@@ -616,7 +616,7 @@ priv fn backdrop_case_app_draw(s: BackdropCaseApp, mut v: ui.View<u64>) {
         if s.mode == 4u64 {
             v.col("wrap", ui.Box.fill(), |mut v| {
                 let m1_st = v.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().surface) })
-                v.col("m1", ui.Box.with_style(ui.Box.fill(), m1_st), |mut v| {
+                v.col("m1", ui.Box { style: m1_st, ..ui.Box.fill() }, |mut v| {
                     v.col("m1_in", ui.Box { w: ui.Sizing.Fixed { pt: 120.0 }, h: ui.Sizing.Fixed { pt: 40.0 } }, |mut v| {
                         v.button_box("m1_btn", "M1", ui.Sizing.Fixed { pt: 80.0 }, ui.Sizing.Fixed { pt: 24.0 }, ui.StyleId.none(), 6u64)
                     })
@@ -715,7 +715,7 @@ priv fn sibling_modal_app_draw(s: SiblingModalApp, mut v: ui.View<u64>) {
         }
         if s.show_modal {
             let modal_st = v.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().surface) })
-            v.col("modal", ui.Box.with_style(ui.Box.fill(), modal_st), |mut v| {
+            v.col("modal", ui.Box { style: modal_st, ..ui.Box.fill() }, |mut v| {
                 v.button_box("ok", "OK", ui.Sizing.Fixed { pt: 80.0 }, ui.Sizing.Fixed { pt: 24.0 }, ui.StyleId.none(), 1u64)
             })
         }

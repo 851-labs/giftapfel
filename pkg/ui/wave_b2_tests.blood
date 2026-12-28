@@ -279,7 +279,7 @@ priv fn modal_app_draw(s: ModalApp, mut v: ui.View<ModalMsg>) {
         })
         if s.modal == 1u8 {
             let dlg_st = v.style(ui.Style { overlay: true })
-            v.col("dlg", ui.Box.with_style(ui.Box.fill(), dlg_st), |mut v| {
+            v.col("dlg", ui.Box { style: dlg_st, ..ui.Box.fill() }, |mut v| {
                 v.describe_dialog()
                 v.button_box("ok", "OK", .Fixed(80.0), .Fixed(30.0), ui.StyleId.none(), .Close)
             })
@@ -435,7 +435,7 @@ test "shown.tris stays node-local and tracks post-projection presented shifts on
     let cv_dx = w.slab.shown.presented[cv_ix].x - laid_cv.x
     let cv_dy = w.slab.shown.presented[cv_ix].y - laid_cv.y
     assert !(cv_dx.abs() < 0.01 && cv_dy.abs() < 0.01)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 3u64
     let g0 = std.simd.f32x2.to_array(sh.core.fb.tris[0u64].a)
     let g1 = std.simd.f32x2.to_array(sh.core.fb.tris[1u64].a)
@@ -453,7 +453,7 @@ test "shown.tris stays node-local and tracks post-projection presented shifts on
     // A second shift only moves fb.tris; it never compounds against shown.tris.
     let mesh_at2 = w.slab.shown.presented[mesh_ix]
     w.slab.shown.presented[mesh_ix] = ui.Rect.new(mesh_at2.x, mesh_at2.y + 5.0, mesh_at2.w, mesh_at2.h)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 3u64
     let h1 = std.simd.f32x2.to_array(sh.core.fb.tris[1u64].a)
     let h2 = std.simd.f32x2.to_array(sh.core.fb.tris[2u64].a)
@@ -466,7 +466,7 @@ test "shown.tris stays node-local and tracks post-projection presented shifts on
     // Moving the clipped mesh far outside its interned clip culls both mesh tris; cv remains.
     let mesh_at3 = w.slab.shown.presented[mesh_ix]
     w.slab.shown.presented[mesh_ix] = ui.Rect.new(mesh_at3.x + 500.0, mesh_at3.y, mesh_at3.w, mesh_at3.h)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 1u64
     let c0 = std.simd.f32x2.to_array(sh.core.fb.tris[0u64].a)
     assert approx(c0[0u64], 57.0) && approx(c0[1u64], 110.0)
@@ -476,7 +476,7 @@ test "shown.tris stays node-local and tracks post-projection presented shifts on
     let nan: f32 = zero / zero
     let mesh_at4 = w.slab.shown.presented[mesh_ix]
     w.slab.shown.presented[mesh_ix] = ui.Rect.new(nan, mesh_at4.y, mesh_at4.w, mesh_at4.h)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 1u64
     let n0 = std.simd.f32x2.to_array(sh.core.fb.tris[0u64].a)
     assert approx(n0[0u64], 57.0) && approx(n0[1u64], 110.0)
@@ -485,7 +485,7 @@ test "shown.tris stays node-local and tracks post-projection presented shifts on
     w.slab.shown.presented[mesh_ix] = inside_at
     let saved_node = w.slab.shown.tri_nodes[2u64]
     w.slab.shown.tri_nodes.truncate(2u64)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 2u64
     let k0 = std.simd.f32x2.to_array(sh.core.fb.tris[0u64].a)
     let k1 = std.simd.f32x2.to_array(sh.core.fb.tris[1u64].a)
@@ -494,9 +494,9 @@ test "shown.tris stays node-local and tracks post-projection presented shifts on
     w.slab.shown.tri_nodes.push(saved_node)
 
     // Warm re-encode allocates no heap memory.
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     let a0 = std.perf.heap_allocs()
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert std.perf.heap_allocs() == a0
 
     // Canvas strokes also shift by presented on re-encode, staying node-local in shown.live.
@@ -516,7 +516,7 @@ test "shown.tris stays node-local and tracks post-projection presented shifts on
     let s_dx = sw.slab.shown.presented[stroke_ix].x - s_lay.x
     let s_dy = sw.slab.shown.presented[stroke_ix].y - s_lay.y
     assert approx(s_dx, 10.0) && approx(s_dy, 5.0)
-    ssh.encode(sw, .Paint)
+    ssh.core.encode(sw.slab.v.decl, sw.slab.shown, .Paint)
     assert ssh.core.fb.strokes.len() == 1u64
     let moved_ctrl = std.simd.f32x4.to_array(ssh.core.fb.strokes[0u64].ctrl)
     assert approx(moved_ctrl[0u64], 35.0) && approx(moved_ctrl[1u64], 35.0)
@@ -565,12 +565,12 @@ test "NO_CLIP triangles cull against shown.clip[node] and resolve_band_clip keep
     w.slab.shown.clip[cv_ix] = ui.Rect.new(nan, 0.0, 300.0, 300.0)
     let rnan = ui.engine.resolve_clip_slot(w.slab.shown, cv_ix, ui.engine.NO_CLIP)
     assert rnan.x == -1.0 && rnan.y == -1.0 && rnan.w == 0.0 && rnan.h == 0.0
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 2u64
 
     // A covering shown.clip[node] emits the NO_CLIP triangle; shown.tris keeps NO_CLIP untouched.
     w.slab.shown.clip[cv_ix] = ui.Rect.new(0.0, 0.0, 300.0, 300.0)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 3u64
     let e0 = std.simd.f32x2.to_array(sh.core.fb.tris[0u64].a)
     assert approx(e0[0u64], 22.0) && approx(e0[1u64], 124.0)
@@ -579,7 +579,7 @@ test "NO_CLIP triangles cull against shown.clip[node] and resolve_band_clip keep
 
     // Narrowing shown.clip[node] post-projection culls the shifted NO_CLIP triangle.
     w.slab.shown.clip[cv_ix] = ui.Rect.new(0.0, 0.0, 2.0, 2.0)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 2u64
     assert std.simd.u32x4.to_array(w.slab.shown.tris[0u64].meta)[0u64] == ui.engine.NO_CLIP
 
@@ -590,17 +590,17 @@ test "NO_CLIP triangles cull against shown.clip[node] and resolve_band_clip keep
         ..orig_tri
     }
     assert 9999u64 < ui.engine.MAX_CLIPS && w.slab.shown.clips.len() < 9999u64
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 2u64
     w.slab.shown.clip[cv_ix] = ui.Rect.new(0.0, 0.0, 300.0, 300.0)
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 3u64
     assert std.simd.u32x4.to_array(sh.core.fb.tris[0u64].meta)[0u64] == 9999u32
 
     // Restore the original NO_CLIP triangle and shown.clip[node].
     w.slab.shown.tris[0u64] = orig_tri
     w.slab.shown.clip[cv_ix] = zero_clip
-    sh.encode(w, .Paint)
+    sh.core.encode(w.slab.v.decl, w.slab.shown, .Paint)
     assert sh.core.fb.tris.len() == 3u64
 }
 

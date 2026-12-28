@@ -48,9 +48,6 @@ pub struct Window {
     overlay_hits_dirty: bool = false
     /// True once `WindowHost.set_overlay_hits` has succeeded.
     overlay_hits_synced: bool = false
-    /// Internal to `pkg/ui`: skips `core.encode` in `Backend.present` while inside
-    /// `Scene.step_host_deferred` or `Scene.step_host_with_deferred`.
-    priv defer_encode: bool = false
     /// True when the latest onscreen `present_frame` carried bit 0 (`active`); unaffected by offscreen submits.
     priv last_onscreen_active: bool = false
 }
@@ -431,7 +428,6 @@ priv fn live_relayout_apply(mut st: LiveRelayoutBox, target_host: u64, modal_ev:
         st.out.hits, st.fields, st.stops, false, 0.0, 0.0, st.vw, st.vh, st.eph.focus, false)
     st.a11y.sync(st.decl, st.shown, st.eph, layout)
     st.ran.push(ui.engine.Phase.Paint)
-    st.shown.holds_keys = st.routing.staged.holds_keys(st.decl)
     ui.engine.Backend.present(mut st.sh, st.decl, st.shown, st.out, kind)
     if !st.a11y.update.is_empty() { ui.engine.Backend.access(mut st.sh, st.a11y) }
     st.ran.push(ui.engine.Phase.Present)
@@ -1237,23 +1233,6 @@ pub fn Window.flush_sync(mut sh: ui.Window, text_bytes: [u8], kind: ui.engine.Fr
     flush_with_flags(mut sh, text_bytes, kind, active, active, ui.PRESENT_SYNC_TX)
 }
 
-/// Encodes `w`'s current declaration and shown slabs into `sh`'s GPU frame buffers without
-/// presenting. Pair with `Scene.step_host_deferred` or `Scene.step_host_with_deferred` when
-/// inspecting layout, running a second step pass, or patching `Shown` between stepping and encoding.
-pub fn Window.encode<Msg>(mut sh: ui.Window, w: ui.Scene<Msg>, kind: ui.engine.FrameKind) {
-    sh.core.encode(w.slab.v.decl, w.slab.shown, kind)
-    stage_overlay_hits(mut sh, w.slab.v.decl.has_overlay, w.slab.out.hits.view_of())
-}
-
-/// Internal to `pkg/ui`: updates the encode-deferral latch and returns its prior value.
-@inline(always)
-@budget(max_heap_allocs: 0)
-fn Window.swap_defer_encode(mut sh: ui.Window, deferred: bool) -> bool {
-    let prev = sh.defer_encode
-    sh.defer_encode = deferred
-    prev
-}
-
 /// Internal to `pkg/ui`: true when the host was last presented with `active` (bit 0)
 /// and `active` is now false, so a final `.Idle` present is needed to disarm the display link.
 @budget(max_heap_allocs: 0)
@@ -1281,10 +1260,8 @@ pub fn Window.close(mut sh: ui.Window) needs { ui.WindowHost } {
 
 impl ui.engine.Backend for ui.Window {
     fn present(mut sh: ui.Window, decl: ui.engine.Decl, shown: ui.engine.Shown, out: ui.engine.Projected, kind: ui.engine.FrameKind) {
-        if !sh.defer_encode {
-            sh.core.encode(decl, shown, kind)
-            stage_overlay_hits(mut sh, decl.has_overlay, out.hits.view_of())
-        }
+        sh.core.encode(decl, shown, kind)
+        stage_overlay_hits(mut sh, decl.has_overlay, out.hits.view_of())
     }
     fn access(mut sh: ui.Window, a: ui.engine.Access) {
         sh.core.note_access(a)

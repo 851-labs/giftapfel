@@ -97,7 +97,7 @@ priv fn sheet_draw(s: Sheet, mut v: ui.View<SheetMsg>) {
         })
         if s.covered {
             let st = v.style(ui.Style { overlay: true })
-            v.col("veil", ui.Box.with_style(ui.Box.fill(), st), |mut _v| {})
+            v.col("veil", ui.Box { style: st, ..ui.Box.fill() }, |mut _v| {})
         }
     })
 }

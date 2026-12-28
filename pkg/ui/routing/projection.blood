@@ -221,24 +221,10 @@ priv fn find_icon_spec(icons: Vec<ui.engine.IconAt>, node: u64, mut cursor: u64)
     if cursor < n && icons[cursor].node.to_u64() == node { .Some(icons[cursor].spec) } else { .None }
 }
 
-@budget(max_heap_allocs: 0)
-priv fn find_text_slide(slides: Vec<ui.engine.TextSlide>, node: u64, mut cursor: u64) -> (f32, f32, f32) {
-    let n = slides.len()
-    if n == 0u64 { return (0.0, 0.0, 0.0) }
-    if cursor > 0u64 && (cursor >= n || slides[cursor].node.to_u64() > node) { cursor = 0u64 }
-    while cursor < n && slides[cursor].node.to_u64() < node { cursor += 1u64 }
-    if cursor < n && slides[cursor].node.to_u64() == node {
-        let s = slides[cursor]
-        (s.dx, s.dy, s.fade_y)
-    } else {
-        (0.0, 0.0, 0.0)
-    }
-}
-
 /// Captures text/icon bytes and metadata for live `fade_exit` node `i` into `shown` before the next
 /// rebuild overwrites `decl`. Capacity is pre-reserved by `ensure_sidecars`.
 @budget(max_heap_allocs: 0)
-priv fn snapshot_fade_content(decl: ui.engine.Decl, i: u64, mut icon_ix: u64, mut slide_ix: u64, mut shown: ui.engine.Shown) {
+priv fn snapshot_fade_content(decl: ui.engine.Decl, i: u64, mut icon_ix: u64, mut shown: ui.engine.Shown) {
     let tl = decl.text_len[i]
     let k = decl.kind[i]
     if k is ui.engine.Kind.Text | ui.engine.Kind.Button {
@@ -258,7 +244,6 @@ priv fn snapshot_fade_content(decl: ui.engine.Decl, i: u64, mut icon_ix: u64, mu
         } else { 0u32 }
         let (has_bg, bg_luma) = resolve_fade_backdrop(decl, shown, i, is_btn)
         if has_bg { flags |= FADE_TEXT_BACKDROP }
-        let (slide_dx, slide_dy, slide_fade_y) = find_text_slide(decl.slides, i, mut slide_ix)
         shown.fade_texts.push(FadeText {
             node: i.to_u32()
             byte_off: off
@@ -266,9 +251,6 @@ priv fn snapshot_fade_content(decl: ui.engine.Decl, i: u64, mut icon_ix: u64, mu
             font: decl.font[i]
             flags
             backdrop_luma: bg_luma
-            slide_dx
-            slide_dy
-            slide_fade_y
         })
     } else if tl > 0u32 && k is ui.engine.Kind.Icon {
         let .Some(spec) = find_icon_spec(decl.icons, i, mut icon_ix) else { return }
@@ -378,7 +360,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     let p_stack: [ParentCache; 32] = [ParentCache {}; 32]
     let p_sp: u64 = 0u64
     let fade_icon_ix: u64 = 0u64
-    let fade_slide_ix: u64 = 0u64
     let hover_ix: u64 = std.u64.MAX
     let press_ix: u64 = std.u64.MAX
     let any_hover_fx = false
@@ -455,13 +436,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
                     p_sp = p_sp + 1u64
                 }
             }
-        }
-        if decl.pins.len() != 0u64 {
-            let (sx, sy) = pinned_shift(decl, shown, i)
-            p_dx = p_dx + sx
-            p_rx = p_rx + sx
-            p_dy = p_dy + sy
-            p_ry = p_ry + sy
         }
         if seeded { grow_seed(decl, eph, prev, mut motion, i, l, p_dx, p_dy, p_alpha, t_ns) }
         let dx = if tracked { decl.style_of(i).direction.horizontal(motion.at(id, ui.Prop.X, t_ns).x) } else { 0.0 }
@@ -579,7 +553,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
         }
         if next_fade && is_ghostable_kind(decl.kind[i]) {
             shown.fade_exit_count = shown.fade_exit_count + 1u64
-            snapshot_fade_content(decl, i, mut fade_icon_ix, mut fade_slide_ix, mut shown)
+            snapshot_fade_content(decl, i, mut fade_icon_ix, mut shown)
         }
     }
     place_scrollers(decl, laid, eph, t_ns, mut shown)

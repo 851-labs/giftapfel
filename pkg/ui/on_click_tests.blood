@@ -449,7 +449,7 @@ test "sibling scoped modifiers after a closed container target the container and
     w.input_with(mut app, .Key { key: .Right, mods: ui.Mods {} }, post_draw, post_on)
     assert app.keys == 1u64
 
-    // Direct View checks for spring_size, shared, decorative, describe_dialog, and slide_text after closed containers.
+    // Direct View checks for spring_size, shared, decorative and describe_dialog after closed containers.
     let v = ui.View.empty<PostMsg>(240.0, 160.0)
     v.col("outer", ui.Box { w: .Fixed(200.0), h: .Fixed(80.0) }) { mut v =>
         v.rect("child_a", ui.Box { w: .Fixed(60.0), h: .Fixed(20.0) })
@@ -462,7 +462,6 @@ test "sibling scoped modifiers after a closed container target the container and
     v.shared("outer_hero")
     v.decorative()
     v.describe_dialog()
-    assert !v.slide_text(1.0, 0.0, 0.0)
     v.finish_build()
 
     // outer is node 0, child_a is node 1, child_b is node 2.

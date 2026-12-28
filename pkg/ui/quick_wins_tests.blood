@@ -266,13 +266,13 @@ test "checks ui.Theme defaults, ink bytes, and button hover/press fill resolutio
         assert resolve_quad_fill(plain, true, ui.engine.PRESS, th) == pal.border
 
         // Explicit clear button bg stays clear even when hovered or pressed.
-        let clear_st = ui.Style.with_bg(plain, ui.Color.clear())
+        let clear_st = ui.Style { bg: .Some(ui.Color.clear()), ..plain }
         assert resolve_quad_fill(clear_st, true, ui.engine.HOVER, th) == ui.Color.clear()
         assert resolve_quad_fill(clear_st, true, ui.engine.PRESS, th) == ui.Color.clear()
 
         // Explicit Style.bg without hover_bg/pressed_bg stays exact on both buttons and containers.
         let base_c = pal.surface
-        let base_st = ui.Style.with_bg(plain, base_c)
+        let base_st = ui.Style { bg: .Some(base_c), ..plain }
         assert resolve_quad_fill(base_st, true, ui.engine.HOVER, th) == base_c
         assert resolve_quad_fill(base_st, true, ui.engine.PRESS, th) == base_c
         assert resolve_quad_fill(base_st, false, ui.engine.HOVER, th) == base_c
@@ -280,14 +280,14 @@ test "checks ui.Theme defaults, ink bytes, and button hover/press fill resolutio
         // Explicit hover_bg / pressed_bg win on both buttons and containers (pressed falls back to hover_bg).
         let explicit_hov = ui.Color.from_rgb(0x112233u32, 0.8)
         let explicit_prs = ui.Color.from_rgb(0x445566u32, 0.9)
-        let st_both = base_st.with_hover_bg(explicit_hov).with_pressed_bg(explicit_prs)
+        let st_both = ui.Style { hover_bg: .Some(explicit_hov), pressed_bg: .Some(explicit_prs), ..base_st }
         assert resolve_quad_fill(st_both, true, 0u8, th) == base_c
         assert resolve_quad_fill(st_both, true, ui.engine.HOVER, th) == explicit_hov
         assert resolve_quad_fill(st_both, true, ui.engine.PRESS, th) == explicit_prs
         assert resolve_quad_fill(st_both, false, ui.engine.HOVER, th) == explicit_hov
-        let st_hov_only = base_st.with_hover_bg(explicit_hov)
+        let st_hov_only = ui.Style { hover_bg: .Some(explicit_hov), ..base_st }
         assert resolve_quad_fill(st_hov_only, true, ui.engine.PRESS, th) == explicit_hov
-        let st_prs_only = base_st.with_pressed_bg(explicit_prs)
+        let st_prs_only = ui.Style { pressed_bg: .Some(explicit_prs), ..base_st }
         assert resolve_quad_fill(st_prs_only, true, ui.engine.HOVER, th) == base_c
         assert resolve_quad_fill(st_prs_only, true, ui.engine.PRESS, th) == explicit_prs
     }

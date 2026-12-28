@@ -1130,7 +1130,7 @@ priv fn approx(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
 priv fn run_justify(horizontal: bool, justify: ui.Justify, count: u64, gap: f32) -> Vec<f32> {
     let v = ui.View.new<Msg>(16u64, 200.0, 200.0)
     v.begin()
-    let b = ui.Box.fixed(200.0, 200.0).with_gap(gap).with_justify(justify)
+    let b = ui.Box { gap: gap, justify: justify, ..ui.Box.fixed(200.0, 200.0) }
     if horizontal {
         v.row("root", b, |mut v| {
             for k in 0u64..count {
@@ -1200,34 +1200,34 @@ test "Justify covers all 6 modes for 0..=3 children with and without gap in Row 
     let v = ui.View.new<Msg>(32u64, 100.0, 200.0)
     v.begin()
     v.col("root", ui.Box.fixed(100.0, 200.0), |mut v| {
-        v.row("over_c", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.Center), |mut v| {
+        v.row("over_c", ui.Box { justify: ui.Justify.Center, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.row("over_e", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.End), |mut v| {
+        v.row("over_e", ui.Box { justify: ui.Justify.End, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.col("over_col_e", ui.Box.fixed(50.0, 20.0).with_gap(10.0).with_justify(ui.Justify.End), |mut v| {
+        v.col("over_col_e", ui.Box { gap: 10.0, justify: ui.Justify.End, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
             v.col("a", ui.Box.fixed(50.0, 30.0), |mut _v| {})
             v.col("b", ui.Box.fixed(50.0, 30.0), |mut _v| {})
         })
-        v.col("over_col_c", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.Center), |mut v| {
+        v.col("over_col_c", ui.Box { justify: ui.Justify.Center, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
             v.col("a", ui.Box.fixed(50.0, 50.0), |mut _v| {})
         })
-        v.row("over_sb", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.SpaceBetween), |mut v| {
+        v.row("over_sb", ui.Box { justify: ui.Justify.SpaceBetween, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.row("over_sa", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.SpaceAround), |mut v| {
+        v.row("over_sa", ui.Box { justify: ui.Justify.SpaceAround, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.row("over_se", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.SpaceEvenly), |mut v| {
+        v.row("over_se", ui.Box { justify: ui.Justify.SpaceEvenly, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.scroll("scr", ui.Box.fixed(100.0, 60.0).with_justify(ui.Justify.End), |mut v| {
+        v.scroll("scr", ui.Box { justify: ui.Justify.End, ..ui.Box.fixed(100.0, 60.0) }, |mut v| {
             v.col("item", ui.Box.fixed(100.0, 20.0), |mut _v| {})
         })
     })
@@ -1261,31 +1261,31 @@ test "min/max layout bounds clamp intrinsic and assigned sizes, wrap text at max
     v.begin()
     v.col("root", ui.Box.fixed(400.0, 400.0), |mut v| {
         // Basic min/max on Fixed and Hug, plus min > max (min wins) and non-positive/non-finite ignored.
-        v.col("floor", ui.Box.fixed(20.0, 10.0).with_min(60.0, 30.0), |mut _v| {})
-        v.col("ceil", ui.Box.fixed(200.0, 120.0).with_max(80.0, 40.0), |mut _v| {})
-        v.col("min_wins", ui.Box.fixed(50.0, 150.0).with_min(110.0, 90.0).with_max(70.0, 40.0), |mut _v| {})
-        v.col("ignored", ui.Box.fixed(55.0, 25.0).with_min(nan, ninf).with_max(-1.0, pinf), |mut _v| {})
+        v.col("floor", ui.Box { min_w: 60.0, min_h: 30.0, ..ui.Box.fixed(20.0, 10.0) }, |mut _v| {})
+        v.col("ceil", ui.Box { max_w: 80.0, max_h: 40.0, ..ui.Box.fixed(200.0, 120.0) }, |mut _v| {})
+        v.col("min_wins", ui.Box { min_w: 110.0, min_h: 90.0, max_w: 70.0, max_h: 40.0, ..ui.Box.fixed(50.0, 150.0) }, |mut _v| {})
+        v.col("ignored", ui.Box { min_w: nan, min_h: ninf, max_w: -1.0, max_h: pinf, ..ui.Box.fixed(55.0, 25.0) }, |mut _v| {})
         // Text with Hug width wraps at its own max_w (40 pt -> 3 lines of "hello world" / "b").
         v.text_box("wrap_txt", "hello world\nb", .Hug, .Hug, ui.StyleId.none())
         v.decl.max_w[v.decl.len() - 1] = 40.0
         // Text inside a padded Hug container capped by max_w also wraps inside inner width.
         let wrap_box_st = v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0) })
-        v.col("wrap_box", ui.Box.hug().with_style(wrap_box_st).with_max(50.0, 0.0), |mut v| {
+        v.col("wrap_box", ui.Box { w: .Hug, h: .Hug, style: wrap_box_st, max_w: 50.0, max_h: 0.0 }, |mut v| {
             v.text_box("inner", "hello world", .Hug, .Hug, ui.StyleId.none())
         })
         // Fill sibling hits max_w: leftover space redistributes to unconstrained Fill sibling.
         v.row("redist", ui.Box.fixed(200.0, 20.0), |mut v| {
-            v.col("capped", ui.Box.fill().with_max(50.0, 0.0), |mut _v| {})
+            v.col("capped", ui.Box { max_w: 50.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
             v.col("free", ui.Box.fill(), |mut _v| {})
         })
         // All Fill siblings hit max_w: leftover slack flows to Justify.
-        v.row("slack_row", ui.Box.fixed(200.0, 20.0).with_justify(ui.Justify.SpaceBetween), |mut v| {
-            v.col("l", ui.Box.fill().with_max(40.0, 0.0), |mut _v| {})
-            v.col("r", ui.Box.fill().with_max(60.0, 0.0), |mut _v| {})
+        v.row("slack_row", ui.Box { justify: ui.Justify.SpaceBetween, ..ui.Box.fixed(200.0, 20.0) }, |mut v| {
+            v.col("l", ui.Box { max_w: 40.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
+            v.col("r", ui.Box { max_w: 60.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
         })
         // Col Fill redistribution and max_h leaving slack for Justify.End.
-        v.col("slack_col", ui.Box.fixed(100.0, 100.0).with_justify(ui.Justify.End), |mut v| {
-            v.col("c", ui.Box.fill().with_max(0.0, 30.0), |mut _v| {})
+        v.col("slack_col", ui.Box { justify: ui.Justify.End, ..ui.Box.fixed(100.0, 100.0) }, |mut v| {
+            v.col("c", ui.Box { max_w: 0.0, max_h: 30.0, ..ui.Box.fill() }, |mut _v| {})
         })
     })
     let laid = ui.engine.Laid.new(64u64)
@@ -1324,13 +1324,13 @@ test "min/max layout bounds clamp intrinsic and assigned sizes, wrap text at max
     let v2 = ui.View.new<Msg>(32u64, 500.0, 500.0)
     v2.begin()
     let pad2_st = v2.style(ui.Style { pad: ui.Insets.xy(2.0, 0.0) })
-    v2.col("r2", ui.Box.fill().with_max(200.0, 260.0), |mut v| {
+    v2.col("r2", ui.Box { max_w: 200.0, max_h: 260.0, ..ui.Box.fill() }, |mut v| {
         v.row("min_redist", ui.Box.fixed(200.0, 20.0), |mut v| {
-            v.col("big", ui.Box.fill().with_min(140.0, 0.0), |mut _v| {})
+            v.col("big", ui.Box { min_w: 140.0, min_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
             v.col("small", ui.Box.fill(), |mut _v| {})
         })
         v.col("col_redist", ui.Box.fixed(100.0, 200.0), |mut v| {
-            v.col("top", ui.Box.fill().with_max(0.0, 50.0), |mut _v| {})
+            v.col("top", ui.Box { max_w: 0.0, max_h: 50.0, ..ui.Box.fill() }, |mut _v| {})
             v.col("bot", ui.Box.fill(), |mut _v| {})
         })
         v.text_box("ulp_ok", "delta", .Hug, .Hug, pad2_st)
@@ -1522,11 +1522,11 @@ test "row Hug slack stays in f64 and rounds room down without overflow or starva
             for k in 0..9 { hug_item(mut v, "s$k", 1920.0, 0.0) }
             hug_item(mut v, "f", 1920.0, 128.0)
         }
-        v.row("r960_c", ui.Box.fixed(960.0, 20.0).with_justify(.Center)) { mut v =>
+        v.row("r960_c", ui.Box { justify: .Center, ..ui.Box.fixed(960.0, 20.0) }) { mut v =>
             for k in 0..11 { hug_item(mut v, "s$k", 1920.0, 0.0) }
             hug_item(mut v, "f", 1920.0, 200.0)
         }
-        v.row("end_big", ui.Box.fixed(100.0, 20.0).with_justify(.End)) { mut v =>
+        v.row("end_big", ui.Box { justify: .End, ..ui.Box.fixed(100.0, 20.0) }) { mut v =>
             v.spacer("a", .Fixed(1.0), .Fixed(10.0))
             v.spacer("b", .Fixed(67108864.0), .Fixed(10.0))
             v.spacer("c", .Fixed(8.0), .Fixed(10.0))
@@ -1623,7 +1623,7 @@ test "Row Align.Baseline centers the baseline group vertically inside a taller F
     let v = ui.View.new<Msg>(16u64, 300.0, 200.0)
     v.begin()
     v.col("root", ui.Box.fixed(300.0, 200.0), |mut v| {
-        v.row("tall", ui.Box.fixed(200.0, 60.0).with_align(ui.Align.Baseline).with_gap(6.0), |mut v| {
+        v.row("tall", ui.Box { align: ui.Align.Baseline, gap: 6.0, ..ui.Box.fixed(200.0, 60.0) }, |mut v| {
             // OutlineText: scale 2.0 -> h 32, base 24; body -> h 16, base 12. Group = 24 + 8 = 32.
             let big_st = v.style(ui.Style { font: ui.Font { scale: 2.0 } })
             v.text("big", "Title", big_st)
@@ -1653,11 +1653,11 @@ priv fn warm_justify_and_bounds(decl: ui.engine.Decl, mut laid: ui.engine.Laid) 
 test "warm layout with Justify and min/max bounds allocates zero bytes on the heap" {
     let v = ui.View.new<Msg>(32u64, 240.0, 160.0)
     v.begin()
-    v.col("root", ui.Box.fill().with_gap(8.0).with_justify(ui.Justify.SpaceEvenly), |mut v| {
-        v.row("r", ui.Box.row(6.0).with_justify(ui.Justify.Center).with_max(300.0, 0.0), |mut v| {
-            v.col("a", ui.Box.fill().with_min(40.0, 20.0).with_max(80.0, 0.0), |mut _v| {})
-            v.col("b", ui.Box.fill().with_max(90.0, 20.0), |mut _v| {})
-            v.col("c", ui.Box.fill().with_max(70.0, 20.0), |mut _v| {})
+    v.col("root", ui.Box { gap: 8.0, justify: ui.Justify.SpaceEvenly, ..ui.Box.fill() }, |mut v| {
+        v.row("r", ui.Box { justify: ui.Justify.Center, max_w: 300.0, max_h: 0.0, ..ui.Box.row(6.0) }, |mut v| {
+            v.col("a", ui.Box { min_w: 40.0, min_h: 20.0, max_w: 80.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
+            v.col("b", ui.Box { max_w: 90.0, max_h: 20.0, ..ui.Box.fill() }, |mut _v| {})
+            v.col("c", ui.Box { max_w: 70.0, max_h: 20.0, ..ui.Box.fill() }, |mut _v| {})
         })
         v.text_box("t", "some wrapping text", .Hug, .Hug, ui.StyleId.none())
         v.decl.max_w[v.decl.len() - 1] = 60.0
@@ -1687,7 +1687,7 @@ test "resolved_base for bordered Scroll and List matches grow_h inset_span" {
     let fill_st = v.style(ui.Style { border_w: 4.0 })
     let at = ui.ListAt { first: 0u64, end: 1u64, anchor: 0u64, top: 0.0, sticky: .None, count: 1u64 }
     v.col("root", ui.Box.fixed(300.0, 200.0), |mut v| {
-        v.row("brow", ui.Box.row(4.0).with_align(ui.Align.Baseline), |mut v| {
+        v.row("brow", ui.Box { align: ui.Align.Baseline, ..ui.Box.row(4.0) }, |mut v| {
             v.text("ref", "Ref", ui.StyleId.none())
             v.scroll("sc", ui.Box { w: .Fixed(80.0), h: .Fixed(40.0), style: sc_st }, |mut v| {
                 v.text_box("t", "Row", .Fill, .Fixed(16.0), ui.StyleId.none())

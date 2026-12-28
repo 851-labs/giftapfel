@@ -104,7 +104,6 @@ priv fn contract_surface_app_draw(s: ContractSurfaceApp, mut v: ui.View<u64>) {
             fill: ui.Color.srgb(255u8, 255u8, 255u8, 1.0),
         })
         v.text("lbl", "abcd", ui.StyleId.none())
-        let _ = v.slide_text(1.5, -0.5, 2.0)
         let sq_st = v.style(ui.Style {
             squircle: true, overlay: true, blocks_input: false,
             radius: 8.0, bg: .Some(ui.Color.srgb(20u8, 40u8, 80u8, 0.9)),
@@ -156,7 +155,7 @@ test "phase0: injectable TextSystem, HostText.headless, FontMetrics, and resolve
     assert m1.w == m2.w && m1.h == 14.25
 }
 
-test "phase0: icons, paint_rect, shared, spring_size, slide_text, tri, canvas, flags, and surface lifecycle" {
+test "phase0: icons, paint_rect, shared, spring_size, tri, canvas, flags, and surface lifecycle" {
     let sh = ui.FakeShell {}
     let app = ContractSurfaceApp { show_surface: true, surface_x: 0.0 }
     let w = ui.Scene.open<u64>(32, 320.0, 240.0)
@@ -166,7 +165,6 @@ test "phase0: icons, paint_rect, shared, spring_size, slide_text, tri, canvas, f
 
     assert w.slab.v.decl.shares.len() == 1u64
     assert w.slab.v.decl.sprung.len() == 1u64
-    assert w.slab.v.decl.slides.len() == 1u64
     assert w.slab.v.decl.paints.len() == 1u64
     assert w.slab.v.decl.canvases.len() == 1u64
     assert w.slab.v.decl.tris.len() == 1u64
@@ -393,5 +391,5 @@ test "phase0: core struct sizes remain pinned" {
     assert std.mem.size_of<ui.Box>() == 64u64
     assert std.mem.size_of<ui.StyleId>() == 4u64
     assert std.mem.size_of<ui.ImeCursor>() == 32u64
-    assert std.mem.size_of<ui.Style>() == 448u64
+    assert std.mem.size_of<ui.Style>() == 440u64
 }

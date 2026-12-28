@@ -160,12 +160,12 @@ priv fn full_window_modal_app_draw(s: FullWindowModalApp, mut v: ui.View<A11yMsg
             v.button_box("bg_btn", "Background", ui.Sizing.Fixed { pt: 120.0 }, ui.Sizing.Fixed { pt: 28.0 }, ui.StyleId.none(), A11yMsg.Nop)
         })
         let modal_st = v.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().surface) })
-        v.col("modal", ui.Box.with_style(ui.Box.fill(), modal_st), |mut v| {
+        v.col("modal", ui.Box { style: modal_st, ..ui.Box.fill() }, |mut v| {
             v.button_box("confirm", "Confirm", ui.Sizing.Fixed { pt: 120.0 }, ui.Sizing.Fixed { pt: 28.0 }, ui.StyleId.none(), A11yMsg.Nop)
         })
         if s.second_modal {
             let top_modal_st = v.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().surface) })
-            v.col("top_modal", ui.Box.with_style(ui.Box.fill(), top_modal_st), |mut v| {
+            v.col("top_modal", ui.Box { style: top_modal_st, ..ui.Box.fill() }, |mut v| {
                 v.button_box("top_confirm", "Top Confirm", ui.Sizing.Fixed { pt: 120.0 }, ui.Sizing.Fixed { pt: 28.0 }, ui.StyleId.none(), A11yMsg.Nop)
             })
         }
@@ -258,7 +258,7 @@ priv fn modal_scroll_list_app_draw(s: ModalScrollListApp, mut v: ui.View<A11yMsg
         }
         if s.full_modal {
             let full_st = v.style(ui.Style { overlay: true, bg: .Some(ui.Theme.dark().surface) })
-            v.col("modal", ui.Box.with_style(ui.Box.fill(), full_st), |mut v| {
+            v.col("modal", ui.Box { style: full_st, ..ui.Box.fill() }, |mut v| {
                 v.button_box("confirm", "Confirm", ui.Sizing.Fixed { pt: 120.0 }, ui.Sizing.Fixed { pt: 28.0 }, ui.StyleId.none(), A11yMsg.Nop)
             })
         }

@@ -344,12 +344,9 @@ test "Window stages projected overlay hit rects for decorative, floating-pill, c
     assert mr[0u64] == 0.0 && mr[1u64] == 0.0 && mr[2u64] == 300.0 && mr[3u64] == 200.0
     sh.overlay_hits_dirty = false
 
-    // Deferred encode updates staged overlay hits on Window.encode.
     provide { ui.WindowHost } {
         ui.dispatch_with(mut w, mut app, .Set { mode: 0 }, ov_hit_app_draw, ov_hit_app_on)
-        let k = w.step_host_with_deferred(app, mut sh, ov_hit_app_draw)
-        assert sh.overlay_hits.len() == 1u64 && sh.overlay_hits_blocking == 1u64
-        sh.encode(w, k)
+        let _ = w.step_host_with(app, mut sh, ov_hit_app_draw)
         assert sh.overlay_hits.len() == 0u64 && sh.overlay_hits_blocking == 0u64 && sh.overlay_hits_dirty
     }
 }

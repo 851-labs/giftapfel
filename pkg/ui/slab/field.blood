@@ -848,7 +848,7 @@ pub fn sync_field_clipboard_in<Msg>(mut w: ui.Scene<Msg>, host: u64, ev: ui.engi
         .Copy | .Cut => {
             match single {
                 .Some(f) => { w.host_clip = host_write_selection(mut w, host, f.id) }
-                .None => if !text_input_copies(w) {
+                .None => {
                     w.host_clip = .Rejected
                     if text_input_selection(w) is .Some(text) && host_clipboard_write(host, text) {
                         w.clipboard = move text
@@ -868,8 +868,7 @@ pub fn sync_field_clipboard_out<Msg>(mut w: ui.Scene<Msg>, host: u64) needs { ui
     w.host_clip = .Local
     if w.clipboard_dirty {
         w.clipboard_dirty = false
-        let taken = host == 0u64 || w.clipboard.len == 0u64 || host_clipboard_write(host, w.clipboard)
-        settle_cut(mut w, taken)
+        if host != 0u64 && w.clipboard.len > 0u64 { let _ = host_clipboard_write(host, w.clipboard) }
     }
     if !w.wants_clipboard.is_empty() {
         settle_read(mut w, if host == 0u64 { w.clipboard.clone() } else { host_clipboard_read(host) ?? "" })
@@ -884,12 +883,6 @@ fn settle_read<Msg>(mut w: ui.Scene<Msg>, move text: str) {
         w.later.push(ui.engine.Later<Msg> { due_ns: w.now_ns, msg: move msg })
     }
 }
-/// Sends the message of `Cmds.cut_text`, before the next input, or drops it if the clipboard didn't take the text.
-fn settle_cut<Msg>(mut w: ui.Scene<Msg>, taken: bool) {
-    let msg = try { w.cut.pop()? } catch { NotFound {} => { return } }
-    if taken { w.later.push(ui.engine.Later<Msg> { due_ns: w.now_ns, msg: move msg }) }
-}
-
 fn field_copy<Msg>(mut w: ui.Scene<Msg>, field: ui.Id) -> bool {
     let gate = w.host_clip
     w.host_clip = .Local

@@ -943,29 +943,29 @@ test "OpacityWindow maps presence opacity, guards degenerate bounds, and interns
     v.begin()
     let base = ui.Style.plain()
     assert base.opacity_window == full
-    let a = v.style(base.with_opacity_window(ui.OpacityWindow.new(0.45, 1.0)))
-    let b = v.style(base.with_opacity_window(ui.OpacityWindow.new(0.2, 0.8)))
+    let a = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, 1.0), ..base })
+    let b = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.2, 0.8), ..base })
     let plain = v.style(base)
     assert !a.is_none() && !b.is_none() && a != b && a != plain && b != plain
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(nan_bits, 1.0))).is_none()
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(0.45, nan_bits))).is_none()
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(0.45, pinf))).is_none()
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(pinf, 1.0))).is_none()
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(ninf, 1.0))).is_none()
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(0.2, ninf))).is_none()
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(-0.5, 1.5))).is_none()
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(-0.0, 1.0))).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..base }).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, nan_bits), ..base }).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, pinf), ..base }).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(pinf, 1.0), ..base }).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(ninf, 1.0), ..base }).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.2, ninf), ..base }).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(-0.5, 1.5), ..base }).is_none()
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(-0.0, 1.0), ..base }).is_none()
     let before_len = v.decl.styles.len()
-    let nan_id_1 = v.style(base.with_opacity_window(ui.OpacityWindow.new(nan_bits, 1.0)))
-    let nan_id_2 = v.style(base.with_opacity_window(ui.OpacityWindow.new(nan_bits, 1.0)))
+    let nan_id_1 = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..base })
+    let nan_id_2 = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..base })
     assert nan_id_1.is_none() && nan_id_2.is_none() && v.decl.styles.len() == before_len
-    let non_plain = base.with_opacity(0.5)
+    let non_plain = ui.Style { opacity: 0.5, ..base }
     let np_clean = v.style(non_plain)
     let np_before = v.decl.styles.len()
-    let np_nan = v.style(non_plain.with_opacity_window(ui.OpacityWindow.new(nan_bits, 1.0)))
+    let np_nan = v.style(ui.Style { opacity_window: ui.OpacityWindow.new(nan_bits, 1.0), ..non_plain })
     assert np_nan == np_clean && !np_nan.is_none() && v.decl.styles.len() == np_before
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(0.8, 0.2))) == v.style(base.with_opacity_window(ui.OpacityWindow.new(0.8, 0.8)))
-    assert v.style(base.with_opacity_window(ui.OpacityWindow.new(0.45, 1.5))) == v.style(base.with_opacity_window(ui.OpacityWindow.new(0.45, 1.0)))
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.8, 0.2), ..base }) == v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.8, 0.8), ..base })
+    assert v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, 1.5), ..base }) == v.style(ui.Style { opacity_window: ui.OpacityWindow.new(0.45, 1.0), ..base })
 }
 
 namespace ui

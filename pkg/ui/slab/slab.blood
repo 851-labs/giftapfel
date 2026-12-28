@@ -461,31 +461,6 @@ pub struct Style {
 @budget(max_heap_allocs: 0)
 pub fn Style.plain() -> ui.Style { ui.Style {} }
 
-@budget(max_heap_allocs: 0)
-pub fn Style.with_bg(s: ui.Style, bg: ui.Color) -> ui.Style { ui.Style { bg: .Some(bg), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_hover_bg(s: ui.Style, hover_bg: ui.Color) -> ui.Style { ui.Style { hover_bg: .Some(hover_bg), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_pressed_bg(s: ui.Style, pressed_bg: ui.Color) -> ui.Style { ui.Style { pressed_bg: .Some(pressed_bg), ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_pad(s: ui.Style, pad: ui.Insets) -> ui.Style { ui.Style { pad, ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_border(s: ui.Style, w: f32, c: ui.Color) -> ui.Style {
-    ui.Style { border_w: w, border: .Some(c), ..s }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_opacity(s: ui.Style, opacity: f32) -> ui.Style { ui.Style { opacity, ..s } }
-
-@budget(max_heap_allocs: 0)
-pub fn Style.with_opacity_window(s: ui.Style, window: ui.OpacityWindow) -> ui.Style {
-    ui.Style { opacity_window: window, ..s }
-}
-
 /// Opaque 4-byte handle to a deduplicated `ui.Style` in the current frame's `Decl.styles` palette.
 /// `StyleId.none()` (`raw == 0`) refers to slot 0 (`Style.plain()`). Valid only for the frame
 /// whose `View` interned it via `View.style` (or `Scene.intern_style`).
@@ -546,9 +521,6 @@ pub struct Box {
 pub fn Box.fill() -> ui.Box { ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill } }
 
 @budget(max_heap_allocs: 0)
-pub fn Box.hug() -> ui.Box { ui.Box { w: ui.Sizing.Hug, h: ui.Sizing.Hug } }
-
-@budget(max_heap_allocs: 0)
 pub fn Box.fixed(w: f32, h: f32) -> ui.Box {
     ui.Box { w: ui.Sizing.Fixed { pt: w }, h: ui.Sizing.Fixed { pt: h } }
 }
@@ -558,60 +530,6 @@ pub fn Box.row(gap: f32) -> ui.Box { ui.Box { h: ui.Sizing.Hug, gap, align: ui.A
 
 @budget(max_heap_allocs: 0)
 pub fn Box.col(gap: f32) -> ui.Box { ui.Box { h: ui.Sizing.Hug, gap } }
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_gap(b: ui.Box, gap: f32) -> ui.Box {
-    ui.Box {
-        style: b.style, w: b.w, h: b.h, gap,
-        min_w: b.min_w, max_w: b.max_w, min_h: b.min_h, max_h: b.max_h,
-        align: b.align, justify: b.justify, snap: b.snap, pad: b.pad,
-    }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_align(b: ui.Box, a: ui.Align) -> ui.Box {
-    ui.Box {
-        style: b.style, w: b.w, h: b.h, gap: b.gap,
-        min_w: b.min_w, max_w: b.max_w, min_h: b.min_h, max_h: b.max_h,
-        align: a, justify: b.justify, snap: b.snap, pad: b.pad,
-    }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_justify(b: ui.Box, justify: ui.Justify) -> ui.Box {
-    ui.Box {
-        style: b.style, w: b.w, h: b.h, gap: b.gap,
-        min_w: b.min_w, max_w: b.max_w, min_h: b.min_h, max_h: b.max_h,
-        align: b.align, justify, snap: b.snap, pad: b.pad,
-    }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_min(b: ui.Box, w: f32, h: f32) -> ui.Box {
-    ui.Box {
-        style: b.style, w: b.w, h: b.h, gap: b.gap,
-        min_w: w, max_w: b.max_w, min_h: h, max_h: b.max_h,
-        align: b.align, justify: b.justify, snap: b.snap, pad: b.pad,
-    }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_max(b: ui.Box, w: f32, h: f32) -> ui.Box {
-    ui.Box {
-        style: b.style, w: b.w, h: b.h, gap: b.gap,
-        min_w: b.min_w, max_w: w, min_h: b.min_h, max_h: h,
-        align: b.align, justify: b.justify, snap: b.snap, pad: b.pad,
-    }
-}
-
-@budget(max_heap_allocs: 0)
-pub fn Box.with_style(b: ui.Box, s: ui.StyleId) -> ui.Box {
-    ui.Box {
-        style: s, w: b.w, h: b.h, gap: b.gap,
-        min_w: b.min_w, max_w: b.max_w, min_h: b.min_h, max_h: b.max_h,
-        align: b.align, justify: b.justify, snap: b.snap, pad: b.pad,
-    }
-}
 
 namespace ui.engine
 
@@ -857,14 +775,8 @@ pub struct Decl {
     lists: Vec<ui.ListAt>
     shares: Vec<ui.engine.Share>
     marks: Vec<ui.engine.Mark>
-    slides: Vec<ui.engine.TextSlide>
     paints: Vec<ui.engine.PaintAt> = []
     paint_texts: Vec<ui.engine.PaintTextAt> = []
-    /// What `View.place_of` asked for, what `Scene` found, and the panels beside an anchor (`anchor.blood`).
-    asks: Vec<ui.Id> = []
-    places: Vec<ui.engine.PlaceAt> = []
-    pins: Vec<ui.engine.Pin> = []
-    outside: Vec<ui.engine.Outside> = []
     /// What the focused node is in, for `View.focus_within`.
     focus_trail: Vec<ui.Id> = []
     pointer_x: f32 = -1.0
@@ -945,7 +857,6 @@ pub fn Decl.new(cap: u64) -> ui.engine.Decl {
         lists: Vec.with_capacity<ui.ListAt>(sub_cap(cap, 16u64, cap / 4u64))
         shares: Vec.with_capacity<ui.engine.Share>(sub_cap(cap, 16u64, cap))
         marks: Vec.with_capacity<ui.engine.Mark>(cap)
-        slides: Vec.new<ui.engine.TextSlide>()
         paints: Vec.new<ui.engine.PaintAt>()
         paint_texts: Vec.new<ui.engine.PaintTextAt>()
         canvases: Vec.new<ui.canvas.Rec>()
@@ -1054,12 +965,8 @@ pub fn Decl.clear(mut d: ui.engine.Decl) {
     d.lists.clear()
     d.shares.clear()
     d.marks.clear()
-    d.slides.clear()
     d.paints.clear()
     d.paint_texts.clear()
-    d.asks.clear()
-    d.pins.clear()
-    d.outside.clear()
     d.inputs.clear()
     d.text_spots.clear()
     d.styles.clear()
@@ -1274,8 +1181,6 @@ pub struct Shown {
     /// True when any live node in this committed frame declares `hover_opacity`, `pressed_opacity`, or `inherit_hover`.
     has_hover_effects: bool = false
     cancel_ime: bool = false
-    /// Every key comes to a `View.any_key` or `View.hold_keys` that no dialog covers.
-    holds_keys: bool = false
     moving: bool = false
     /// A sprung scroll is still settling, whatever any other track is doing.
     scrolling: bool = false
@@ -1372,7 +1277,6 @@ pub fn Shown.clear(mut s: ui.engine.Shown) {
     s.focus_visible = false
     s.has_hover_effects = false
     s.cancel_ime = false
-    s.holds_keys = false
     s.moving = false
     s.scrolling = false
     s.drifting = .Not

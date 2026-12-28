@@ -64,13 +64,7 @@ namespace ui.engine
 @derive(Eq, Show, Copy)
 pub struct KeyBind {
     key: ui.KeyIn, mods: ui.Mods, msg: u32, id: ui.Id, scope: ui.Id, owner: ui.Id = ui.Id.none()
-    turn: KeyTurn = .Normal
 }
-
-/// When a binding hears a key: after what has the keyboard, before it (`View.key_first`), or before it and
-/// whatever the key is (`View.any_key`). `Hold` hears none and only keeps them in the window (`View.hold_keys`).
-@derive(Eq, Show, Copy)
-pub enum KeyTurn { Normal, First, Any, Hold }
 
 namespace ui
 
@@ -159,8 +153,6 @@ pub struct Scene<Msg> {
     /// `ui.motion` tracks; `motion`, `Cmds.after` timers, and scroll still sample `now_ns`.
     priv clock: ui.motion.Clock = ui.motion.Clock.new(0)
     a11y: ui.engine.Access
-    /// Where the nodes are that `View.place_of` asked about.
-    places: Vec<ui.engine.PlaceAt> = []
     authority: ui.authority.ControlRegistry
     latch: ui.authority.DisplayedLatch
     auto_confirm: bool = true
@@ -188,8 +180,6 @@ pub struct Scene<Msg> {
     clipboard: str
     /// True after a local copy/cut until the next sync_field_clipboard_out flush attempt (not retried on failure without a host change counter).
     clipboard_dirty: bool = false
-    /// What `Cmds.cut_text` sends when the clipboard has taken `clipboard`.
-    cut: Vec<Msg> = []
     /// What `Cmds.read_clipboard` sends once the clipboard was read, and what was in it.
     wants_clipboard: Vec<Msg> = []
     read: str = ""
@@ -594,7 +584,7 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
     let measure_dropped = w.staged_measure_dropped
     w.staged_measure_dropped = false
     if w.staged && !measure_dropped && w.draft.now_ns == w.now_ns && w.draft.vw == w.slab.v.vw && w.draft.vh == w.slab.v.vh
-        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && w.draft.menu_owner == w.menus.owner && w.draft.drop_owner == w.drops.over && w.draft.decl.places == w.places && !w.draft.touch_stale(w.eph)
+        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && w.draft.menu_owner == w.menus.owner && w.draft.drop_owner == w.drops.over && !w.draft.touch_stale(w.eph)
         && !w.draft.measure_stale() && !(w.draft.springs.moving && w.draft.springs.pref != w.motion.pref) {
         swap_draw_target(mut w)
         w.staged = false
@@ -620,7 +610,6 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
         w.slab.v.now_ns = w.now_ns
         w.slab.v.menu_owner = w.menus.owner
         w.slab.v.drop_owner = w.drops.over
-        ui.engine.copy_places(w.places, mut w.slab.v.decl.places)
         w.slab.v.decl.focus_trail = move trail
         w.slab.v.decl.pointer_x = w.eph.pointer_x
         w.slab.v.decl.pointer_y = w.eph.pointer_y
@@ -686,7 +675,6 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
     w.draft.decl.ink = w.slab.v.decl.ink
     w.draft.menu_owner = w.menus.owner
     w.draft.drop_owner = w.drops.over
-    ui.engine.copy_places(w.places, mut w.draft.decl.places)
     ui.fill_trail(w.slab.v.decl, w.eph.focus, mut w.draft.decl.focus_trail)
     w.draft.decl.pointer_x = w.eph.pointer_x
     w.draft.decl.pointer_y = w.eph.pointer_y
@@ -813,7 +801,6 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     w.draft.decl.ink = w.slab.v.decl.ink
     w.draft.menu_owner = w.menus.owner
     w.draft.drop_owner = w.drops.over
-    ui.engine.copy_places(w.places, mut w.draft.decl.places)
     ui.fill_trail(w.slab.v.decl, w.eph.focus, mut w.draft.decl.focus_trail)
     w.draft.decl.pointer_x = w.eph.pointer_x
     w.draft.decl.pointer_y = w.eph.pointer_y
@@ -994,7 +981,6 @@ const STEP_FLAG_NEED_DRAW: u8 = 4u8
 /// Internal to `pkg/ui`: runs the pre-draw prologue of a frame step.
 fn step_begin<Msg, S: ui.engine.Backend>(mut w: ui.Scene<Msg>, mut shell: S) -> StepCtx {
     // A host has answered by now. Without one the scene's own clipboard is all there is.
-    ui.engine.settle_cut(mut w, true)
     if !w.wants_clipboard.is_empty() { ui.engine.settle_read(mut w, w.clipboard.clone()) }
     if !w.routing.preserve_pointer {
         w.routing.pointer_frozen = false
@@ -1218,7 +1204,7 @@ priv fn decl_style_sig(d: ui.engine.Decl) -> u64 {
     h = mix_decl(h, d.bytes.len())
     h = mix_decl(h, d.shares.len() ^ (d.canvases.len() << 32u64))
     h = mix_decl(h, d.strokes.len() ^ (d.surfaces.len() << 32u64))
-    h = mix_decl(h, d.tris.len() ^ (d.slides.len() << 32u64))
+    h = mix_decl(h, d.tris.len())
     h = mix_decl(h, d.paints.len())
     h = mix_decl(h, d.paint_texts.len())
     h = mix_decl(h, d.images.len() ^ (d.icons.len() << 32u64))
@@ -1492,7 +1478,6 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
             w.last_projects_paint = projects_paint
         }
         w.slab.ran.push(ui.engine.Phase.Paint)
-        w.slab.shown.holds_keys = w.routing.staged.holds_keys(w.slab.v.decl)
         ui.engine.Backend.present(mut shell, w.slab.v.decl, w.slab.shown, w.slab.out, kind)
         w.eph.cancel_ime = false
         if w.auto_confirm {
@@ -1523,7 +1508,6 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
         w.slab.ran.push(ui.engine.Phase.Present)
         w.motion.sweep(w.now_ns)
         w.shown_ns = w.now_ns
-        w.refresh_places()
     }
     send_told(mut w)
     w.frames = w.frames + 1
@@ -1642,8 +1626,6 @@ fn dispatch_commit<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
     if !sink.copied.is_empty() {
         w.clipboard = std.mem.replace(mut sink.copied, "")
         w.clipboard_dirty = true
-        w.cut = move sink.taken
-        sink.taken = []
     }
     // Until the message that asked for it has come.
     w.read = std.mem.replace(mut sink.pasted, "")
@@ -2096,16 +2078,6 @@ priv fn make_pos_ev(move kind: ui.InputKind, x: f32, y: f32, rect: ui.Rect, mods
 
 priv fn make_focus_ev(move kind: ui.InputKind, rect: ui.Rect, mods: ui.Mods, time_ns: u64) -> ui.InputEvent {
     ui.InputEvent { kind: move kind, x: 0.0, y: 0.0, rect, mods, time_ns }
-}
-
-/// The key that types `text`, if it is a single letter.
-priv fn one_key(text: str) -> Option<ui.KeyIn> {
-    let found: Option<ui.KeyIn> = .None
-    for ch in text.chars() {
-        if found is .Some(_) { return .None }
-        found = .Some(if ch == ' ' { ui.KeyIn.Space } else { ui.KeyIn.Char { ch } })
-    }
-    found
 }
 
 priv fn focused_input_target<Msg>(w: ui.Scene<Msg>) -> Option<(InputTarget, ui.Rect)> {
@@ -2631,7 +2603,7 @@ fn route_input_after_prefix<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<
             apply_input_plan(mut d, mut w, move plan)
         }
         ui.Input.Key { key, mods } => {
-            let taken = ui.bound_early_key_slot(w, key, mods) is .Some(_) || ui.bound_owned_key_slot(w, key, mods) is .Some(_)
+            let taken = ui.bound_owned_key_slot(w, key, mods) is .Some(_)
             if !taken {
                 if focused_input_target(w) is .Some((tgt, rect)) {
                     let meta = d.input_meta
@@ -2778,11 +2750,6 @@ fn InputDriver.begin_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
 }
 
 fn InputDriver.begin_input_with_meta<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, serial: u64, meta: InputMeta) -> (InputDriver, Pump<Msg>) {
-    // A letter that an editor's input method let through, although the window waits for a key.
-    if ev is ui.Input.Commit { text, composed: false } && one_key(text) is .Some(key)
-        && ui.bound_early_key_slot(w, key, ui.Mods {}) is .Some(_) {
-        return InputDriver.start_input(mut w, .Key { key, mods: ui.Mods {} }, serial, meta)
-    }
     match finish_marked(mut w, ev, serial, meta) {
         .Some(begun) => move begun
         .None => InputDriver.start_input(mut w, ev, serial, meta)
@@ -2840,12 +2807,6 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
     }
     match ev {
         ui.Input.Down { x, y } => {
-            if w.pressed_outside(x, y, meta.button is .Left) is .Some(panel) && w.input_rect_for(panel.bits) is .Some(rect) {
-                w.input_stashed = .Some(clone_input(ev))
-                d.input_flags = d.input_flags | INP_RESUME_STASHED
-                let p = start_probe(mut d, mut w, panel.bits, .NotifyOnly, make_focus_ev(.Outside, rect, meta.mods, meta.time_ns))
-                return (move d, move p)
-            }
             w.capture_hover_path(x, y)
             d.check_ancestors = .Some((x, y))
             if w.eph.input_grip is .Some(old) {
@@ -3914,7 +3875,6 @@ fn bound_owned_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u
     let entries = w.bindings[b].keys
     if layers.len() != entries.len() { return .None }
     let focus = w.eph.focus
-    if key is .Escape && w.beside_panel(focus) { return .None }
     let focus_occluded = !focus.is_none() && w.routing.displayed.is_occluded(focus)
     let stamp = w.latch.routes().stamp
     for i in 0..entries.len() {
@@ -3932,16 +3892,9 @@ fn bound_owned_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u
     .None
 }
 
-/// The binding that hears the key before what has the keyboard does: one for this key, then one for any.
-@budget(max_heap_allocs: 0)
-fn bound_early_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u64, u32)> {
-    if bound_scope_key_slot(w, key, mods, .First) is .Some(slot) { return .Some(slot) }
-    bound_scope_key_slot(w, key, mods, .Any)
-}
-
 @budget(max_heap_allocs: 0)
 priv fn bound_scope_key_slot<Msg>(
-    w: Scene<Msg>, key: KeyIn, mods: Mods, turn: ui.engine.KeyTurn
+    w: Scene<Msg>, key: KeyIn, mods: Mods
 ) -> Option<(u64, u32)> {
     let .Some(b) = w.routing.displayed.block else { return .None }
     let top_modal = w.routing.displayed.top_modal
@@ -3953,8 +3906,7 @@ priv fn bound_scope_key_slot<Msg>(
     let best_base: Option<u32> = .None
     for i in 0..entries.len() {
         let k = entries[i]
-        if k.binding.turn != turn { continue }
-        if !(turn is .Any) && (k.binding.key != key || k.binding.mods != mods) { continue }
+        if k.binding.key != key || k.binding.mods != mods { continue }
         // A disabled or later duplicate-id binding never shadows another binding or the default.
         let .Some(target) = k.target else { continue }
         let layer = layers[i]
@@ -4034,9 +3986,8 @@ priv fn plain_field_key(key: ui.KeyIn, mods: ui.Mods) -> bool {
 namespace ui
 
 fn bound_key_slot<Msg>(w: Scene<Msg>, key: KeyIn, mods: Mods) -> Option<(u64, u32)> {
-    if bound_early_key_slot(w, key, mods) is .Some(slot) { return .Some(slot) }
     if bound_owned_key_slot(w, key, mods) is .Some(slot) { return .Some(slot) }
-    let slot = bound_scope_key_slot(w, key, mods, .Normal)?
+    let slot = bound_scope_key_slot(w, key, mods)?
     if ui.engine.focused_field_claims_key(w, key, mods) { return .None }
     .Some(slot)
 }
@@ -4085,7 +4036,7 @@ priv fn needs_field_refresh<Msg>(w: ui.Scene<Msg>) -> bool {
 
 priv fn needs_key_refresh<Msg>(w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -> bool {
     let .Some(field) = stale_confirmed_caret(w) else { return false }
-    if bound_early_key_slot(w, key, mods) is .Some || bound_owned_key_slot(w, key, mods) is .Some { return false }
+    if bound_owned_key_slot(w, key, mods) is .Some { return false }
     let edit = ui.edit_key(key, mods)
     if w.field_route(field) is .Some {
         return !(edit is .Pass) || ui.engine.plain_field_key(key, mods)
@@ -4093,7 +4044,7 @@ priv fn needs_key_refresh<Msg>(w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods) -
         return false
     }
     if ui.engine.current_span(w, field) is .None { return false }
-    if bound_scope_key_slot(w, key, mods, .Normal) is .Some { return false }
+    if bound_scope_key_slot(w, key, mods) is .Some { return false }
     match edit {
         .Move => true
         .Delete { unit, right } => unit is .Grapheme && !right

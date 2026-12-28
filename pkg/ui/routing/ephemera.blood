@@ -549,3 +549,17 @@ pub fn Ephemera.fit_scrolls(mut e: ui.engine.Ephemera, decl: ui.engine.Decl, lai
     }
     changed
 }
+
+namespace ui
+
+/// Fills `out` with what `id` is in, from the inside out. It reuses `out`, so a frame allocates nothing.
+fn fill_trail(d: ui.engine.Decl, id: ui.Id, mut out: Vec<ui.Id>) {
+    out.clear()
+    if id.is_none() { return }
+    let .Some(node) = d.find(id) else { return }
+    loop (p: u32 = d.parent[node.to_u64()]) {
+        if p == ui.NO_NODE { break }
+        out.push(d.id[p.to_u64()])
+        continue(d.parent[p.to_u64()])
+    }
+}

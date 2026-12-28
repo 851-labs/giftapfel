@@ -24,7 +24,7 @@ priv fn pad_order_app_draw(s: PadOrderApp, mut v: ui.View<Msg>) {
         let card_st = if s.pad_first {
             v.style(ui.Style { pad, clip_children: true, radius: 10.0, bg: .Some(bg) })
         } else {
-            let padded = ui.Style.with_pad(ui.Style { radius: 10.0, bg: .Some(bg) }, pad)
+            let padded = ui.Style { pad: pad, ..ui.Style { radius: 10.0, bg: .Some(bg) } }
             v.style(ui.Style { clip_children: true, ..padded })
         }
         v.col("card", ui.Box { style: card_st, w: .Fixed(220.0), h: .Hug, gap: 6.0 }, |mut v| {
