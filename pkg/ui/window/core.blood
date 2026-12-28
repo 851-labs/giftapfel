@@ -788,6 +788,11 @@ priv fn route_start_dispatch<Msg: std.Clone>(move d: RouteDriver, sh: ui.Window,
     (move d, .Done)
 }
 
+/// What was laid out between two events of a batch is only shown by the frame after them, also when the last event
+/// changes nothing.
+@budget(max_heap_allocs: 0)
+priv fn owe_frame<Msg>(mut w: ui.Scene<Msg>, laid: FrameKind) { if !(laid is .Idle) { w.pending = w.pending.join(.Paint) } }
+
 priv fn route_start_step<Msg: std.Clone>(move d: RouteDriver, mut sh: ui.Window, mut w: ui.Scene<Msg>) -> (RouteDriver, Pump<Msg>) needs { ui.WindowHost, MeasureTextHost } {
     let commit_waits = d.ev.kind == EV_COMMIT && (d.ev.mods & COMMIT_COMPOSED) != 0u32 && w.eph.deferred_selection is Option.Some(_)
     if w.auto_confirm && !commit_waits && w.needs_routes_step() && ev_needs_routes(d.ev) {
@@ -807,7 +812,7 @@ priv fn route_start_step<Msg: std.Clone>(move d: RouteDriver, mut sh: ui.Window,
             if !was_frozen { d.flags = d.flags | RT_FROZE_POINTER }
             return (move d, .Draw)
         }
-        let _ = step_finish_host(mut w, mut sh, text, ctx)
+        owe_frame(mut w, step_finish_host(mut w, mut sh, text, ctx))
         w.slab.laid.end_host()
         w.routing.preserve_pointer = false
     }
@@ -943,7 +948,7 @@ fn RouteDriver.after_step_draw_measured<Msg: std.Clone>(move d: RouteDriver, mut
             d.measure_passes = 0u8
             ui.swap_draw_target(mut w)
             ui.step_end_draw(mut w, d.step_ctx.kind)
-            let _ = step_finish_host(mut w, mut sh, d.step_text, d.step_ctx)
+            owe_frame(mut w, step_finish_host(mut w, mut sh, d.step_text, d.step_ctx))
             w.slab.laid.end_host()
             w.routing.preserve_pointer = false
             d.flags = 0u8

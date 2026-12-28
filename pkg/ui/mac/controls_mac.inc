@@ -225,7 +225,7 @@ static void asked_menu_lights(NSMenu *menu, NSMenuItem *item);
 - (void)tell:(HostEvent)event {
     BORROW_SHELL(s, self.shellHandle);
     if (!s) return;
-    event.a = (int32_t)self.slot;
+    if (event.kind == UI_EV_CONTROL) event.a = (int32_t)self.slot;
     event.t_ns = shell_now_ns(s);
     (void)inbox_push(s, event);
     pane_repaint(s);
@@ -334,11 +334,13 @@ static void asked_menu_lights(NSMenu *menu, NSMenuItem *item);
 - (BOOL)control:(NSControl *)c textView:(NSTextView *)editor doCommandBySelector:(SEL)command {
     (void)c;
     if (command != @selector(cancelOperation:)) return NO;
-    // Escape empties it and gives the keyboard back.
+    // Escape empties it and gives the keyboard back. In between the app hears the key itself, while its focus is still here:
+    // an empty text can also be the last letter deleted, and an empty field has no text to send.
     UiControlBox *box = control_box(self);
     editor.string = @"";
     self.stringValue = @"";
     [box typed:self];
+    [box tell:(HostEvent){ .kind = 7u, .a = UI_KEY_ESCAPE }];
     box.focused = false;
     box.claims = false;
     [box tell:(HostEvent){ .kind = UI_EV_CONTROL, .mods = UI_CONTROL_LEFT_KEYS }];

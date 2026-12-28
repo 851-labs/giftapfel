@@ -481,7 +481,8 @@ priv fn View.declare_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind
 }
 
 /// AppKit's search field, with `text` in it, or `hint` when that is empty. It sends its whole text on every change, but not
-/// while an input method composes. Escape and its button send an empty one, and Escape gives the keyboard back too.
+/// while an input method composes. Escape and its button send an empty one. Escape gives the keyboard back too, and the
+/// app hears it as a key: `v.on_key(.Escape, …)` after the field closes a field that comes and goes.
 /// Tab, Return and shortcuts are the app's, all other keys the field's. `Cmds.focus` puts the caret in it.
 pub fn View.native_search<Msg>(mut v: ui.View<Msg>, key: str, label: str, text: str, hint: str, look: ui.ControlLook, send: |move str| -> Msg) {
     let w: ui.Sizing = match look.w { .Some(w) => .Fixed(w), .None => .Fill }

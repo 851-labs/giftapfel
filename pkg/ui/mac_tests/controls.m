@@ -383,13 +383,20 @@ static void test_search(void) {
     type('x', kVK_ANSI_X);
     search("x", true);
     type(27, kVK_Escape);
-    CHECK([g_text isEqualToString:@""] && g_said == UI_CONTROL_LEFT_KEYS && g_keys == 0 && in_content());
+    CHECK([g_text isEqualToString:@""] && g_said == UI_CONTROL_LEFT_KEYS && g_keys == 1 && in_content());
     search("", false);
     CHECK(in_content() && f.stringValue.length == 0);
     // The app's focus brings the caret too, and it needs not hear of that.
     search("", true);
     hear();
     CHECK(f.currentEditor != nil && g_said == 0);
+    // Also in an empty one, which has nothing to empty.
+    type(27, kVK_Escape);
+    CHECK(g_texts == 0 && g_said == UI_CONTROL_LEFT_KEYS && g_keys == 1 && in_content());
+    search("", false);
+    search("", true);
+    hear();
+    CHECK(f.currentEditor != nil);
     show();
     CHECK(in_content(), "the keyboard went with the field");
 }

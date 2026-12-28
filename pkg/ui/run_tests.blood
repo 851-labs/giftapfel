@@ -880,6 +880,22 @@ priv fn edit_field_with_draw_fail(mut w: ui.Scene<FormMsg>, mut st: FormState, i
     )
 }
 
+test "what changed before the last event of a batch is still shown when that event changes nothing" {
+    provide { ui.WindowHost } {
+        let sh = ui.Window.headless(.Dark)
+        let st = Counter {}
+        let w = ui.Scene.open<Msg>(64u64, 240.0, 160.0)
+        w.prefer(.Instant)
+        let _ = w.step_host_with(st, mut sh, draw_counter)
+        // R brings a new button. The key that goes up after it is laid out against it, and does nothing.
+        assert ui.engine.route_event_step_with(mut sh, host_ev(ui.engine.EV_KEY, 114, 1_000_000), mut w, mut st, draw_counter, on_counter)
+        assert w.needs_routes_step()
+        assert ui.engine.route_event_step_with(mut sh, host_ev(ui.engine.EV_KEY_UP, 114, 1_000_001), mut w, mut st, draw_counter, on_counter)
+        assert st.revealed && !w.needs_routes_step()
+        assert !(w.pending is .Idle)
+    }
+}
+
 test "route_event_step_with, input_with, and edit_field_with restore host, pointer, clip, and draft state on failure" {
     provide { ui.WindowHost } {
         let hsh = ui.Window.headless(.Dark)
