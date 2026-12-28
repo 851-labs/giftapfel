@@ -5,9 +5,8 @@ namespace ui.render_plan
 @derive(Copy, Eq)
 pub struct PassId { index: u32 }
 
-/// All dependencies point strictly backward. Color, Glass, Glyphs, External,
-/// Composite, single-sample Scene and Resolve produce readable color. A glass
-/// pass reads a backdrop of its exact color input, never an older sibling.
+/// All dependencies point strictly backward. Color, Glyphs, External,
+/// Composite, single-sample Scene and Resolve produce readable color.
 @derive(Copy, Eq)
 pub enum Pass {
     Color
@@ -15,8 +14,6 @@ pub enum Pass {
     Depth { samples: u32 }
     Scene { depth: PassId, samples: u32 }
     Resolve { scene: PassId }
-    Backdrop { color: PassId }
-    Glass { color: PassId, backdrop: PassId }
     Glyphs { color: PassId, atlas: PassId }
     External { color: PassId, texture: gpu.ResourceId }
     Composite { color: PassId, source: PassId }
@@ -30,7 +27,6 @@ pub enum PlanError {
     MissingPass
     Feedback
     ForwardRead
-    BadBackdrop
     BadAtlas
     DepthMismatch
     Unresolved

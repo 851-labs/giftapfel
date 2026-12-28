@@ -14,24 +14,23 @@ priv fn check_capabilities_zero_alloc() needs { std.r#test.Asserts } {
 
     assert ui.CAP_TRIS == 1u64
     assert ui.CAP_ICONS == 2u64
-    assert ui.CAP_GLASS == 4u64
-    assert ui.CAP_HAPTICS == 8u64
-    assert ui.CAP_HOTKEYS == 16u64
-    assert ui.CAP_EXTERNAL_TEX == 32u64
-    assert ui.CAP_SHADER_RELOAD == 64u64
-    assert ui.CAP_UI_SCALE == 128u64
-    assert ui.CAP_PANEL_ORIGIN == 256u64
-    assert ui.CAP_LAYER_OVERLAY == 512u64
-    assert ui.CAP_SCREEN_SHARE_PRIV == 1024u64
-    assert ui.CAP_DOCK_ICON == 2048u64
-    assert ui.CAP_HIDE_TO_APP == 4096u64
-    assert ui.CAP_A11Y == 8192u64
-    assert ui.CAP_IME == 16384u64
-    assert ui.CAP_MAC_ALL == 0x7FFFu64
+    assert ui.CAP_HAPTICS == 4u64
+    assert ui.CAP_HOTKEYS == 8u64
+    assert ui.CAP_EXTERNAL_TEX == 16u64
+    assert ui.CAP_SHADER_RELOAD == 32u64
+    assert ui.CAP_UI_SCALE == 64u64
+    assert ui.CAP_PANEL_ORIGIN == 128u64
+    assert ui.CAP_LAYER_OVERLAY == 256u64
+    assert ui.CAP_SCREEN_SHARE_PRIV == 512u64
+    assert ui.CAP_DOCK_ICON == 1024u64
+    assert ui.CAP_HIDE_TO_APP == 2048u64
+    assert ui.CAP_A11Y == 4096u64
+    assert ui.CAP_IME == 8192u64
+    assert ui.CAP_MAC_ALL == 0x3FFFu64
 
     let mac = ui.Capabilities.from_bits(ui.CAP_MAC_ALL)
     assert !mac.is_empty()
-    assert mac.has(ui.CAP_TRIS) && mac.has(ui.CAP_ICONS) && mac.has(ui.CAP_GLASS)
+    assert mac.has(ui.CAP_TRIS) && mac.has(ui.CAP_ICONS)
     assert mac.has(ui.CAP_HAPTICS) && mac.has(ui.CAP_HOTKEYS) && mac.has(ui.CAP_EXTERNAL_TEX)
     assert mac.has(ui.CAP_SHADER_RELOAD) && mac.has(ui.CAP_UI_SCALE) && mac.has(ui.CAP_PANEL_ORIGIN)
     assert mac.has(ui.CAP_LAYER_OVERLAY) && mac.has(ui.CAP_SCREEN_SHARE_PRIV)
@@ -222,7 +221,6 @@ priv fn all_blood_ui_syms() -> Vec<str> {
         // Capability-gated
         "blood_ui_register_hotkey",
         "blood_ui_unregister_hotkey",
-        "blood_ui_set_glass",
         "blood_ui_upload_external_pixels",
         "blood_ui_clear_external_texture",
         "blood_ui_evict_icon",
@@ -331,9 +329,9 @@ priv fn host_abi_probe_c() -> str {
     s.push("_Static_assert(UI_HAPTIC_ALIGNMENT == ${ui.HAPTIC_ALIGNMENT}u && UI_HAPTIC_LEVEL_CHANGE == ${ui.HAPTIC_LEVEL_CHANGE}u && UI_HAPTIC_GENERIC == ${ui.HAPTIC_GENERIC}u, \"UI_HAPTIC\");\n")
     s.push("_Static_assert(UI_IMAGE_EXTERNAL == ${ui.IMAGE_EXTERNAL}u && UI_MAX_EXTERNAL == ${ui.MAX_EXTERNAL}u, \"UI_IMAGE\");\n")
     s.push("_Static_assert(UI_DISPLAY_HAS_NOTCH == ${ui.DISPLAY_HAS_NOTCH}u && UI_DISPLAY_IS_PRIMARY == ${ui.DISPLAY_IS_PRIMARY}u && UI_DISPLAY_TOP_LEFT_ORIGIN == ${ui.DISPLAY_TOP_LEFT_ORIGIN}u, \"UI_DISPLAY\");\n")
-    s.push("_Static_assert(UI_CAP_TRIS == ${ui.CAP_TRIS}uLL && UI_CAP_ICONS == ${ui.CAP_ICONS}uLL && UI_CAP_GLASS == ${ui.CAP_GLASS}uLL && UI_CAP_HAPTICS == ${ui.CAP_HAPTICS}uLL && UI_CAP_HOTKEYS == ${ui.CAP_HOTKEYS}uLL, \"UI_CAP_0_4\");\n")
-    s.push("_Static_assert(UI_CAP_EXTERNAL_TEX == ${ui.CAP_EXTERNAL_TEX}uLL && UI_CAP_SHADER_RELOAD == ${ui.CAP_SHADER_RELOAD}uLL && UI_CAP_UI_SCALE == ${ui.CAP_UI_SCALE}uLL && UI_CAP_PANEL_ORIGIN == ${ui.CAP_PANEL_ORIGIN}uLL && UI_CAP_LAYER_OVERLAY == ${ui.CAP_LAYER_OVERLAY}uLL, \"UI_CAP_5_9\");\n")
-    s.push("_Static_assert(UI_CAP_SCREEN_SHARE_PRIV == ${ui.CAP_SCREEN_SHARE_PRIV}uLL && UI_CAP_DOCK_ICON == ${ui.CAP_DOCK_ICON}uLL && UI_CAP_HIDE_TO_APP == ${ui.CAP_HIDE_TO_APP}uLL && UI_CAP_A11Y == ${ui.CAP_A11Y}uLL && UI_CAP_IME == ${ui.CAP_IME}uLL, \"UI_CAP_10_14\");\n")
+    s.push("_Static_assert(UI_CAP_TRIS == ${ui.CAP_TRIS}uLL && UI_CAP_ICONS == ${ui.CAP_ICONS}uLL && UI_CAP_HAPTICS == ${ui.CAP_HAPTICS}uLL && UI_CAP_HOTKEYS == ${ui.CAP_HOTKEYS}uLL, \"UI_CAP_0_3\");\n")
+    s.push("_Static_assert(UI_CAP_EXTERNAL_TEX == ${ui.CAP_EXTERNAL_TEX}uLL && UI_CAP_SHADER_RELOAD == ${ui.CAP_SHADER_RELOAD}uLL && UI_CAP_UI_SCALE == ${ui.CAP_UI_SCALE}uLL && UI_CAP_PANEL_ORIGIN == ${ui.CAP_PANEL_ORIGIN}uLL && UI_CAP_LAYER_OVERLAY == ${ui.CAP_LAYER_OVERLAY}uLL, \"UI_CAP_4_8\");\n")
+    s.push("_Static_assert(UI_CAP_SCREEN_SHARE_PRIV == ${ui.CAP_SCREEN_SHARE_PRIV}uLL && UI_CAP_DOCK_ICON == ${ui.CAP_DOCK_ICON}uLL && UI_CAP_HIDE_TO_APP == ${ui.CAP_HIDE_TO_APP}uLL && UI_CAP_A11Y == ${ui.CAP_A11Y}uLL && UI_CAP_IME == ${ui.CAP_IME}uLL, \"UI_CAP_9_13\");\n")
     s.push(r#"void ui_host_abi_proto_probe(void) {
     uint64_t (*f01)(void) = blood_ui_capabilities;
     uint64_t (*f02)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t) = blood_ui_open;
@@ -365,7 +363,6 @@ priv fn host_abi_probe_c() -> str {
     float (*f27)(uint64_t) = blood_ui_ui_scale;
     uint64_t (*f28)(uint64_t, uint64_t, uint64_t, uint64_t) = blood_ui_register_hotkey;
     uint64_t (*f29)(uint64_t, uint64_t) = blood_ui_unregister_hotkey;
-    uint64_t (*f30)(uint64_t, const GlassKnobs *, uint64_t) = blood_ui_set_glass;
     uint64_t (*f31)(uint64_t, uint64_t, const uint8_t *, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) = blood_ui_upload_external_pixels;
     uint64_t (*f32)(uint64_t, uint64_t) = blood_ui_clear_external_texture;
     uint64_t (*f33)(uint64_t, const uint8_t *, uint64_t) = blood_ui_evict_icon;
@@ -399,7 +396,7 @@ priv fn host_abi_probe_c() -> str {
     (void)f01; (void)f02; (void)f03; (void)f04; (void)f05; (void)f06; (void)f07; (void)f08;
     (void)f09; (void)f10; (void)f11; (void)f12; (void)f13; (void)f14; (void)f15; (void)f16;
     (void)f17; (void)f18; (void)f19; (void)f20; (void)f21; (void)f22; (void)f23; (void)f24;
-    (void)f25; (void)f26; (void)f27; (void)f28; (void)f29; (void)f30; (void)f31; (void)f32;
+    (void)f25; (void)f26; (void)f27; (void)f28; (void)f29; (void)f31; (void)f32;
     (void)f33; (void)f34; (void)f35; (void)f36; (void)f37; (void)f38; (void)f39; (void)f40;
     (void)f41; (void)f42; (void)f43; (void)f44; (void)f45; (void)f46; (void)f47; (void)f48;
     (void)f49; (void)f50; (void)f51; (void)f52; (void)f53; (void)f54; (void)f55; (void)f56;
@@ -433,12 +430,12 @@ test "multiple Window instances stay isolated across kinds, themes, frame buffer
     assert ui.engine.HostEvent { kind: ui.engine.EV_MENU, mods: 0u32, a: 1, b: 0, t_ns: 0u64 }.input(0.0, 0.0) is Option.None
 
     let main_sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {}, ui.Capabilities.from_bits(ui.CAP_MAC_ALL))
-    let panel_sh = ui.Window.headless_with(ui.tokens.Theme.Light, ui.SurfaceMode.FloatingPanel {}, ui.Capabilities.from_bits(ui.CAP_PANEL_ORIGIN | ui.CAP_GLASS))
+    let panel_sh = ui.Window.headless_with(ui.tokens.Theme.Light, ui.SurfaceMode.FloatingPanel {}, ui.Capabilities.from_bits(ui.CAP_PANEL_ORIGIN | ui.CAP_HAPTICS))
     let hud_sh = ui.Window.headless_with(ui.tokens.Theme.Dark, ui.SurfaceMode.OverlayHud {}, ui.Capabilities.from_bits(ui.CAP_LAYER_OVERLAY))
 
     assert main_sh.mode == ui.SurfaceMode.Standard {} && main_sh.has_cap(ui.CAP_TRIS) && main_sh.has_cap(ui.CAP_A11Y) && main_sh.has_cap(ui.CAP_IME)
-    assert panel_sh.mode == ui.SurfaceMode.FloatingPanel {} && panel_sh.has_cap(ui.CAP_GLASS) && !panel_sh.has_cap(ui.CAP_HOTKEYS)
-    assert hud_sh.mode == ui.SurfaceMode.OverlayHud {} && hud_sh.has_cap(ui.CAP_LAYER_OVERLAY) && !hud_sh.has_cap(ui.CAP_GLASS)
+    assert panel_sh.mode == ui.SurfaceMode.FloatingPanel {} && panel_sh.has_cap(ui.CAP_HAPTICS) && !panel_sh.has_cap(ui.CAP_HOTKEYS)
+    assert hud_sh.mode == ui.SurfaceMode.OverlayHud {} && hud_sh.has_cap(ui.CAP_LAYER_OVERLAY) && !hud_sh.has_cap(ui.CAP_HAPTICS)
 
     let w_main = ui.Scene.open<CardMsg>(32, 640.0, 400.0)
     let w_hud = ui.Scene.open<CardMsg>(32, 240.0, 64.0)
@@ -480,11 +477,10 @@ test "Window capability gates short-circuit before FFI when unset and headless/c
         } else if os == 0u8 {
             // On Linux, tris/icons/Mac-only caps are never claimed.
             assert !live_caps.has(ui.CAP_TRIS) && !live_caps.has(ui.CAP_ICONS)
-            assert !live_caps.has(ui.CAP_GLASS) && !live_caps.has(ui.CAP_HAPTICS)
+            assert !live_caps.has(ui.CAP_HAPTICS)
             assert !live_caps.has(ui.CAP_HOTKEYS) && !live_caps.has(ui.CAP_DOCK_ICON)
         } else {
-            // Non-macOS targets (Windows, etc.) never claim macOS-only glass/frost or Dock/haptic/AppKit caps.
-            assert !live_caps.has(ui.CAP_GLASS)
+            // Non-macOS targets (Windows, etc.) never claim macOS-only Dock/haptic/AppKit caps.
             assert !live_caps.has(ui.CAP_HAPTICS) && !live_caps.has(ui.CAP_DOCK_ICON)
             assert !live_caps.has(ui.CAP_HIDE_TO_APP)
         }
@@ -533,7 +529,6 @@ test "Window capability gates short-circuit before FFI when unset and headless/c
         assert !gated.set_ui_scale(1250u64) && gated.ui_scale() == 1.0
         assert !gated.register_hotkey(1u32, 49u32, ui.Mods { cmd: true })
         assert !gated.unregister_hotkey(1u32)
-        assert !gated.set_glass(ui.GlassKnobs.off())
         assert !gated.upload_external(ui.ExternalSlot { raw: 1u32 }, px.view_of(), 1u64, 1u64, ui.PixelOrder.Rgba8)
         assert !gated.upload_external(ui.ExternalSlot { raw: 1u32 }, px.view_of(), 1u64, 1u64, ui.PixelOrder.Bgra8)
         gated.clear_external(ui.ExternalSlot { raw: 1u32 })
@@ -575,7 +570,6 @@ test "Window capability gates short-circuit before FFI when unset and headless/c
         assert probe_sh.pixel_size().is_empty()
         assert probe_sh.display_at_pointer() is Option.None
         assert probe_sh.window_display() is Option.None
-        assert !probe_sh.set_glass(ui.GlassKnobs.off())
         assert probe_sh.panel_origin() is Option.None
         assert !probe_sh.set_ime_cursor(ui.ImeCursor.inactive())
         assert std.perf.heap_allocs() == sa0

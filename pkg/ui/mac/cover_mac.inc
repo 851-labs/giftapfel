@@ -52,10 +52,8 @@ static bool shell_leaves_out_frame(MacShell *s, bool active) {
 // A caret blinks only where typing goes and where someone can see it.
 static void shell_sync_caret(MacShell *s) {
     bool held = s->covered || s->lost_key;
-    ui_metal_hold_caret(s->metal, held, s->covered);
+    ui_metal_hold_caret(s->metal, held);
     if (s->covered) s->cover_missed = true;
-    // The blurs were kept for the blink.
-    if (held) trim_later(s);
 }
 
 static void shell_set_covered(MacShell *s, bool covered) {

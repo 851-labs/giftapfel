@@ -267,32 +267,21 @@ test "caret and selection are ephemera keyed by their field" {
 }
 
 @derive(Copy)
-pub struct GlassCardApp {
+pub struct FocusCardApp {
     running: bool = true
     clicks: u64 = 0u64
 }
 
 @derive(Eq, Show, Copy)
-pub enum GlassCardMsg { Toggle }
+pub enum FocusCardMsg { Toggle }
 
-priv fn glass_card_app_draw(s: GlassCardApp, mut v: ui.View<GlassCardMsg>) {
-    let rim = ui.GlassRim {
-        width: 1.0
-        glow_spread: 12.0
-        glow: 0.09
-        prism: 0.25
-        sheen: 0.80
-        corner: 0.35
-        wash: 0.04
-    }
+priv fn focus_card_app_draw(s: FocusCardApp, mut v: ui.View<FocusCardMsg>) {
     let card_st = v.style(ui.Style {
         pad: ui.Insets.all(16.0)
         radius: 18.0
         corners: ui.CornerShape.Squircle
         bg: Option<ui.Color>.Some { value: ui.Color.srgb(24u8, 28u8, 36u8, 0.72) }
         border: Option<ui.Color>.Some { value: ui.Color.srgb(255u8, 255u8, 255u8, 0.22) }
-        glass: ui.Glass.Surface
-        glass_rim: Option<ui.GlassRim>.Some { value: rim }
     })
     v.col("card", ui.Box { style: card_st, gap: 10.0 }, |mut v| {
         v.row("hdr", ui.Box { h: .Hug, gap: 8.0, align: ui.Align.Center }, |mut v| {
@@ -316,8 +305,6 @@ priv fn glass_card_app_draw(s: GlassCardApp, mut v: ui.View<GlassCardMsg>) {
                 corners: ui.CornerShape.Capsule
                 bg: Option<ui.Color>.Some { value: ui.Color.srgb(255u8, 255u8, 255u8, 0.10) }
                 border: Option<ui.Color>.Some { value: ui.Color.srgb(255u8, 255u8, 255u8, 0.28) }
-                glass: ui.Glass.Pill
-                glass_rim: Option<ui.GlassRim>.Some { value: ui.GlassRim { width: 0.75, glow_spread: 6.0, glow: 0.03, sheen: 0.75, corner: 0.2, wash: 0.01 } }
             })
             v.row("pill", ui.Box { style: pill_st, w: .Hug, h: .Hug }, |mut v| {
                 let badge_st = v.style(ui.Style { font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD) })
@@ -365,17 +352,16 @@ priv fn glass_card_app_draw(s: GlassCardApp, mut v: ui.View<GlassCardMsg>) {
 
         let toggle_st = v.style(ui.Style {
             corners: ui.CornerShape.Capsule
-            glass: ui.Glass.Pill
+            bg: .Some(ui.Color.srgb(40u8, 46u8, 58u8, 1.0))
             overlay: true
-            frost: 0.65
         })
-        v.button_styled("toggle", if s.running { "Pause" } else { "Resume" }, toggle_st, GlassCardMsg.Toggle)
+        v.button_styled("toggle", if s.running { "Pause" } else { "Resume" }, toggle_st, FocusCardMsg.Toggle)
     })
 }
 
-priv fn glass_card_app_on(mut s: GlassCardApp, move msg: GlassCardMsg, move cmds: ui.Cmds<GlassCardMsg>) -> ui.Cmds<GlassCardMsg> {
+priv fn focus_card_app_on(mut s: FocusCardApp, move msg: FocusCardMsg, move cmds: ui.Cmds<FocusCardMsg>) -> ui.Cmds<FocusCardMsg> {
     match move msg {
-        GlassCardMsg.Toggle => {
+        FocusCardMsg.Toggle => {
             s.running = !s.running
             s.clicks = s.clicks + 1u64
         }
@@ -383,26 +369,17 @@ priv fn glass_card_app_on(mut s: GlassCardApp, move msg: GlassCardMsg, move cmds
     cmds
 }
 
-test "declarative Liquid Glass card with IconRun, 44 pt Light, TabularMono, hover/hit-test, a11y, and audit_frame_panes passes with 0 warnings and 0 warm allocs" {
-    let app = GlassCardApp {}
-    let w = ui.Scene.open<GlassCardMsg>(128, 420.0, 260.0)
+test "a declarative card with IconRun, 44 pt Light, TabularMono, hover/hit-test, a11y, and audit_frame_panes passes with 0 warnings and 0 warm allocs" {
+    let app = FocusCardApp {}
+    let w = ui.Scene.open<FocusCardMsg>(128, 420.0, 260.0)
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
-    w.input_with(mut app, ui.Input.Tick { now_ns: 16_000_000u64 }, glass_card_app_draw, glass_card_app_on)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, glass_card_app_draw)
+    w.input_with(mut app, ui.Input.Tick { now_ns: 16_000_000u64 }, focus_card_app_draw, focus_card_app_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, focus_card_app_draw)
 
     let fb = sh.core.fb
     assert fb.quads.len() == 5u64
     let card_q = fb.quads[0u64]
-    assert card_q.kind == ui.engine.QUAD_GLASS_SURFACE && (card_q.flags & ui.engine.QUAD_SQUIRCLE) == ui.engine.QUAD_SQUIRCLE
-    let card_b = std.simd.f16x4.to_array(card_q.border)
-    assert (card_b[0u64].to_f32() - 1.0).abs() < 0.02
-    assert (card_b[1u64].to_f32() - 12.0).abs() < 0.1
-    assert (card_b[2u64].to_f32() - 0.09).abs() < 0.005
-    assert (card_b[3u64].to_f32() - 0.25).abs() < 0.01
-    let card_s = std.simd.f16x4.to_array(card_q.shadow)
-    assert (card_s[0u64].to_f32() - 0.80).abs() < 0.01
-    assert (card_s[1u64].to_f32() - 0.35).abs() < 0.01
-    assert (card_s[2u64].to_f32() - 0.04).abs() < 0.005
+    assert card_q.kind == ui.engine.QUAD_RECT && (card_q.flags & ui.engine.QUAD_SQUIRCLE) == ui.engine.QUAD_SQUIRCLE
 
     let dot_q = fb.quads[1u64]
     assert (std.simd.f16x4.to_array(dot_q.radii)[0u64].to_f32() - 5.0).abs() < 0.05
@@ -410,17 +387,15 @@ test "declarative Liquid Glass card with IconRun, 44 pt Light, TabularMono, hove
 
     let pill_q = fb.quads[2u64]
     let pill_r = std.simd.f32x4.to_array(pill_q.rect)
-    assert pill_q.kind == ui.engine.QUAD_GLASS_PILL
+    assert pill_q.kind == ui.engine.QUAD_RECT
     assert (std.simd.f16x4.to_array(pill_q.radii)[0u64].to_f32() - pill_r[3u64] * 0.5).abs() < 0.1
 
     let bar_q = fb.quads[3u64]
     assert bar_q.kind == ui.engine.QUAD_GRADIENT && std.simd.f16x4.to_array(bar_q.radii)[0u64].to_f32() == 0.0
 
     let btn_q = fb.quads[4u64]
-    assert btn_q.kind == ui.engine.QUAD_GLASS_PILL
+    assert btn_q.kind == ui.engine.QUAD_RECT
     assert (btn_q.flags & ui.engine.QUAD_OVERLAY) == ui.engine.QUAD_OVERLAY
-    assert (btn_q.flags & ui.engine.QUAD_FROST) == ui.engine.QUAD_FROST
-    assert (std.simd.f16x4.to_array(btn_q.border)[3u64].to_f32() - 0.65).abs() < 0.02
 
     assert fb.icons.len() == 1u64
     let ic = fb.icons[0u64]
@@ -444,12 +419,12 @@ test "declarative Liquid Glass card with IconRun, 44 pt Light, TabularMono, hove
     let btn_rect = std.simd.f32x4.to_array(btn_q.rect)
     let bx = btn_rect[0u64] + btn_rect[2u64] * 0.5
     let by = btn_rect[1u64] + btn_rect[3u64] * 0.5
-    w.input_with(mut app, ui.Input.Move { x: bx, y: by }, glass_card_app_draw, glass_card_app_on)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, glass_card_app_draw)
-    w.input_with(mut app, ui.Input.Down { x: bx, y: by }, glass_card_app_draw, glass_card_app_on)
-    w.input_with(mut app, ui.Input.Up { x: bx, y: by }, glass_card_app_draw, glass_card_app_on)
+    w.input_with(mut app, ui.Input.Move { x: bx, y: by }, focus_card_app_draw, focus_card_app_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, focus_card_app_draw)
+    w.input_with(mut app, ui.Input.Down { x: bx, y: by }, focus_card_app_draw, focus_card_app_on)
+    w.input_with(mut app, ui.Input.Up { x: bx, y: by }, focus_card_app_draw, focus_card_app_on)
     assert app.clicks == 1u64 && !app.running
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, glass_card_app_draw)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, focus_card_app_draw)
 
     assert sh.core.a11y_updates >= 2u64
 
@@ -468,8 +443,8 @@ test "declarative Liquid Glass card with IconRun, 44 pt Light, TabularMono, hove
     assert warnings.len() == 0u64
 
     let a0 = std.perf.heap_allocs()
-    w.input_with(mut app, ui.Input.Move { x: bx + 1.0, y: by }, glass_card_app_draw, glass_card_app_on)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, glass_card_app_draw)
+    w.input_with(mut app, ui.Input.Move { x: bx + 1.0, y: by }, focus_card_app_draw, focus_card_app_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, focus_card_app_draw)
     assert std.perf.heap_allocs() == a0
 }
 
@@ -976,7 +951,6 @@ priv fn same_style_bits(a: ui.Style, b: ui.Style) -> bool {
         && a.shadow_dy.to_bits() == b.shadow_dy.to_bits()
         && a.shadow_alpha.to_bits() == b.shadow_alpha.to_bits()
         && a.enter_dy.to_bits() == b.enter_dy.to_bits()
-        && a.frost.to_bits() == b.frost.to_bits()
         && a.font.scale.to_bits() == b.font.scale.to_bits()
         && a.font.size_pt.to_bits() == b.font.size_pt.to_bits()
 }
@@ -1008,7 +982,6 @@ test "Decl.push_style_of matches Decl.style_of bit-for-bit across plain, rich, a
         clip_children: false
         overlay: true
         blocks_input: false
-        frost: 0.4
     }
     let raw_neg = ui.Style {
         pad: ui.Insets { left: 7.0, top: 8.5, right: 9.25, bottom: 10.75, specified: true }
@@ -1424,7 +1397,7 @@ test "Style.with_* chains preserve base immutability, Insets.unset, literal equa
     let san_nan = v.lookup_style(v.style(ui.Style { hover_opacity: .Some(nan_bits), pressed_opacity: .Some(nan_bits) }))
     assert san_nan.hover_opacity == .Some(0.0) && san_nan.pressed_opacity == .Some(0.0)
     assert v.style(ui.Style {}).is_none()
-    assert std.mem.size_of<ui.Style>() == 512u64 && std.mem.size_of<ui.StyleId>() == 4u64
+    assert std.mem.size_of<ui.Style>() == 448u64 && std.mem.size_of<ui.StyleId>() == 4u64
 }
 
 test "OpacityWindow maps presence opacity, guards degenerate bounds, and interns distinct StyleIds" {

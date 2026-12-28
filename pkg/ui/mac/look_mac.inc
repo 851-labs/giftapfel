@@ -218,13 +218,10 @@ uint64_t blood_ui_set_appearance(uint64_t host, uint64_t mode) {
             return 1;
         }
         win.appearance = own;
-        // These were given a fixed appearance when the window opened.
+        // It was given a fixed appearance when the window opened.
         s->vibrancy.appearance = nil;
-        s->frost_view.appearance = nil;
-        s->glass_view.appearance = nil;
         NSAppearanceName name = [win.effectiveAppearance bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
         s->theme_light = ![name isEqualToString:NSAppearanceNameDarkAqua];
-        s->glass.appearance = s->theme_light ? GlassAppearance_Light : GlassAppearance_Dark;
         [win invalidateShadow];
         // The app reads the new look before its next frame.
         if (inbox_push(s, (HostEvent){ .kind = UI_EV_LOOK, .t_ns = shell_now_ns(s) })) post_wakeup_event();

@@ -3,8 +3,6 @@
 //   full screen) titled with the caller's title, or a borderless non-activating floating NSPanel
 // - Carbon system-wide hotkeys, delivered as UI_EV_HOTKEY events
 // - Real NSVisualEffectView behind the leading `sidebar_w` points the host presents with (none at 0)
-// - Native glass behind the whole window (blood_ui_set_glass): NSGlassEffectView on macOS 26 and
-//   later, a behind-window NSVisualEffectView before, and a frosted NSVisualEffectView under it
 // - External texture slots an app binds live textures to (blood_mac_set_external_texture)
 // - Real NSMenu named for the app: App (Quit), Edit (Undo/Redo/Cut/Copy/Paste/Select All),
 //   View (Enter Full Screen), and Window (Minimize/Zoom/Close)
@@ -152,16 +150,9 @@ typedef struct MacShell {
     uint8_t            left_drag_owner;
     NSEvent           *title_press;     // The last press on the title bar, until the app says that it is free or it ends.
     NSView            *left_drag_sibling;
-    // Native glass and frost behind the whole window, made the first time blood_ui_set_glass asks
-    // for them; glass_native says glass_view is an NSGlassEffectView rather than its fallback.
-    NSView            *glass_view;
-    NSVisualEffectView *frost_view;
-    bool               glass_native;
     bool               theme_light;
     uint64_t           look_input;  // As the app last read it (look_mac.inc).
     bool               look_opaque; // Reduce Transparency, as the app last read it.
-    bool               glass_was_active;
-    GlassKnobs         glass;
     UiMetal         *metal;
     bool               metal_trace;
     // CADisplayLink instance on macOS 14.0+ (typed as id for pre-14 deployment-target safety).
@@ -918,88 +909,10 @@ static bool apply_appearance(MacShell *s, bool light) {
     bool changed = ![s->window.appearance.name isEqualToString:win_name];
     if (changed) s->window.appearance = win_ap;
     if (s->vibrancy && ![s->vibrancy.appearance.name isEqualToString:vib_name]) s->vibrancy.appearance = vib_ap;
-    if (s->frost_view && ![s->frost_view.appearance.name isEqualToString:vib_name]) s->frost_view.appearance = vib_ap;
-    if (s->glass_view && ![s->glass_view.appearance.name isEqualToString:vib_name]) s->glass_view.appearance = vib_ap;
     if (s->content_bg && (changed || !s->content_bg.layer.backgroundColor)) {
         set_content_color(s, content_color(light));
     }
     return changed;
-}
-
-// Lays s->glass onto the window: glass and frost behind the Metal view at their opacities, tinted
-// and rounded, and the opaque backing hidden while either shows.
-static void apply_glass(MacShell *s) {
-    if (!s || s->headless || !s->window || !s->metal_view) return;
-    const GlassKnobs *k = &s->glass;
-    CGFloat gop = clamp01(k->glass_opacity);
-    CGFloat fop = clamp01(k->frost_opacity);
-    bool want_frost = fop > 0.002;
-    bool want_glass = gop > 0.002;
-    bool want = want_glass || want_frost;
-    NSView *root = s->window.contentView;
-    if (!root || (!want && !s->glass_view && !s->frost_view)) return;
-    NSRect full = root.bounds;
-    if (!s->frost_view && want_frost) {
-        NSVisualEffectView *fv = [[NSVisualEffectView alloc] initWithFrame:full];
-        fv.material = NSVisualEffectMaterialHUDWindow;
-        fv.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-        fv.state = NSVisualEffectStateActive;
-        fv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [root addSubview:fv positioned:NSWindowBelow relativeTo:(s->glass_view ? s->glass_view : s->metal_view)];
-        s->frost_view = fv;
-    }
-    if (!s->glass_view && want_glass) {
-        bool native = false;
-        NSView *gv = make_glass_view(full, &native);
-        gv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [root addSubview:gv positioned:NSWindowBelow relativeTo:s->metal_view];
-        s->glass_view = gv;
-        s->glass_native = native;
-    }
-    // Only sync appearance while glass/frost is active; turning glass/frost off restores the window's own theme.
-    bool ap_changed = want && apply_appearance(s, k->appearance == GlassAppearance_Light);
-    if (!want && s->glass_was_active) {
-        ap_changed = apply_appearance(s, s->theme_light);
-    }
-    s->glass_was_active = want;
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    CGFloat radius = (isfinite(k->corner_radius) && k->corner_radius > 0.0f) ? (CGFloat)(k->corner_radius * ui_sc) : 0.0;
-    root.wantsLayer = YES;
-    root.layer.cornerRadius = radius;
-    root.layer.cornerCurve = kCACornerCurveContinuous;
-    root.layer.masksToBounds = radius > 0.0;
-
-    if (s->frost_view) {
-        s->frost_view.alphaValue = fop;
-        s->frost_view.hidden = !want_frost;
-    }
-    NSView *gv = s->glass_view;
-    if (gv) {
-        gv.alphaValue = gop;
-        gv.hidden = !want_glass;
-        NSColor *tint = nil;
-        if (k->tint_alpha > 0.002f) {
-            uint32_t rgb = k->tint_rgb;
-            tint = [NSColor colorWithSRGBRed:(CGFloat)((rgb >> 16) & 0xFFu) / 255.0
-                                       green:(CGFloat)((rgb >> 8) & 0xFFu) / 255.0
-                                        blue:(CGFloat)(rgb & 0xFFu) / 255.0
-                                       alpha:clamp01(k->tint_alpha)];
-        }
-        if (s->glass_native) {
-            if (@available(macOS 26.0, *)) {
-                NSGlassEffectView *glass = (NSGlassEffectView *)gv;
-                glass.style = glass_style(k->style == GlassStyle_Clear);
-                glass.cornerRadius = radius;
-                glass.tintColor = tint;
-            }
-        } else {
-            gv.wantsLayer = YES;
-            gv.layer.backgroundColor = tint ? tint.CGColor : NULL;
-        }
-    }
-    if (s->vibrancy) s->vibrancy.hidden = want || s->side_w <= 0.0f;
-    if (s->content_bg) s->content_bg.hidden = want;
-    if (s->is_panel || ap_changed) [s->window invalidateShadow];
 }
 
 static void on_icon_ready(void *ctx) {
@@ -1017,13 +930,6 @@ static void on_icon_ready(void *ctx) {
     }
     pthread_mutex_unlock(&s->mu);
     if (wake && !s->headless && !tl_live_poll.in_appkit_send) post_wakeup_event();
-}
-
-static void on_glass_turned(uint64_t host, uint32_t slot, bool dark) {
-    BORROW_SHELL(s, host);
-    if (!s) return;
-    (void)inbox_push(s, (HostEvent){ .kind = UI_EV_GLASS, .a = (int32_t)slot, .b = dark, .t_ns = shell_now_ns(s) });
-    if (!s->headless) post_wakeup_event();
 }
 
 static void on_shader_ready(void *ctx) {
@@ -2605,8 +2511,6 @@ static void detach_appkit(MacShell *s) {
     s->metal_view = nil;
     s->vibrancy = nil;
     s->content_bg = nil;
-    s->glass_view = nil;
-    s->frost_view = nil;
 }
 
 static NSString *g_declared_name;  // The title of the first menu in the app's own menu bar.
@@ -2872,7 +2776,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             s->a11y = ui_mac_a11y_create(NULL, on_a11y_action, s);
             if (atomic_load(&g_ui_pictures_late)) ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);
             ui_metal_set_shader_ready_cb(s->metal, on_shader_ready, s);
-            ui_metal_set_glass_cb(s->metal, on_glass_turned, handle);
             return handle;
         }
     }
@@ -3023,7 +2926,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         s->a11y = ui_mac_a11y_create((__bridge void *)mv, on_a11y_action, s);
         ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);
         ui_metal_set_shader_ready_cb(s->metal, on_shader_ready, s);
-        ui_metal_set_glass_cb(s->metal, on_glass_turned, handle);
 
         if (@available(macOS 14.0, *)) {
             if ([win respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
@@ -3109,7 +3011,6 @@ uint64_t blood_ui_set_theme(uint64_t host, uint64_t light) {
     BORROW_SHELL(s, host);
     if (!s || light > 1uLL) return 0;
     s->theme_light = (light != 0uLL);
-    s->glass.appearance = s->theme_light ? GlassAppearance_Light : GlassAppearance_Dark;
     if (s->headless || !s->window) return 1;
     @autoreleasepool {
         if (apply_appearance(s, s->theme_light)) [s->window invalidateShadow];
@@ -4313,17 +4214,6 @@ uint64_t blood_ui_image_release(uint64_t host, uint64_t image) {
     return 1;
 }
 
-uint64_t blood_ui_set_glass(uint64_t host, const GlassKnobs *knobs, uint64_t count) {
-    BORROW_SHELL(s, host);
-    if (!s || !knobs || count < 1) return 0;
-    s->glass = knobs[0];
-    if (s->headless) return 1;
-    @autoreleasepool {
-        apply_glass(s);
-    }
-    return 1;
-}
-
 uint64_t blood_mac_set_external_texture(uint64_t host, uint64_t slot, uint64_t kind, uint64_t object, uint64_t flags) {
     BORROW_SHELL(s, host);
     if (!s || !s->metal || slot == 0 || slot > UI_MAX_EXTERNAL || kind > UINT32_MAX || flags > UINT32_MAX || object == 0) return 0;
@@ -4661,7 +4551,6 @@ static void apply_min_size(MacShell *s) {
         if (bs >= 1.0f) s->scale = bs;
         if (s->metal_view) layout_backdrop(s, s->metal_view.bounds.size);
         sync_metal_scale(s);
-        apply_glass(s);
     }
 }
 
@@ -4872,7 +4761,6 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
                 && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT) {
                 [s->window invalidateCursorRectsForView:s->overlay_metal_view];
             }
-            apply_glass(s);
             caret_moved(host);
             return 1u;
         }
@@ -4926,7 +4814,6 @@ uint64_t blood_ui_set_ui_scale(uint64_t host, uint64_t scale_milli) {
             && atomic_load_explicit(&s->cursor_kind, memory_order_acquire) != UI_CURSOR_DEFAULT) {
             [s->window invalidateCursorRectsForView:s->overlay_metal_view];
         }
-        apply_glass(s);
     }
     return 1u;
 }
@@ -5821,10 +5708,6 @@ void ui_shell_test_set_theme_views(uint64_t host, void *window_or_null, void *vi
     s->content_bg = content_bg_or_null ? (__bridge NSView *)content_bg_or_null : nil;
     s->metal_view = metal_view_or_null ? (__bridge NSView *)metal_view_or_null : nil;
     s->headless = headless;
-    if (!window_or_null && headless) {
-        s->frost_view = nil;
-        s->glass_view = nil;
-    }
 }
 
 uint32_t ui_shell_test_cursor_kind(uint64_t host) {

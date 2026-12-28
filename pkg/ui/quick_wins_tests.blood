@@ -1,7 +1,7 @@
 /// Regression tests for `pkg/ui` engine quick wins: per-run backdrop polarity (`RUN_ON_LIGHT` /
 /// `RUN_ON_DARK`) + analytical IEC 61966-2-1 sRGB-blend inverse in `txb_text_coverage` across dark
 /// and light themes (including shared `#73787F` Faint ink and theme accents), per-corner
-/// `QuadInst.radii` (`[TL, TR, BR, BL]`) with smooth glass/shadow midlines, and `PRESENT_SYNC_TX`.
+/// `QuadInst.radii` (`[TL, TR, BR, BL]`) with smooth border/shadow midlines, and `PRESENT_SYNC_TX`.
 namespace ui.quick_wins_tests
 
 fn srgb_u8_to_lin(u: u8) -> f32 {
@@ -134,7 +134,7 @@ test "quick_wins_2polarity_radii_and_sync_tx" {
         }
 
         // 2. Asymmetric per-corner radii [TL=28, TR=0, BR=14, BL=0] + flush_sync + midline continuity
-        //    on asymmetric glass and narrow shadowed rects.
+        //    on asymmetric rims and narrow shadowed rects.
         let qsh = ui.Window.open(120.0, 180.0, "RadiiJudge", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless { scale: ui.BackingScale.Scale1x })
         defer qsh.close()
         assert qsh.is_open()
@@ -148,10 +148,9 @@ test "quick_wins_2polarity_radii_and_sync_tx" {
         let sh_box = ui.engine.quad(ui.Rect.new(40.0, 112.0, 40.0, 32.0), ui.Rect.zero(), ui.engine.QUAD_RECT, 0u32, 0.0, 0.0, ui.Color.srgb(220u8, 225u8, 235u8, 0.25), ui.Color.clear(), 24.0, 4.0, 0.75, 1.0)
             .with_radii(12.0, 0.0, 12.0, 0.0)
         qsh.core.fb.quads.push(sh_box)
-        let gl_rim = ui.GlassRim { width: 1.0, glow_spread: 10.0, glow: 0.4, sheen: 0.6, corner: 0.5, wash: 0.3, prism: 0.0 }
-        let gl_box = ui.engine.glass_quad(ui.Rect.new(30.0, 112.0, 60.0, 32.0), ui.Rect.zero(), ui.engine.QUAD_GLASS, 0u32, 0.0, ui.Color.srgb(80u8, 120u8, 200u8, 0.35), ui.Color.srgb(255u8, 255u8, 255u8, 0.6), gl_rim, 1.0)
+        let rimmed = ui.engine.quad(ui.Rect.new(30.0, 112.0, 60.0, 32.0), ui.Rect.zero(), ui.engine.QUAD_RECT, 0u32, 0.0, 1.0, ui.Color.srgb(80u8, 120u8, 200u8, 0.35), ui.Color.srgb(255u8, 255u8, 255u8, 0.6), 0.0, 0.0, 0.0, 1.0)
             .with_radii(28.0, 0.0, 14.0, 0.0)
-        qsh.core.fb.quads.push(gl_box)
+        qsh.core.fb.quads.push(rimmed)
 
         let empty_txt: [u8; 0] = []
         let sync_us = qsh.flush_sync(empty_txt, ui.engine.FrameKind.Paint, false)
@@ -319,7 +318,6 @@ priv fn transparent_focus_app_draw(s: TransparentFocusApp, mut v: ui.View<u64>) 
         v.row("zero_fill", ui.Box { style: zero_st, w: .Fixed(40.0), h: .Fixed(16.0) }, |mut _v| {})
         let nan_st = v.style(ui.Style {
             overlay: true,
-            frost: nan,
             border_w: nan,
             shadow_alpha: nan,
             bg: .Some(ui.Color { r: 0.5, g: 0.5, b: 0.5, a: nan }),
@@ -338,7 +336,6 @@ test "keeps focus ring on transparent box and skips invisible surfaces" {
         let sh = ui.Window.headless(th)
         let _ = w.step_with(app, mut sh, text, transparent_focus_app_draw)
         assert sh.core.fb.quads.len() == 0u64
-        assert sh.core.fb.glass_layers == 0u8
 
         let .Some(fi) = w.slab.shown.find(target_id) else { assert false; return }
         let at = w.slab.shown.presented[fi]
@@ -357,7 +354,6 @@ test "keeps focus ring on transparent box and skips invisible surfaces" {
         let fb_full = FrameBuffers.new()
         encode_gpu(w.slab.v.decl, w.slab.shown, th, mut fb_full)
         assert fb_full.quads.len() == 1u64
-        assert fb_full.glass_layers == 0u8
         // The Mac's ring: 3 points of its own color, right around the control.
         let want_ink = ui.Look.standard(th is .Dark).colors.keyboard_focus_indicator
         let want_q = quad(at.inset(-3.0), clip, QUAD_RECT, QUAD_SQUIRCLE, 7.0, 3.0, ui.Color.clear(), want_ink, 0.0, 0.0, 0.0, alpha)
@@ -371,7 +367,7 @@ priv struct ZeroSquircleApp {}
 
 priv fn zero_squircle_app_draw(_s: ZeroSquircleApp, mut v: ui.View<u64>) {
     v.col("root", ui.Box.fill(), |mut v| {
-        let st = v.style(ui.Style { bg: .Some(ui.Theme.dark().accent), radius: 8.0, squircle: true, overlay: true, frost: 0.5 })
+        let st = v.style(ui.Style { bg: .Some(ui.Theme.dark().accent), radius: 8.0, squircle: true, overlay: true })
         v.col("bar", ui.Box { style: st, w: .Fixed(120.0), h: .Fixed(0.0) }, |mut _v| {})
     })
 }
@@ -382,7 +378,6 @@ test "emit_surface skips zero-area and NaN bounds so squircles emit no hairline 
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     let _ = w.step_with(ZeroSquircleApp {}, mut sh, ui.OutlineText {}, zero_squircle_app_draw)
     assert sh.core.fb.quads.len() == 0u64
-    assert sh.core.fb.glass_layers == 0u8
     let .Some(bi) = w.slab.shown.find(ui.key("root").child("bar")) else { assert false; return }
     let clip = safe_clip(w.slab.shown.clip[bi])
     let clip_r = w.slab.shown.clip_radii_at(bi)
@@ -391,7 +386,7 @@ test "emit_surface skips zero-area and NaN bounds so squircles emit no hairline 
     assert LayerBand.place(mut bands.ov, RANK_IMAGE, 0.0, 0.0, 40.0, 40.0) == 0u32
     assert !emit_surface(w.slab.shown, ui.tokens.Theme.Dark, bi, false, true, ui.Rect.new(0.0, 0.0, 0.0, 40.0), clip, clip_r, 1.0, mut bands, mut fb)
     assert !emit_surface(w.slab.shown, ui.tokens.Theme.Dark, bi, false, true, ui.Rect.new(0.0, 0.0, 40.0, 0.0 / 0.0), clip, clip_r, 1.0, mut bands, mut fb)
-    assert fb.quads.len() == 0u64 && fb.glass_layers == 0u8 && bands.ov.band == 0u32 && bands.ov.count == 1u32
+    assert fb.quads.len() == 0u64 && bands.ov.band == 0u32 && bands.ov.count == 1u32
 }
 
 @derive(Copy)
@@ -482,7 +477,7 @@ test "matches FrameBuffers records bit-for-bit across colors, border defaults, c
         assert grown.runs.len() == 2u64 && fresh.runs.len() == 2u64
         assert grown.icons.len() == 1u64 && fresh.icons.len() == 1u64
         assert grown.clips.len() == fresh.clips.len()
-        assert grown.glass_layers == fresh.glass_layers && grown.glyph_layers == fresh.glyph_layers
+        assert grown.glyph_layers == fresh.glyph_layers
         for i in 0..2u64 {
             assert_quad_bits(grown.quads[i], fresh.quads[i])
             assert_run_bits(grown.runs[i], fresh.runs[i])

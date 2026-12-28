@@ -378,17 +378,17 @@ pub struct Style {
     /// opacity fades, or `Spacer`-backed `View.canvas` nodes) so clipping and scroll
     /// bounds never jump with paint state.
     border_w: f32 = 0.0
-    /// Optional direct fill color (e.g. translucent Liquid Glass tint); `.None` leaves containers clear and uses `ui.Theme` steps on buttons.
+    /// Optional direct fill color; `.None` leaves containers clear and uses `ui.Theme` steps on buttons.
     bg: Option<ui.Color> = Option.None
     /// Optional explicit fill color used on the Paint-only path while hovered (and while pressed/focused when `pressed_bg` is `.None`).
     hover_bg: Option<ui.Color> = Option.None
     /// Optional explicit fill color used on the Paint-only path while pressed or keyboard-focused.
     pressed_bg: Option<ui.Color> = Option.None
-    /// Optional direct border / glass rim color; falls back to `ui.Theme.border` (when `border_w > 0`) or the glass default.
+    /// Optional direct border color; falls back to `ui.Theme.border` (when `border_w > 0`).
     border: Option<ui.Color> = Option.None
-    /// Optional explicit border / glass rim color used on the Paint-only path while hovered (and while pressed/focused when `pressed_border` is `.None`).
+    /// Optional explicit border color used on the Paint-only path while hovered (and while pressed/focused when `pressed_border` is `.None`).
     hover_border: Option<ui.Color> = Option.None
-    /// Optional explicit border / glass rim color used on the Paint-only path while pressed or keyboard-focused.
+    /// Optional explicit border color used on the Paint-only path while pressed or keyboard-focused.
     pressed_border: Option<ui.Color> = Option.None
     /// Optional direct text / icon color; falls back to `ui.Theme.text`.
     color: Option<ui.Color> = Option.None
@@ -472,19 +472,11 @@ pub struct Style {
     /// presented bounds inset inward by `nonneg_f32(border_w)` with concentric radii.
     clip_children: bool = false
     overlay: bool = false
-    /// For content that scrolls under a toolbar: native glass in it, and overlays, which lie above the toolbar's blur,
+    /// For content that scrolls under a toolbar: native glass in it, and overlays, which lie above the toolbar,
     /// are cut this far below the top of the box. 0 cuts nothing.
     overlay_from: f32 = 0.0
     /// On an `overlay` container, whether it acts as a hit- and focus-blocking modal backdrop.
     blocks_input: bool = true
-    /// On the Mac, the opacity (0..1) of a blur of all that was drawn before the box, with its `bg` over it
-    /// (`ui.QUAD_FROST`); 0 none. A bar over scrolled content has one.
-    frost: f32 = 0.0
-    /// Its surface on the Mac: flat, or lit glass (`ui.QUAD_GLASS`, `ui.QUAD_GLASS_PILL`) whose rim
-    /// is its border, or a faint white one.
-    glass: ui.Glass = ui.Glass.Flat
-    /// Optional per-quad Liquid Glass optics (rim width, glow spread/strength, prism, sheen, corner, wash).
-    glass_rim: Option<ui.GlassRim> = Option.None
     /// Optional 2-stop linear gradient surface (`ui.QUAD_GRADIENT`).
     gradient: Option<ui.Gradient> = Option.None
 }

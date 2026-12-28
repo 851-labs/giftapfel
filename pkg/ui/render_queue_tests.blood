@@ -249,7 +249,7 @@ priv fn exercise_render_queue_zero_alloc(mut core: ShellCore) {
     assert !core.gpu.retire_external(first_texture)
     assert core.gpu.slots[slot_one_index] == .Some(second_texture)
 
-    // append_pass and layer: empty frame, glass/glyph toggles, filtering, dedup, and errors.
+    // append_pass and layer: empty frame, the glyph toggle, filtering, dedup, and errors.
     let color_pass = append_pass(mut core.gpu, .Color)
     let atlas_pass = append_pass(mut core.gpu, .Atlas)
     assert color_pass.index == 0
@@ -279,7 +279,6 @@ priv fn exercise_render_queue_zero_alloc(mut core: ShellCore) {
         zero_rect, zero_rect, ui.ImageId.external(INVALID_HIGH_SLOT), QUAD_OVERLAY, 1.0,
     )
 
-    core.fb.glass_layers = 1
     core.fb.glyph_layers = 3
     core.fb.images.push(uploaded_image)
     core.fb.images.push(base_one_image)
@@ -296,33 +295,27 @@ priv fn exercise_render_queue_zero_alloc(mut core: ShellCore) {
     let pass_four = ui.render_queue_tests.pass(4)
     let pass_five = ui.render_queue_tests.pass(5)
     let pass_six = ui.render_queue_tests.pass(6)
-    let pass_seven = ui.render_queue_tests.pass(7)
-    let pass_eight = ui.render_queue_tests.pass(8)
-    let pass_nine = ui.render_queue_tests.pass(9)
-    let pass_ten = ui.render_queue_tests.pass(10)
 
     let base_result = try layer(mut core.gpu, core.fb, 1, color_pass, atlas_pass)
     let .Ok(base_end) = base_result else { assert false; return }
-    assert base_end == pass_five
-    assert core.gpu.plan.passes.len() == 6
-    assert core.gpu.plan.passes[2] == .Backdrop(color_pass)
-    assert core.gpu.plan.passes[3] == .Glass { color: color_pass, backdrop: pass_two }
-    assert core.gpu.plan.passes[4] == .External { color: pass_three, texture: second_texture }
-    assert core.gpu.plan.passes[5] == .Glyphs { color: pass_four, atlas: atlas_pass }
+    assert base_end == pass_three
+    assert core.gpu.plan.passes.len() == 4
+    assert core.gpu.plan.passes[2] == .External { color: color_pass, texture: second_texture }
+    assert core.gpu.plan.passes[3] == .Glyphs { color: pass_two, atlas: atlas_pass }
     assert core.gpu.empty_slots == 0
 
     let bad_overlay = try layer(mut core.gpu, core.fb, 2, base_end, atlas_pass)
     assert bad_overlay is .Err(.StaleTexture)
 
     core.fb.images.truncate(valid_image_count)
-    core.gpu.plan.passes.truncate(6)
+    core.gpu.plan.passes.truncate(4)
     core.gpu.empty_slots = 0
     let overlay_result = try layer(mut core.gpu, core.fb, 2, base_end, atlas_pass)
     let .Ok(overlay_end) = overlay_result else { assert false; return }
-    assert overlay_end == pass_seven
-    assert core.gpu.plan.passes.len() == 8
-    assert core.gpu.plan.passes[6] == .External { color: pass_five, texture: second_texture }
-    assert core.gpu.plan.passes[7] == .Glyphs { color: pass_six, atlas: atlas_pass }
+    assert overlay_end == pass_five
+    assert core.gpu.plan.passes.len() == 6
+    assert core.gpu.plan.passes[4] == .External { color: pass_three, texture: second_texture }
+    assert core.gpu.plan.passes[5] == .Glyphs { color: pass_four, atlas: atlas_pass }
     assert core.gpu.empty_slots == slot_max_mask
 
     core.fb.images.push(base_invalid_zero)
@@ -331,36 +324,31 @@ priv fn exercise_render_queue_zero_alloc(mut core: ShellCore) {
 
     // build clears dirty plan state, emits both layers with Atlas, and propagates each failure.
     core.gpu.build_error = .Some(.StaleTexture)
-    core.fb.glass_layers = 3
     assert (try core.gpu.build(core.fb)) is .Ok
     assert core.gpu.build_error is .None
     assert core.gpu.empty_slots == slot_max_mask
-    assert core.gpu.plan.passes.len() == 11
+    assert core.gpu.plan.passes.len() == 7
     assert core.gpu.plan.passes[0] == .Color
     assert core.gpu.plan.passes[1] == .Atlas
-    assert core.gpu.plan.passes[2] == .Backdrop(color_pass)
-    assert core.gpu.plan.passes[3] == .Glass { color: color_pass, backdrop: pass_two }
+    assert core.gpu.plan.passes[2] == .External { color: color_pass, texture: second_texture }
+    assert core.gpu.plan.passes[3] == .Glyphs { color: pass_two, atlas: atlas_pass }
     assert core.gpu.plan.passes[4] == .External { color: pass_three, texture: second_texture }
     assert core.gpu.plan.passes[5] == .Glyphs { color: pass_four, atlas: atlas_pass }
-    assert core.gpu.plan.passes[6] == .Backdrop(pass_five)
-    assert core.gpu.plan.passes[7] == .Glass { color: pass_five, backdrop: pass_six }
-    assert core.gpu.plan.passes[8] == .External { color: pass_seven, texture: second_texture }
-    assert core.gpu.plan.passes[9] == .Glyphs { color: pass_eight, atlas: atlas_pass }
-    assert core.gpu.plan.passes[10] == .Present(pass_nine)
+    assert core.gpu.plan.passes[6] == .Present(pass_five)
 
     // Mismatched device_gen reaches validate after both layers and Present are appended.
     core.gpu.plan.device_gen = 2
     assert (try core.gpu.build(core.fb)) is .Err(.StaleTexture)
-    assert core.gpu.plan.passes.len() == 11
-    assert core.gpu.plan.passes[10] == .Present(pass_nine)
+    assert core.gpu.plan.passes.len() == 7
+    assert core.gpu.plan.passes[6] == .Present(pass_five)
     core.gpu.plan.device_gen = 1
 
     core.fb.images.push(base_invalid_zero)
     assert (try core.gpu.build(core.fb)) is .Err(.StaleTexture)
-    assert core.gpu.plan.passes.len() == 5
+    assert core.gpu.plan.passes.len() == 3
     core.fb.images[valid_image_count] = overlay_invalid_image
     assert (try core.gpu.build(core.fb)) is .Err(.StaleTexture)
-    assert core.gpu.plan.passes.len() == 9
+    assert core.gpu.plan.passes.len() == 5
 
     // plan_from records build failure and clears both error fields on the next valid build.
     core.gpu.plan_from(core.fb)
@@ -370,7 +358,7 @@ priv fn exercise_render_queue_zero_alloc(mut core: ShellCore) {
     core.gpu.plan_from(core.fb)
     assert core.gpu.build_error is .None
     assert core.gpu.error is .None
-    assert core.gpu.plan.passes.len() == 11
+    assert core.gpu.plan.passes.len() == 7
     assert core.gpu.empty_slots == slot_max_mask
 
     // Binding an unrelated slot keeps the plan valid; binding a skipped empty slot invalidates it.
@@ -391,11 +379,11 @@ priv fn exercise_render_queue_zero_alloc(mut core: ShellCore) {
     assert core.gpu.build_error is .None
     assert core.gpu.error is .None
     assert core.gpu.empty_slots == 0
-    assert core.gpu.plan.passes.len() == 12
-    assert core.gpu.plan.passes[8] == .External { color: pass_seven, texture: max_texture }
-    assert core.gpu.plan.passes[9] == .External { color: pass_eight, texture: second_texture }
-    assert core.gpu.plan.passes[10] == .Glyphs { color: pass_nine, atlas: atlas_pass }
-    assert core.gpu.plan.passes[11] == .Present(pass_ten)
+    assert core.gpu.plan.passes.len() == 8
+    assert core.gpu.plan.passes[4] == .External { color: pass_three, texture: max_texture }
+    assert core.gpu.plan.passes[5] == .External { color: pass_four, texture: second_texture }
+    assert core.gpu.plan.passes[6] == .Glyphs { color: pass_five, atlas: atlas_pass }
+    assert core.gpu.plan.passes[7] == .Present(pass_six)
 
     core.fb.images.push(base_invalid_high)
     core.plan_frame()
@@ -404,7 +392,6 @@ priv fn exercise_render_queue_zero_alloc(mut core: ShellCore) {
 
     // build with glyph_layers == 0 omits Atlas and clears dirty empty_slots and build_error.
     core.fb.images.clear()
-    core.fb.glass_layers = 0
     core.fb.glyph_layers = 0
     core.gpu.empty_slots = slot_max_mask
     assert (try core.gpu.build(core.fb)) is .Ok

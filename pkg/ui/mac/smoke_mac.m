@@ -7,11 +7,10 @@
 // blood_ui_poll, a registered family and a font file, an uploaded, replaced and released RGBA
 // image, a full-screen toggle, a hotkey registered, replaced and dropped (the headless script fires
 // the one left once), animated strokes, quads and text runs at 120 Hz through
-// blood_ui_present_frame, then blood_ui_close (which writes the PNG). Native glass knobs are set, and
-// five external texture slots are bound: uploaded BGRA pixels, an id<MTLTexture>, an IOSurface, a
-// CVPixelBuffer, and one cleared again, beside a lit glass quad and a QUAD_FROST overlay over fine
-// stripes. It reads the PNG back and exits 0 only when the image, the text, the strokes, each
-// external slot's colour, the glass rim and the blur all landed in it. A second host checks text in
+// blood_ui_present_frame, then blood_ui_close (which writes the PNG). Five external
+// texture slots are bound: uploaded BGRA pixels, an id<MTLTexture>, an IOSurface, a CVPixelBuffer,
+// and one cleared again. It reads the PNG back and exits 0 only when the image, the text, the
+// strokes and each external slot's colour all landed in it. A second host checks text in
 // motion: a shifted run moves by whole and by fractional pixels (TextRun.shift, TextRun.loose).
 #if !__has_feature(objc_arc)
 #error "pkg/ui/mac requires -fobjc-arc"
@@ -107,17 +106,6 @@ static StrokeInst arc(float a0) {
     s.ink = (blood_f16x4){ 0.8f, 0.5f, 0.05f, 1 };
     s.meta = (blood_u32x4){ 0xFFFFFFFFu, 255, 1, 2 };
     return s;
-}
-
-// A lit glass surface (QUAD_GLASS) mirroring default GlassRim: flat interior, crisp rim.
-static QuadInst glass(float x, float y, float w, float h) {
-    QuadInst q = quad(x, y, w, h, 0.03f, 0.03f, 0.04f);
-    q.kind = 2u;
-    q.fill = (blood_f16x4){ 0.02f, 0.02f, 0.03f, 0.6f };
-    q.border = (blood_f16x4){ 1, 4, 0, 0 };
-    q.second_ink = (blood_f16x4){ 0.3f, 0.3f, 0.3f, 0.3f };
-    q.shadow = (blood_f16x4){ 0.6f, 0.5f, 0, 0 };
-    return q;
 }
 
 // An external slot's image box.
@@ -267,18 +255,6 @@ static size_t tinted(const Png *p, float x, float y, float w, float h, int hi) {
     return n;
 }
 
-// The spread (max - min) of the red channel along row y from x0 to x1, in points at 2x.
-static int spread(const Png *p, float y, float x0, float x1) {
-    int lo = 255, hi = 0;
-    size_t py = (size_t)(y * 2);
-    for (size_t px = (size_t)(x0 * 2); px < (size_t)(x1 * 2) && px < p->w && py < p->h; px++) {
-        int v = p->px[(py * p->w + px) * 4];
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-    }
-    return hi - lo;
-}
-
 // How many pixels of the point rect (x, y, w, h) are lit (any channel above 40), at 2x.
 static size_t lit(const Png *p, float x, float y, float w, float h) {
     size_t n = 0;
@@ -390,14 +366,14 @@ static bool verify_shader_startup(void) {
 
     // A valid MSL library missing an unused stage must not replace the working set.
     char diag[512];
-    NSString *bad = [NSString stringWithFormat:@"#define fs_blur missing_blur\n%s", ui_shaders_msl];
+    NSString *bad = [NSString stringWithFormat:@"#define icon_fs missing_icon\n%s", ui_shaders_msl];
     ok = ok && !ui_metal_reload_shaders_from_source(m, bad.UTF8String, strlen(bad.UTF8String), diag, sizeof(diag)) &&
         strstr(diag, "entrypoint") && ui_metal_test_pipeline_count(m) == 1;
 
     // Replaying the last submission with the source-compiled shader must match
     // the embedded library. Then an actual edit must change the replay.
     ok = ok && ui_metal_reload_shaders_from_source(m, ui_shaders_msl, sizeof(ui_shaders_msl) - 1, diag, sizeof(diag)) &&
-        ui_metal_test_pipeline_count(m) == 16 &&
+        ui_metal_test_pipeline_count(m) == 9 &&
         ui_metal_read_pixels(m, &after[0][0][0], sizeof(after)) == sizeof(after) &&
         memcmp(before, after, sizeof(before)) == 0;
     NSString *green = [NSString stringWithFormat:@"#define quad_fs old_quad_fs\n%s\n#undef quad_fs\n"
@@ -415,7 +391,7 @@ static bool verify_shader_startup(void) {
     return ok;
 }
 
-// Verify pixel-level shader fixes (#3 AA width, #13 frosted clip/radii, #14 dither,
+// Verify pixel-level shader fixes (#3 AA width, #14 dither,
 // #20 single-mask bordered quad AA, #28 quadratic Bezier arc-length parameterization).
 static bool verify_shader_fixes(void) {
     UiMetal *m = ui_metal_create(NULL, 128, 64, 1, true);
@@ -478,61 +454,7 @@ static bool verify_shader_fixes(void) {
         }
     }
 
-    // 2. #13 (frosted backdrop obeys inline AABB clip, rounded ClipRect, and asymmetric radii).
-    {
-        QuadInst qs[24];
-        uint32_t qn = 0;
-        QuadInst bg = quad(0, 0, 128, 64, 0, 0, 0);
-        bg.radii = (blood_f16x4){ 0, 0, 0, 0 };
-        qs[qn++] = bg;
-        for (float sx = 0; sx < 128 && qn < 20; sx += 8) {
-            QuadInst st = quad(sx, 0, 4, 64, 1, 1, 1);
-            st.radii = (blood_f16x4){ 0, 0, 0, 0 };
-            qs[qn++] = st;
-        }
-        // Frosted overlay (16, 8, 96, 48), asymmetric radii [20, 0, 20, 0] (TL/BR rounded, TR/BL sharp),
-        // clipped inline to x in [16, 80).
-        QuadInst fr = quad(16, 8, 96, 48, 0, 0, 0);
-        fr.fill = (blood_f16x4){ 0, 0, 0, 0 };
-        fr.radii = (blood_f16x4){ (_Float16)20, 0, (_Float16)20, 0 };
-        fr.clip = (blood_f32x4){ 16, 8, 64, 48 };
-        fr.flags = 4u | 16u;
-        fr.border = (blood_f16x4){ 0, 0, 0, 1 };
-        qs[qn++] = fr;
-        ok = ok && ui_metal_render_frame(m, qs, qn, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0, UI_METAL_FRAME_OFFSCREEN) > 0
-                && ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px);
-        int in_lo = 255, in_hi = 0, out_lo = 255, out_hi = 0;
-        for (int x = 32; x < 64; x++) {
-            int v = px[32][x][0];
-            if (v < in_lo) in_lo = v;
-            if (v > in_hi) in_hi = v;
-        }
-        for (int x = 88; x < 108; x++) {
-            int v = px[32][x][0];
-            if (v < out_lo) out_lo = v;
-            if (v > out_hi) out_hi = v;
-        }
-        // Outside rounded TL corner (20, 10) sits on black stripe -> stays 0; inside sharp BL (20, 52) -> blurred > 100.
-        bool f_ok = (in_hi - in_lo) < 80 && (out_hi - out_lo) > 220 && px[10][20][0] == 0 && px[52][20][0] > 100;
-        if (!f_ok) {
-            printf("shader_fixes frost fail: in=[%d,%d] out=[%d,%d] tl=%u bl=%u\n",
-                in_lo, in_hi, out_lo, out_hi, px[10][20][0], px[52][20][0]);
-            ok = false;
-        }
-        // Indexed rounded ClipRect (TR r=24) clips a sharp frosted overlay corner at (108, 10) (black stripe).
-        ClipRect fcr = { .rect = { 16, 8, 96, 48 }, .radii = { 0, 24, 0, 0 } };
-        qs[qn - 1].radii = (blood_f16x4){ 0, 0, 0, 0 };
-        qs[qn - 1].clip = (blood_f32x4){ 0, 0, 0, 0 };
-        qs[qn - 1].flags = 4u | 16u | 32u | (0u << 16u);
-        ok = ok && ui_metal_render_frame(m, qs, qn, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &fcr, 1, 0, UI_METAL_FRAME_OFFSCREEN) > 0
-                && ui_metal_read_pixels(m, &px[0][0][0], sizeof(px)) == sizeof(px);
-        if (!(px[10][108][0] == 0 && px[52][108][0] > 100)) {
-            printf("shader_fixes frost rclip fail: tr=%u br=%u\n", px[10][108][0], px[52][108][0]);
-            ok = false;
-        }
-    }
-
-    // 3. #14 (zero dither on constant-color dark triangle and unfeathered dark stroke) + #28 (Bezier arc length).
+    // 2. #14 (zero dither on constant-color dark triangle and unfeathered dark stroke) + #28 (Bezier arc length).
     {
         TriInst tri;
         memset(&tri, 0, sizeof(tri));
@@ -5076,9 +4998,6 @@ int main(int argc, char **argv) {
     }
     bool hk_ok = shown == 1 && hk_add == 1 && hk_swap == 1 && hk_two == 1 && hk_drop == 1 && hk_gone == 0
         && hk_extra && verify_growable_hotkeys();
-    GlassKnobs knobs = { .glass_opacity = 1.0f, .frost_opacity = 0.4f, .tint_alpha = 0.2f, .corner_radius = 16.0f,
-                         .tint_rgb = 0x203040u, .style = GlassStyle_Clear, .appearance = GlassAppearance_Dark };
-    bool glass_ok = blood_ui_set_glass(host, &knobs, 1) == 1 && blood_ui_set_glass(host, NULL, 1) == 0 && blood_ui_set_glass(host, &knobs, 0) == 0;
     bool ext_ok = bind_externals(host);
 
     // Chrome helpers: CoreText measurement (proportional, scaled, mono, custom family/file), haptics,
@@ -5156,22 +5075,15 @@ int main(int argc, char **argv) {
         }
         if (quit) break;
         float phase = (float)(t_ns % 1000000000uLL) / 1e9f;
-        // The backdrop, a glass surface, white stripes 4 pt wide every 8 pt, and over the right half
-        // of the stripes a frosted overlay that draws nothing of its own.
+        // The backdrop, and white stripes 4 pt wide every 8 pt.
         QuadInst quads[32];
         uint32_t qn = 0;
         quads[qn++] = quad(0, 0, W_PT, H_PT, 0.012f, 0.012f, 0.016f);
-        quads[qn++] = glass(24, 100, 320, 60);
         for (float sx = 300; sx < 476 && qn < 31; sx += 8) {
             QuadInst st = quad(sx, 20, 4, 40, 1, 1, 1);
             st.radii = (blood_f16x4){ 0, 0, 0, 0 };
             quads[qn++] = st;
         }
-        QuadInst frost = quad(384, 16, 84, 48, 0, 0, 0);
-        frost.fill = (blood_f16x4){ 0, 0, 0, 0 };
-        frost.flags = 1u | 4u | 16u;
-        frost.border = (blood_f16x4){ 0, 0, 0, 1 };
-        quads[qn++] = frost;
         QuadInst glow = quad(390, 96, 56, 56, 0.9f, 0.55f, 0.1f);
         glow.kind = 4u;
         glow.shadow = (blood_f16x4){ (_Float16)0.4f, 0, 0, 0 };
@@ -5247,11 +5159,6 @@ int main(int argc, char **argv) {
     size_t ext_y = loaded ? tinted(&p, 280, 188, 16, 16, 3) : 0;
     size_t ext_gone = loaded ? lit(&p, 308, 180, 32, 32) : 1;
     bool slots_ok = ext_ok && ext_r > 1000 && ext_g > 1000 && ext_b > 1000 && ext_y > 1000 && ext_gone == 0;
-    // The bare stripes keep their full contrast; under the frost they blur nearly flat.
-    int sharp = loaded ? spread(&p, 40, 304, 376) : 0;
-    int soft = loaded ? spread(&p, 40, 396, 452) : 255;
-    bool frost_ok = sharp > 180 && soft < 100;
-    size_t rim = loaded ? lit(&p, 60, 99.5f, 220, 2) : 0;
     // Verify BGRA8 icon atlas runs: cyan SF Symbol (180,64), colored folder icon (220,64), and warm
     // full-color AppleColorEmoji (260,64).
     size_t sym_px = 0, file_px = 0, emoji_px = 0;
@@ -5280,14 +5187,14 @@ int main(int argc, char **argv) {
     bool ok = hooks_ok && shift_ok && fam_ok == 1 && file_ok == 1 && miss_ok == 0 && image == 1 && again == 1 && spare == 2 && freed == 1
         && short_ok == 0 && full == 0 && keys == 6 && hk_ok && hotkeys == 1 && ticks > 100 && frames > 100 && loaded
         && pic > 30000 && coloured > 30000 && words > 500 && chalk > 200 && lines > 500
-        && glass_ok && slots_ok && frost_ok && rim > 200 && chrome_ok && icons_ok &&
+        && slots_ok && chrome_ok && icons_ok &&
         metrics_ok && exact_size_ok && colon_ok && text_cache_ok && label_cache_ok;
     printf("text_phase1: font_metrics=%s exact_size=%s tabular_colon=%s frame_cache=%s raster_scratch=%s label_cache=%s\n",
            metrics_ok ? "ok" : "FAILED", exact_size_ok ? "ok" : "FAILED", colon_ok ? "ok" : "FAILED",
            text_cache_ok ? "ok" : "FAILED", text_cache_ok ? "ok" : "FAILED", label_cache_ok ? "ok" : "FAILED");
-    printf("smoke_mac: family=%llu file=%llu missing=%llu image=%llu replace=%llu spare=%llu freed=%llu short=%llu fullscreen=%llu hotkey_lifecycle=%s hotkeys=%u keys=%u ticks=%u frames=%u png=%zux%zu image_px=%zu coloured=%zu title_px=%zu chalk_px=%zu stroke_px=%zu glass_knobs=%s ext_slots=%s ext_px=%zu/%zu/%zu/%zu cleared_px=%zu frost=%s stripes=%d frosted=%d glass_rim_px=%zu chrome=%s icons=%s icon_px=%zu/%zu/%zu hooks=%s text_shift=%s evicted=%llu -> %s\n",
+    printf("smoke_mac: family=%llu file=%llu missing=%llu image=%llu replace=%llu spare=%llu freed=%llu short=%llu fullscreen=%llu hotkey_lifecycle=%s hotkeys=%u keys=%u ticks=%u frames=%u png=%zux%zu image_px=%zu coloured=%zu title_px=%zu chalk_px=%zu stroke_px=%zu ext_slots=%s ext_px=%zu/%zu/%zu/%zu cleared_px=%zu chrome=%s icons=%s icon_px=%zu/%zu/%zu hooks=%s text_shift=%s evicted=%llu -> %s\n",
            fam_ok, file_ok, miss_ok, image, again, spare, freed, short_ok, full, hk_ok ? "ok" : "FAILED", hotkeys, keys, ticks, frames, p.w, p.h, pic, coloured, words, chalk, lines,
-           glass_ok ? "ok" : "FAILED", slots_ok ? "ok" : "FAILED", ext_r, ext_g, ext_b, ext_y, ext_gone, frost_ok ? "ok" : "FAILED", sharp, soft, rim,
+           slots_ok ? "ok" : "FAILED", ext_r, ext_g, ext_b, ext_y, ext_gone,
            chrome_ok ? "ok" : "FAILED", icons_ok ? "ok" : "FAILED", sym_px, file_px, emoji_px, hooks_ok ? "ok" : "FAILED", shift_ok ? "ok" : "FAILED", evicted_prewarm, ok ? "ok" : "FAILED");
     return ok ? 0 : 1;
 }

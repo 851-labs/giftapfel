@@ -151,12 +151,6 @@ test "Input methods hear of modifier keys, and the app hears once" {
     }
 }
 
-test "Glass blurs what is under it only when that changed" {
-    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
-        assert passes("glass")?
-    }
-}
-
 test "An input method is offered every key without Command, and none acts twice" {
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
         assert passes("offered_keys")?

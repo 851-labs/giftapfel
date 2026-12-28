@@ -9,7 +9,7 @@ priv fn surface_draw(s: Surface, mut v: ui.View<u64>) {
         v.image("scene", size, ui.ImageId.external(s.slot))
         v.image("thumbnail", size, ui.ImageId.external(s.slot))
         v.text("title", "Background", ui.StyleId.none())
-        let panel_st = v.style(ui.Style { overlay: true, frost: 0.6, glass: .Surface })
+        let panel_st = v.style(ui.Style { overlay: true })
         v.col("panel", ui.Box { style: panel_st }, |mut v| {
             v.text("label", "Foreground", ui.StyleId.none())
         })
@@ -18,26 +18,24 @@ priv fn surface_draw(s: Surface, mut v: ui.View<u64>) {
 
 fn pass(index: u32) -> ui.render_plan.PassId { ui.render_plan.PassId { index } }
 
-test "encoding chains external color and glyphs into the glass backdrop and refuses misordered or unresolved GPU reads" {
+test "encoding chains external color and glyphs into the overlay and refuses misordered or unresolved GPU reads" {
     let w = ui.Scene.open<u64>(16, 300.0, 160.0)
     let sh = ui.Window.headless(.Dark)
     let app = Surface { slot: ui.ExternalSlot { raw: 3 } }
     let .Some(tex) = sh.core.gpu.bind_external(app.slot) else { assert false; return }
     let _ = w.step_with(app, mut sh, ui.OutlineText {}, surface_draw)
     assert sh.core.gpu.error is .None && sh.core.fb.images.len() == 2
-    assert sh.core.gpu.plan.passes.len() == 8
+    assert sh.core.gpu.plan.passes.len() == 6
     assert sh.core.gpu.plan.passes[0] is .Color && sh.core.gpu.plan.passes[1] is .Atlas
     assert sh.core.gpu.plan.passes[2] == .External { color: pass(0), texture: tex }
     assert sh.core.gpu.plan.passes[3] == .Glyphs { color: pass(2), atlas: pass(1) }
-    assert sh.core.gpu.plan.passes[4] == .Backdrop(pass(3))
-    assert sh.core.gpu.plan.passes[5] == .Glass { color: pass(3), backdrop: pass(4) }
-    assert sh.core.gpu.plan.passes[6] == .Glyphs { color: pass(5), atlas: pass(1) }
-    assert sh.core.gpu.plan.passes[7] == .Present(pass(6))
-    sh.core.gpu.plan.passes[4] = .Backdrop(pass(0))
-    assert (try sh.core.gpu.submit()) is .Err(.BadBackdrop)
-    sh.core.gpu.plan.passes[4] = .Backdrop(pass(4))
+    assert sh.core.gpu.plan.passes[4] == .Glyphs { color: pass(3), atlas: pass(1) }
+    assert sh.core.gpu.plan.passes[5] == .Present(pass(4))
+    sh.core.gpu.plan.passes[4] = .Glyphs { color: pass(3), atlas: pass(0) }
+    assert (try sh.core.gpu.submit()) is .Err(.BadAtlas)
+    sh.core.gpu.plan.passes[4] = .Glyphs { color: pass(4), atlas: pass(1) }
     assert (try sh.core.gpu.submit()) is .Err(.Feedback)
-    sh.core.gpu.plan.passes[4] = .Backdrop(pass(5))
+    sh.core.gpu.plan.passes[4] = .Glyphs { color: pass(5), atlas: pass(1) }
     assert (try sh.core.gpu.submit()) is .Err(.ForwardRead)
     sh.core.gpu.plan.passes = [.Depth(4), .Scene { depth: pass(0), samples: 4 }, .Present(pass(1))]
     assert (try sh.core.gpu.submit()) is .Err(.Unresolved)

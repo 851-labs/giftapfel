@@ -110,6 +110,10 @@ fn place_panes(sh: ui.Window, all: [SurfacePlacement], words: [u8], focus: u32) 
 
 namespace ui
 
+/// The materials of `View.native_material`. Those that end in `Within` let what macOS draws under them in the window
+/// show through, and the others what is behind the window.
+@derive(Copy, Eq) pub enum Material { Sidebar, Inspector, SidebarBehind, WindowBehind, PopoverBehind, SidebarWithin, WindowWithin, PopoverWithin }
+
 /// What macOS draws in a pane. `Sidebar` and `Inspector` lie under the content and must reach the
 /// left and right edge of the window. The two kinds of `Glass` lie over it: Liquid Glass, or a blur
 /// before macOS 26. `GlassClear` is for glass over media.

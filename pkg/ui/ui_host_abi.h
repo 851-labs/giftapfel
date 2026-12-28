@@ -75,8 +75,6 @@
 #define UI_EV_DROP        22u
 // Two fingers pinch on a trackpad: a = how much larger, in 65536ths.
 #define UI_EV_PINCH       23u
-// The watched glass a lies over something dark (b = 1) or bright (b = 0) now. Matches ui.engine.EV_GLASS.
-#define UI_EV_GLASS       24u
 // A person used the native control in slot a: b is what it shows now. Matches ui.engine.EV_CONTROL.
 #define UI_EV_CONTROL     25u
 // mods is one of these when it took the keyboard by itself or gave it back, and then b says nothing.
@@ -240,7 +238,6 @@
 #define UI_ICON_MULTICOLOR 0x08u
 #define UI_ICON_ULTRALIGHT 0x0Cu
 #define UI_ICON_LARGE      0x8000u
-#define UI_ICON_VIBRANT    0x4000u
 
 // Generic haptic patterns (pkg/ui/host_abi.blood's HAPTIC_*).
 #define UI_HAPTIC_ALIGNMENT    0u
@@ -264,19 +261,18 @@
 #define UI_CAP_DEFINES
 #define UI_CAP_TRIS              (1uLL << 0)
 #define UI_CAP_ICONS             (1uLL << 1)
-#define UI_CAP_GLASS             (1uLL << 2)
-#define UI_CAP_HAPTICS           (1uLL << 3)
-#define UI_CAP_HOTKEYS           (1uLL << 4)
-#define UI_CAP_EXTERNAL_TEX      (1uLL << 5)
-#define UI_CAP_SHADER_RELOAD     (1uLL << 6)
-#define UI_CAP_UI_SCALE          (1uLL << 7)
-#define UI_CAP_PANEL_ORIGIN      (1uLL << 8)
-#define UI_CAP_LAYER_OVERLAY     (1uLL << 9)
-#define UI_CAP_SCREEN_SHARE_PRIV (1uLL << 10)
-#define UI_CAP_DOCK_ICON         (1uLL << 11)
-#define UI_CAP_HIDE_TO_APP       (1uLL << 12)
-#define UI_CAP_A11Y              (1uLL << 13)
-#define UI_CAP_IME               (1uLL << 14)
+#define UI_CAP_HAPTICS           (1uLL << 2)
+#define UI_CAP_HOTKEYS           (1uLL << 3)
+#define UI_CAP_EXTERNAL_TEX      (1uLL << 4)
+#define UI_CAP_SHADER_RELOAD     (1uLL << 5)
+#define UI_CAP_UI_SCALE          (1uLL << 6)
+#define UI_CAP_PANEL_ORIGIN      (1uLL << 7)
+#define UI_CAP_LAYER_OVERLAY     (1uLL << 8)
+#define UI_CAP_SCREEN_SHARE_PRIV (1uLL << 9)
+#define UI_CAP_DOCK_ICON         (1uLL << 10)
+#define UI_CAP_HIDE_TO_APP       (1uLL << 11)
+#define UI_CAP_A11Y              (1uLL << 12)
+#define UI_CAP_IME               (1uLL << 13)
 #endif
 
 // Prototype contracts for ui_host_abi_gen.h (59 WindowHost functions + Blood-side callback

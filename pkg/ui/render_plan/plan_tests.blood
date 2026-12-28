@@ -9,21 +9,16 @@ fn sampled(texture: gpu.ResourceId) -> RenderPlan {
     }
 }
 
-test "glass samples the correct backdrop and glyphs depend on a real atlas" {
+test "glyphs depend on a real atlas" {
     let leases = LeaseTracker.new(2, 2, 4)
     let plan = RenderPlan {
         device_gen: 3
         passes: [
             .Color, .Atlas, .Glyphs { color: pass_id(0), atlas: pass_id(1) },
-            .Backdrop(pass_id(2)), .Glass { color: pass_id(2), backdrop: pass_id(3) },
-            .Present(pass_id(4))
+            .Present(pass_id(2))
         ]
     }
     assert (try validate(plan, leases)) is .Ok(_)
-    plan.passes[3] = .Backdrop(pass_id(0))
-    assert (try validate(plan, leases)) is .Err(.BadBackdrop)
-    assert (try submit(mut leases, plan)) is .Err(.BadBackdrop)
-    plan.passes[3] = .Backdrop(pass_id(2))
     plan.passes[2] = .Glyphs { color: pass_id(0), atlas: pass_id(0) }
     assert (try validate(plan, leases)) is .Err(.BadAtlas)
     assert (try submit(mut leases, plan)) is .Err(.BadAtlas)
@@ -38,16 +33,16 @@ test "feedback, cyclic forward reads and absent producers are rejected before en
     let plan = RenderPlan {
         device_gen: 1
         passes: [
-            .Color, .Backdrop(pass_id(1)), .Glass { color: pass_id(0), backdrop: pass_id(1) },
+            .Color, .Atlas, .Glyphs { color: pass_id(2), atlas: pass_id(1) },
             .Present(pass_id(2))
         ]
     }
     assert (try validate(plan, leases)) is .Err(.Feedback)
-    plan.passes[1] = .Backdrop(pass_id(2))
+    plan.passes[2] = .Glyphs { color: pass_id(3), atlas: pass_id(1) }
     assert (try validate(plan, leases)) is .Err(.ForwardRead)
-    plan.passes[1] = .Backdrop(pass_id(99))
+    plan.passes[2] = .Glyphs { color: pass_id(99), atlas: pass_id(1) }
     assert (try validate(plan, leases)) is .Err(.MissingPass)
-    plan.passes[1] = .Backdrop(pass_id(0))
+    plan.passes[2] = .Glyphs { color: pass_id(0), atlas: pass_id(1) }
     assert (try validate(plan, leases)) is .Ok(_)
 }
 
@@ -514,9 +509,9 @@ priv fn exercise_render_plan_validate_zero_alloc(mut plan: RenderPlan, tracker: 
     )
     assert empty_result is .Err(.BadPresent)
     assert (try validate_passes(plan.passes, 8, tracker.state)) is .Err(.StaleTexture)
-    plan.passes[8] = .Backdrop(pass_id(0))
-    assert (try validate(plan, tracker)) is .Err(.BadBackdrop)
-    plan.passes[8] = .Backdrop(pass_id(7))
+    plan.passes[8] = .Glyphs { color: pass_id(7), atlas: pass_id(0) }
+    assert (try validate(plan, tracker)) is .Err(.BadAtlas)
+    plan.passes[8] = .Glyphs { color: pass_id(7), atlas: pass_id(1) }
 }
 
 @budget(max_heap_allocs: 0)
@@ -605,8 +600,8 @@ test "render plan validation and lease tracking perform zero heap allocations" {
             .Depth(1),
             .Scene { depth: pass_id(5), samples: 1 },
             .Glyphs { color: pass_id(0), atlas: pass_id(1) },
-            .Backdrop(pass_id(7)),
-            .Glass { color: pass_id(7), backdrop: pass_id(8) },
+            .Glyphs { color: pass_id(7), atlas: pass_id(1) },
+            .Glyphs { color: pass_id(8), atlas: pass_id(1) },
             .External { color: pass_id(9), texture: seed },
             .External { color: pass_id(10), texture: seed },
             .Composite { color: pass_id(11), source: pass_id(4) },

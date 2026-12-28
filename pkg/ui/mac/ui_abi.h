@@ -8,7 +8,7 @@ extern "C" {
 #endif
 
 // Capability mask returned by macOS blood_ui_capabilities() (all 15 UI_CAP_* bits).
-#define UI_CAP_MAC_ALL           0x7FFFuLL
+#define UI_CAP_MAC_ALL           0x3FFFuLL
 
 // blood_mac_set_external_texture's flags: the texels are premultiplied already; an IOSurface or
 // CVPixelBuffer holds linear values rather than sRGB-encoded ones.
@@ -22,8 +22,6 @@ extern "C" {
 #ifndef UI_RUN_ON_DARK
 #define UI_RUN_ON_DARK       0x20u
 #endif
-// Both together: the ink is a Color.vibrant.
-#define UI_RUN_VIBRANT       (UI_RUN_ON_LIGHT | UI_RUN_ON_DARK)
 
 // macOS-only unsafe native-pointer binding (extern service MacUnsafeHost in pkg/ui/host/abi.blood):
 // binds id<MTLTexture>, CVPixelBufferRef, or IOSurfaceRef (retained until replaced or cleared) to
@@ -129,9 +127,6 @@ bool     ui_metal_upload_external(UiMetal *m, uint32_t slot, const uint8_t *px, 
 bool     ui_metal_clear_external(UiMetal *m, uint32_t slot);
 uint64_t ui_metal_evict_icon(UiMetal *m, const uint8_t *key, uint64_t key_len);
 void     ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
-// Calls `turned` from any thread, with `host`, when the watched glass in `slot` lies over dark or bright things
-// and its quad said otherwise.
-void     ui_metal_set_glass_cb(UiMetal *m, void (*turned)(uint64_t host, uint32_t slot, bool dark), uint64_t host);
 void     ui_metal_set_shader_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx);
 void     ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx);
 // The opaque color, in sRGB, that every frame starts from. Without it they start transparent.
@@ -145,7 +140,7 @@ uint32_t ui_metal_trim_layer_contents(UiMetal *m);
 // Lets go of everything that the next frame can make again, if that is still `frame`.
 void     ui_metal_rest(UiMetal *m, uint32_t frame);
 // Keeps the caret solid until it is let go.
-void     ui_metal_hold_caret(UiMetal *m, bool held, bool unseen);
+void     ui_metal_hold_caret(UiMetal *m, bool held);
 bool     ui_metal_register_material(UiMetal *m, uint32_t slot, const char *msl_src, size_t msl_len, const char *fn_name, size_t fn_len, char *err_buf, size_t err_cap);
 bool     ui_metal_reload_shaders_from_source(UiMetal *m, const char *msl_src, size_t len, char *err_buf, size_t err_cap);
 bool     ui_metal_reload_shaders_async(UiMetal *m, const uint8_t *msl_src, uint64_t len);

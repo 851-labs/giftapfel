@@ -330,69 +330,11 @@ test "txc size_pt_to_milli keeps exact 1/16 pt precision with no bucketing" {
     assert ui.engine.icon_run(ui.Rect.zero(), ui.Rect.zero(), 0u32, 0u32, 20.3, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8).size_milli == 325u16
 }
 
-@derive(Copy)
-pub struct FrostApp { glass: ui.Glass = ui.Glass.Flat, frost: f32 = 0.0, overlay: bool = true }
-
-priv fn frost_app_draw(s: FrostApp, mut v: ui.View<SheetMsg>) {
-    v.stack("root", ui.Box {}, |mut v| {
-        let panel_st = v.style(ui.Style { radius: 14.0, squircle: true, overlay: s.overlay, frost: s.frost, glass: s.glass })
-        v.col("panel", ui.Box { style: panel_st, w: .Fixed { pt: 240.0 }, h: .Fixed { pt: 120.0 } }, |mut _v| {})
-    })
-}
-
-priv fn only_quad(app: FrostApp) -> Option<ui.engine.QuadInst> {
-    let w = ui.Scene.open<SheetMsg>(16, 400.0, 300.0)
-    let sh = ui.Window.headless(ui.tokens.Theme.Dark)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, frost_app_draw)
-    if sh.core.fb.quads.len() == 1u64 { Option<ui.engine.QuadInst>.Some { value: sh.core.fb.quads[0u64] } } else { Option<ui.engine.QuadInst>.None }
-}
-
-test "a frosted overlay box encodes QUAD_FROST with its opacity in border.w even with no fill, and a base-layer box is a scroll edge" {
-    let q = only_quad(FrostApp { frost: 0.75 }) ?? ui.engine.quad(ui.Rect.zero(), ui.Rect.zero(), 9u32, 0u32, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, 0.0)
-    assert q.kind == ui.engine.QUAD_RECT
-    assert q.flags == (ui.engine.QUAD_SQUIRCLE | ui.engine.QUAD_OVERLAY | ui.engine.QUAD_FROST)
-    assert (std.simd.f16x4.to_array(q.border)[3u64].to_f32() - 0.75).abs() < 0.001
-    assert std.simd.f16x4.to_array(q.radii)[0u64].to_f32() == 14.0
-    // In the base layer the same flag is a toolbar's soft edge, which upstream doesn't have.
-    let .Some(edge) = only_quad(FrostApp { frost: 0.75, overlay: false }) else { assert false; return }
-    assert edge.flags == (ui.engine.QUAD_SQUIRCLE | ui.engine.QUAD_FROST)
-    assert only_quad(FrostApp {}) is Option.None
-    let clipped = ui.engine.frosted(q, 3.0)
-    assert std.simd.f16x4.to_array(clipped.border)[3u64].to_f32() == 1.0 && clipped.flags == q.flags
-}
-
-test "a glass box encodes QUAD_GLASS or QUAD_GLASS_PILL with its rim light where the shader reads it, and frosts under it" {
-    let g = only_quad(FrostApp { glass: ui.Glass.Surface, overlay: false }) ?? ui.engine.quad(ui.Rect.zero(), ui.Rect.zero(), 9u32, 0u32, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, 0.0)
-    assert g.kind == ui.engine.QUAD_GLASS && (g.flags & ui.engine.QUAD_FROST) == 0u32
-    let rim = ui.GlassRim {}
-    assert rim.width == 0.5
-    assert rim.glow_spread == 4.0
-    assert rim.glow == 0.0
-    assert rim.wash == 0.0
-    let b = std.simd.f16x4.to_array(g.border)
-    let sh = std.simd.f16x4.to_array(g.shadow)
-    assert b[0u64].to_f32() == rim.width && b[1u64].to_f32() == rim.glow_spread && (b[2u64].to_f32() - rim.glow).abs() < 0.001
-    assert (sh[0u64].to_f32() - rim.sheen).abs() < 0.001 && (sh[1u64].to_f32() - rim.corner).abs() < 0.001 && (sh[2u64].to_f32() - rim.wash).abs() < 0.001
-    assert (std.simd.f16x4.to_array(g.second_ink)[3u64].to_f32() - 0.06).abs() < 0.001
-    let pill = only_quad(FrostApp { glass: ui.Glass.Pill, frost: 0.5 }) ?? g
-    assert pill.kind == ui.engine.QUAD_GLASS_PILL && (pill.flags & ui.engine.QUAD_FROST) == ui.engine.QUAD_FROST
-    assert (std.simd.f16x4.to_array(pill.border)[3u64].to_f32() - 0.5).abs() < 0.001
-}
-
-test "GlassKnobs and the external slot enums derive one layout for C and Metal, with C constants for every enum case" {
+test "the external slot enums have C constants for every case, and the instances one size" {
     let h: str = ui.engine.abi_c_header()
-    assert h.contains("_Static_assert(sizeof(GlassKnobs) == 28, \"GlassKnobs: size\");")
-    assert h.contains("_Static_assert(offsetof(GlassKnobs, style) == 20, \"GlassKnobs.style: offset\");")
-    assert h.contains("enum { GlassStyle_Regular = 0, GlassStyle_Clear = 1 };")
-    assert h.contains("enum { GlassAppearance_Dark = 0, GlassAppearance_Light = 1 };")
     assert h.contains("enum { ExternalSource_MetalTexture = 0, ExternalSource_PixelBuffer = 1, ExternalSource_Surface = 2 };")
     assert h.contains("enum { PixelOrder_Rgba8 = 0, PixelOrder_Bgra8 = 1 };")
     assert h.contains("_Static_assert(sizeof(QuadInst) == 80, \"QuadInst: size\");") && h.contains("_Static_assert(sizeof(ImageInst) == 64, \"ImageInst: size\");")
-    let m: str = ui.engine.abi_metal_header()
-    assert !m.contains("GlassKnobs")
-    let k = ui.GlassKnobs.glass(ui.GlassStyle.Clear, 18.0)
-    assert k.glass_opacity == 1.0 && k.corner_radius == 18.0 && k.style == ui.GlassStyle.Clear && k.appearance == ui.GlassAppearance.Dark
-    assert ui.GlassKnobs.off().glass_opacity == 0.0 && ui.GlassKnobs.off().frost_opacity == 0.0
 }
 
 test "an external slot is 1 through MAX_EXTERNAL, its image id sets IMAGE_EXTERNAL, and an image box naming it encodes it unchanged" {
@@ -470,7 +412,7 @@ test "TriInst is 64 B 16-aligned, QUAD_GLOW/CAP_DASH/NO_CLIP match shaders, and 
 }
 
 test "linear_to_srgb_u8 round-trips color.from_srgb_u8 and GPU ABI constants match C/Metal/WGSL" {
-    assert ui.engine.QUAD_GLASS_SURFACE == 2u32 && ui.engine.QUAD_GRADIENT == 5u32
+    assert ui.engine.QUAD_GRADIENT == 5u32
     assert ui.FACE_LIGHT == 5u8 && ui.FACE_TABULAR_MONO == 6u8
     assert ui.WINDOW_HEADLESS_DAEMON == 256u64 && ui.PRESENT_OFFSCREEN == 8u64
     let a0 = std.perf.heap_allocs()
@@ -498,7 +440,6 @@ test "linear_to_srgb_u8 round-trips color.from_srgb_u8 and GPU ABI constants mat
     provide { std.sys.FsSys, std.sys.SystemFs } {
         let msl: str = std.sys.Fs.read_text("pkg/ui/mac/shaders.metal.inc")?
         assert msl.contains("q.kind == 5u")
-        assert msl.contains("exp(-d_pos / k) - exp(-d_neg / k)")
     }
 }
 test "hover leaves an unstyled container clear, lifts an unstyled button, and an exiting surface fades its own quad" {
@@ -606,7 +547,6 @@ test "clamp01 and GPU ABI clamps map NaN and negative zero to 0.0" {
     assert rest.shifted(0.0, 0.0, ninf).loose == 0.0
     assert rest.shifted(0.0, 0.0, inf).loose == 1.0
     let q = ui.engine.quad(ui.Rect.zero(), ui.Rect.zero(), 0u32, 0u32, 0.0, 0.0, ui.Color.clear(), ui.Color.clear(), 0.0, 0.0, 0.0, 1.0)
-    assert std.simd.f16x4.to_array(ui.engine.frosted(q, nan).border)[3u64].to_f32() == 0.0
     assert ui.linear_to_srgb_u8(nan) == 0u8
     assert ui.linear_to_srgb_u8(ninf) == 0u8
     assert ui.linear_to_srgb_u8(inf) == 255u8
@@ -620,55 +560,16 @@ test "clamp01 and GPU ABI clamps map NaN and negative zero to 0.0" {
 /// `corner_edge` in the shaders, with the numbers it has there.
 priv fn corner_edge(x: f32, y: f32, r: f32) -> f32 {
     let reach = r * 1.528665
-    let (a, b) = (std.num.max<f32>(0.0, (x + reach) / reach), std.num.max<f32>(0.0, (y + reach) / reach))
-    let (len, larger) = (std.f32.sqrt(a * a + b * b), std.num.max<f32>(a, b))
-    let slope = if larger == 0.0 { 0.0 } else { std.num.min<f32>(a, b) / larger }
-    let bulge = (((-0.926054 * slope + 3.15601) * slope - 3.64122) * slope + 1.26803) * slope + 0.268531
-    let far = len + 1.0 - 1.0 / (1.0 - slope * slope * ui.clamp01(len) * bulge)
-    std.num.min<f32>(std.num.max<f32>(x, y) + reach, 0.0) + (far - 1.0) * reach
-}
-test "a corner bends like those of macOS" {
-    // From `Path(roundedRect:cornerRadius:style:)` with `.continuous` and a radius of 10, counted from the corner.
-    let path: [(f32, f32); 4] = [(15.28665, 0.0), (6.31494, 0.74911), (2.91507, 2.91507), (0.74911, 6.31494)]
-    for (x, y) in path { assert corner_edge(-x, -y, 10.0).abs() < 0.07 }
+    let (a, b) = (std.num.max<f32>(x / reach + 1.0, 0.0), std.num.max<f32>(y / reach + 1.0, 0.0))
+    let slope = std.num.min<f32>(a, b) / std.num.max<f32>(std.num.max<f32>(a, b), 0.000001)
+    let away = 1.0 + slope * slope * (0.54559 + slope * (-0.12536 + slope * (-0.66896 + slope * 0.39215)))
+    (std.f32.sqrt(a * a + b * b) - away) * reach + std.num.min<f32>(std.num.max<f32>(x, y) + reach, 0.0)
 }
 
-test "glass_quad scales additive glow, prism, and wash by alpha_mul without double-scaling sheen or corner" {
-    let rim = ui.GlassRim { width: 1.5, glow_spread: 12.0, glow: 0.6, prism: 0.4, sheen: 0.8, corner: 0.5, wash: 0.3 }
-    let half = ui.engine.glass_quad(
-        ui.Rect.new(0.0, 0.0, 120.0, 40.0),
-        ui.Rect.zero(),
-        ui.engine.QUAD_GLASS_PILL,
-        0u32,
-        20.0,
-        ui.Color.srgb(20u8, 24u8, 32u8, 0.8),
-        ui.Color.srgb(255u8, 255u8, 255u8, 0.5),
-        rim,
-        0.5,
-    )
-    let hb = std.simd.f16x4.to_array(half.border)
-    let hs = std.simd.f16x4.to_array(half.shadow)
-    assert (hb[0u64].to_f32() - 1.5).abs() < 0.01
-    assert (hb[1u64].to_f32() - 12.0).abs() < 0.05
-    assert (hb[2u64].to_f32() - 0.3).abs() < 0.005
-    assert (hb[3u64].to_f32() - 0.2).abs() < 0.005
-    assert (hs[0u64].to_f32() - 0.8).abs() < 0.005
-    assert (hs[1u64].to_f32() - 0.5).abs() < 0.005
-    assert (hs[2u64].to_f32() - 0.15).abs() < 0.005
-    let gone = ui.engine.glass_quad(
-        ui.Rect.new(0.0, 0.0, 120.0, 40.0),
-        ui.Rect.zero(),
-        ui.engine.QUAD_GLASS_PILL,
-        0u32,
-        20.0,
-        ui.Color.srgb(20u8, 24u8, 32u8, 0.8),
-        ui.Color.srgb(255u8, 255u8, 255u8, 0.5),
-        rim,
-        0.0,
-    )
-    let gb = std.simd.f16x4.to_array(gone.border)
-    let gs = std.simd.f16x4.to_array(gone.shadow)
-    assert gb[2u64].to_f32() == 0.0 && gb[3u64].to_f32() == 0.0 && gs[2u64].to_f32() == 0.0
+test "a corner bends like those of macOS" {
+    // From `Path(roundedRect:cornerRadius:style:)` with `.continuous` and a radius of 10, counted from the corner.
+    let path: [(f32, f32); 5] = [(15.28665, 0.0), (10.03856, 0.09364), (6.31494, 0.74911), (2.91507, 2.91507), (0.74911, 6.31494)]
+    for (x, y) in path { assert corner_edge(-x, -y, 10.0).abs() < 0.02 }
 }
 
 // ---- round 9: the GPU clip table must not fail open past 1,024 clips ----
@@ -1004,7 +905,7 @@ test "overlay band flags stay disjoint and survive with_clip_ix" {
     assert ui.engine.IMAGE_OVERLAY_BAND_SHIFT == 8u32
     assert ui.engine.IMAGE_OVERLAY_BAND_MASK == 0xFF00u32
     assert ui.engine.MAX_OVERLAY_BAND == 255u32
-    let quad_others: u32 = ui.engine.QUAD_SQUIRCLE | ui.engine.QUAD_OVERLAY | ui.engine.QUAD_FROST
+    let quad_others: u32 = ui.engine.QUAD_SQUIRCLE | ui.engine.QUAD_OVERLAY
         | ui.engine.QUAD_CLIP_INDEX | ui.engine.QUAD_FIELD_MARK | 0xFFFF_0000u32
     assert (ui.engine.QUAD_OVERLAY_BAND_MASK & quad_others) == 0u32
     let img_others: u32 = ui.engine.QUAD_OVERLAY | ui.engine.IMAGE_CLIP_INDEX | 0xFFFF_0000u32
@@ -1821,8 +1722,6 @@ test "premul avoids Inf-times-zero NaN and quad constructors clamp f16 corner ra
     assert f16x4_f32(q_big.radii) == [cap, cap, cap, cap]
     let q_bad = quad(rc, ui.Rect.zero(), QUAD_RECT, 0u32, inf, 0.0, clr, clr, 0.0, 0.0, 0.0, 1.0)
     assert f16x4_f32(q_bad.radii) == zero4
-    let gl = glass_quad(rc, ui.Rect.zero(), QUAD_GLASS, 0u32, 1.0e35, clr, clr, ui.GlassRim {}, 1.0)
-    assert f16x4_f32(gl.radii) == [cap, cap, cap, cap]
     let gr = gradient_quad(rc, ui.Rect.zero(), 0u32, nan, clr, clr, false, 0.0, 0.0, 1.0)
     assert f16x4_f32(gr.radii) == zero4
     let wr = q_big.with_radii(-2.0, nan, inf, 99_999.0)
@@ -1842,7 +1741,6 @@ test "Color alpha helpers and quad f16 lanes avoid Inf-times-zero NaN and overfl
     assert ui.Color.mix_srgb(c_half, c_inf, nan).a == 0.5
     assert ui.Color.mix_srgb(c_ninf, c_half, 1.0).a == 0.5
     assert ui.Color.mix_srgb(clr, c_half, 0.5).a == 0.25
-    // From 2 on, the alpha says that the color is vibrant.
     assert c_inf.scale_alpha(0.0).alpha() == 0.0
     assert c_ninf.scale_alpha(-1.0).a == 0.0
     assert ui.Color { a: nan, ..clr }.scale_alpha(nan).a == 0.0
@@ -1863,17 +1761,6 @@ test "Color alpha helpers and quad f16 lanes avoid Inf-times-zero NaN and overfl
     assert f16x4_f32(q4.shadow) == [4.0f32, 2.0, 0.0, 0.25]
     let q5 = quad(rc, z, QUAD_RECT, 0u32, 0.0, 0.0, clr, clr, 4.0, 0.0, 1.0e30, 1.0e10)
     assert f16x4_f32(q5.shadow) == [4.0f32, 0.0, 0.0, 1.0]
-
-    let rim = ui.GlassRim {
-        width: 1.0, glow_spread: 1.0e5, glow: inf, prism: 1.0e5,
-        sheen: -1.0e5, corner: nan, wash: 1.0e30,
-    }
-    let gl0 = glass_quad(rc, z, QUAD_GLASS, 0u32, 0.0, clr, clr, rim, 0.0)
-    assert f16x4_f32(gl0.border) == [1.0f32, cap, 0.0, 0.0]
-    assert f16x4_f32(gl0.shadow) == [-cap, 0.0, 0.0, 0.0]
-    let gl1 = glass_quad(rc, z, QUAD_GLASS, 0u32, 0.0, clr, clr, rim, 1.0e10)
-    assert f16x4_f32(gl1.border) == [1.0f32, cap, 0.0, cap]
-    assert f16x4_f32(gl1.shadow) == [-cap, 0.0, cap, 0.0]
 
     let gr0 = gradient_quad(rc, z, 0u32, 0.0, clr, clr, true, 1.0, inf, 0.0)
     assert f16x4_f32(gr0.shadow) == [1.0f32, 0.0, 0.0, 0.0]

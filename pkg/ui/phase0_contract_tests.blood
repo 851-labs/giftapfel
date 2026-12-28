@@ -60,15 +60,15 @@ priv fn decl_slice_eq(bytes: Vec<u8>, at: u32, len: u32, want: str) -> bool {
 
 // --- 1. Capability registry (pkg/ui/caps.blood) ---
 
-test "phase0: capability registry covers bits 0..17 without collisions and matches host_abi" {
-    assert ui.CAP_COUNT == 18u64 && ui.CAP_ACTIVE_COUNT == 15u64 && ui.CAP_NEXT_FREE_BIT == 18u8
+test "phase0: capability registry covers bits 0..16 without collisions and matches host_abi" {
+    assert ui.CAP_COUNT == 17u64 && ui.CAP_ACTIVE_COUNT == 14u64 && ui.CAP_NEXT_FREE_BIT == 17u8
     assert ui.ALL_HOST_CAPS.len() == ui.CAP_COUNT
     assert ui.CAP_ACTIVE_MASK == ui.CAP_MAC_ALL
     assert ui.CAP_RESERVED_MASK == (ui.CAP_EXTERNAL_PUMP | ui.CAP_REDUCE_MOTION | ui.CAP_FILE_DROP)
     assert (ui.CAP_ACTIVE_MASK & ui.CAP_RESERVED_MASK) == 0u64
     assert (ui.CAP_ACTIVE_MASK | ui.CAP_RESERVED_MASK) == ui.CAP_ALL_REGISTERED
 
-    let masks: [u64; 18] = [0u64; 18]
+    let masks: [u64; 17] = [0u64; 17]
     let active_or: u64 = 0u64
     let reserved_or: u64 = 0u64
     for i in 0u64..ui.CAP_COUNT {
@@ -82,7 +82,7 @@ test "phase0: capability registry covers bits 0..17 without collisions and match
         assert ui.HostCap.from_mask(m) == .Some(cap)
         assert ui.HostCap.from_name(cap.name()) == .Some(cap)
         assert cap.name().len() > 0u64 && cap.c_macro().len() > 7u64
-        if i < 15u64 {
+        if i < 14u64 {
             assert cap.is_active() && cap.state() == .Active
             active_or = active_or | m
         } else {
@@ -99,10 +99,9 @@ test "phase0: capability registry covers bits 0..17 without collisions and match
     assert ui.cap_find_collision(masks) is .None
     assert active_or == ui.CAP_MAC_ALL && reserved_or == ui.CAP_RESERVED_MASK
 
-    // Exact alignment with pkg/ui/host_abi.blood constants (bits 0..=14).
+    // Exact alignment with pkg/ui/host_abi.blood constants (bits 0..=13).
     assert ui.HostCap.Tris.mask() == ui.CAP_TRIS
     assert ui.HostCap.Icons.mask() == ui.CAP_ICONS
-    assert ui.HostCap.Glass.mask() == ui.CAP_GLASS
     assert ui.HostCap.Haptics.mask() == ui.CAP_HAPTICS
     assert ui.HostCap.Hotkeys.mask() == ui.CAP_HOTKEYS
     assert ui.HostCap.ExternalTex.mask() == ui.CAP_EXTERNAL_TEX
@@ -116,17 +115,17 @@ test "phase0: capability registry covers bits 0..17 without collisions and match
     assert ui.HostCap.A11y.mask() == ui.CAP_A11Y
     assert ui.HostCap.Ime.mask() == ui.CAP_IME
 
-    // Reserved bits 15..=17 are distinct and outside CAP_MAC_ALL.
-    assert ui.CAP_EXTERNAL_PUMP == (1u64 << 15u64)
-    assert ui.CAP_REDUCE_MOTION == (1u64 << 16u64)
-    assert ui.CAP_FILE_DROP == (1u64 << 17u64)
+    // Reserved bits 14..=16 are distinct and outside CAP_MAC_ALL.
+    assert ui.CAP_EXTERNAL_PUMP == (1u64 << 14u64)
+    assert ui.CAP_REDUCE_MOTION == (1u64 << 15u64)
+    assert ui.CAP_FILE_DROP == (1u64 << 16u64)
     assert (ui.CAP_MAC_ALL & ui.CAP_RESERVED_MASK) == 0u64
 
     // Out-of-range and invalid lookups return .None.
-    assert ui.HostCap.from_bit(18u8) is .None && ui.HostCap.from_bit(63u8) is .None && ui.HostCap.from_bit(255u8) is .None
+    assert ui.HostCap.from_bit(17u8) is .None && ui.HostCap.from_bit(63u8) is .None && ui.HostCap.from_bit(255u8) is .None
     assert ui.HostCap.from_mask(0u64) is .None
     assert ui.HostCap.from_mask(ui.CAP_TRIS | ui.CAP_ICONS) is .None
-    assert ui.HostCap.from_mask(1u64 << 18u64) is .None
+    assert ui.HostCap.from_mask(1u64 << 17u64) is .None
     assert ui.HostCap.from_name("") is .None && ui.HostCap.from_name("unknown") is .None
     assert ui.cap_bit_mask(63u8) == .Some(1u64 << 63u64) && ui.cap_bit_mask(64u8) is .None
 
@@ -138,7 +137,7 @@ test "phase0: capability registry covers bits 0..17 without collisions and match
 
     // Capabilities set helpers + unknown/reserved filtering.
     let raw = ui.Capabilities.from_bits(ui.CAP_TRIS | ui.CAP_EXTERNAL_PUMP | (1u64 << 40u64))
-    assert raw.has_cap(.Tris) && raw.has_cap(.ExternalPump) && !raw.has_cap(.Glass)
+    assert raw.has_cap(.Tris) && raw.has_cap(.ExternalPump) && !raw.has_cap(.Haptics)
     assert raw.reserved_bits() == ui.CAP_EXTERNAL_PUMP
     assert raw.unknown_bits() == (1u64 << 40u64)
     assert raw.active_only() == ui.Capabilities.from_bits(ui.CAP_TRIS)
@@ -705,5 +704,5 @@ test "phase0: core struct sizes remain pinned" {
     assert std.mem.size_of<ui.Histo>() == 64u64
     assert std.mem.size_of<ui.LayoutLintConfig>() == 64u64
     assert std.mem.size_of<ui.Metrics>() == 512u64
-    assert std.mem.size_of<ui.Style>() == 512u64
+    assert std.mem.size_of<ui.Style>() == 448u64
 }

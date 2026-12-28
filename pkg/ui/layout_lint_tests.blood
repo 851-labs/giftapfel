@@ -3019,7 +3019,6 @@ priv fn exercise_layout_lint_scene_zero_alloc(
     assert !ll_has_surface(ui.Style { bg: .Some(ui.Color.clear()) }, .Stack)
     assert ll_has_surface(ui.Style { border_w: 1.0 }, .Stack)
     assert ll_has_surface(ui.Style { gradient: .Some(gradient) }, .Stack)
-    assert ll_has_surface(ui.Style { glass: .Surface }, .Stack)
 
     let pill_rect = ui.Rect.new(0.0, 0.0, 100.0, 24.0)
     let all_sm = ui.CornerRadii { tl: 4.0, tr: 4.0, br: 4.0, bl: 4.0 }
@@ -3037,11 +3036,6 @@ priv fn exercise_layout_lint_scene_zero_alloc(
 
     assert !ll_has_complex_bg(ui.Style {}, 1.0)
     assert ll_has_complex_bg(ui.Style { gradient: .Some(gradient) }, 1.0)
-    assert ll_has_complex_bg(ui.Style { glass: .Surface }, 1.0)
-    assert ll_has_complex_bg(ui.Style { overlay: true, frost: 0.5 }, 1.0)
-    assert !ll_has_complex_bg(ui.Style { overlay: true, frost: 0.5 }, 0.0)
-    // Frost blurs in the base layer too.
-    assert ll_has_complex_bg(ui.Style { overlay: false, frost: 0.5 }, 1.0)
 
     let span_rect = ui.Rect.new(10.0, 20.0, 100.0, 30.0)
     let padding = ui.Insets { left: 6.0, top: 4.0, right: 14.0, bottom: 4.0 }

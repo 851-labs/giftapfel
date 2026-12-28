@@ -160,22 +160,21 @@ pub const UI_SCALE_MAX_MILLI: u64 = 1600u64
 /// `Capabilities.bits` flags matching `UI_CAP_*` in `ui_host_abi.h`.
 pub const CAP_TRIS: u64 = 1u64
 pub const CAP_ICONS: u64 = 2u64
-pub const CAP_GLASS: u64 = 4u64
-pub const CAP_HAPTICS: u64 = 8u64
-pub const CAP_HOTKEYS: u64 = 16u64
-pub const CAP_EXTERNAL_TEX: u64 = 32u64
-pub const CAP_SHADER_RELOAD: u64 = 64u64
-pub const CAP_UI_SCALE: u64 = 128u64
-pub const CAP_PANEL_ORIGIN: u64 = 256u64
-pub const CAP_LAYER_OVERLAY: u64 = 512u64
-pub const CAP_SCREEN_SHARE_PRIV: u64 = 1024u64
-pub const CAP_DOCK_ICON: u64 = 2048u64
-pub const CAP_HIDE_TO_APP: u64 = 4096u64
-pub const CAP_A11Y: u64 = 8192u64
-pub const CAP_IME: u64 = 16384u64
+pub const CAP_HAPTICS: u64 = 4u64
+pub const CAP_HOTKEYS: u64 = 8u64
+pub const CAP_EXTERNAL_TEX: u64 = 16u64
+pub const CAP_SHADER_RELOAD: u64 = 32u64
+pub const CAP_UI_SCALE: u64 = 64u64
+pub const CAP_PANEL_ORIGIN: u64 = 128u64
+pub const CAP_LAYER_OVERLAY: u64 = 256u64
+pub const CAP_SCREEN_SHARE_PRIV: u64 = 512u64
+pub const CAP_DOCK_ICON: u64 = 1024u64
+pub const CAP_HIDE_TO_APP: u64 = 2048u64
+pub const CAP_A11Y: u64 = 4096u64
+pub const CAP_IME: u64 = 8192u64
 
-/// Full capability mask reported by the macOS Metal host (`bits 0..=14`, including `A11Y` and `IME`).
-pub const CAP_MAC_ALL: u64 = 0x7FFFu64
+/// Full capability mask reported by the macOS Metal host (`bits 0..=13`, including `A11Y` and `IME`).
+pub const CAP_MAC_ALL: u64 = 0x3FFFu64
 
 /// Bitmask of optional native host capabilities reported by `WindowHost.capabilities()` (8 bytes, align 8).
 @repr(C, nopad) @derive(Eq, Show, std.Default, abi.C, Copy)
@@ -543,7 +542,6 @@ pub extern service WindowHost {
     // --- Capability-gated (return 0 cleanly when their `CAP_*` bit is unset) ---
     fn register_hotkey(host: u64, id: u64, key_code: u64, mods: u64) -> u64 = "blood_ui_register_hotkey"
     fn unregister_hotkey(host: u64, id: u64) -> u64 = "blood_ui_unregister_hotkey"
-    fn set_glass(host: u64, knobs: [ui.GlassKnobs]) -> u64 = "blood_ui_set_glass"
     fn upload_external(host: u64, slot: u64, pixels: [u8], w: u64, h: u64, row_bytes: u64, order: u64) -> u64 = "blood_ui_upload_external_pixels"
     fn clear_external(host: u64, slot: u64) -> u64 = "blood_ui_clear_external_texture"
     fn evict_icon(host: u64, key: [u8]) -> u64 = "blood_ui_evict_icon"

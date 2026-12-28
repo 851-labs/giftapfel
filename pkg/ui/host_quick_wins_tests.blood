@@ -20,7 +20,6 @@ priv struct GradCaseApp {
     priv border: Option<ui.Color> = .None
     priv rim_alpha: f32 = 0.25
     priv overlay: bool = false
-    priv frost: f32 = 0.0
     priv squircle: bool = false
     priv asym: bool = false
     priv shadow_blur: f32 = 0.0
@@ -49,7 +48,6 @@ priv fn grad_case_app_draw(s: GradCaseApp, mut v: ui.View<u64>) {
         radii
         squircle: s.squircle
         overlay: s.overlay
-        frost: s.frost
         shadow_blur: s.shadow_blur
         shadow_dy: s.shadow_dy
         shadow_alpha: s.shadow_alpha
@@ -70,14 +68,13 @@ priv fn render_grad(app: GradCaseApp) -> ui.engine.FrameBuffers {
     sh.core.fb
 }
 
-test "gradient preserves explicit Style.border without double-frosting and falls back to rim_alpha when unset or clear" {
+test "gradient preserves explicit Style.border and falls back to rim_alpha when unset or clear" {
     let rim = ui.Color { r: 0.8, g: 0.2, b: 0.4, a: 0.5 }
     let fb_set = render_grad(GradCaseApp {
         border_w: 2.0
         border: .Some(rim)
         rim_alpha: 0.3
         overlay: true
-        frost: 0.5
         squircle: true
         asym: true
     })
@@ -88,10 +85,9 @@ test "gradient preserves explicit Style.border without double-frosting and falls
     let gb = std.simd.f16x4.to_array(gq.border)
     let gs = std.simd.f16x4.to_array(gq.shadow)
     assert gb[0u64].to_f32() == 0.0 && gs[1u64].to_f32() == 0.0
-    assert (gq.flags & ui.engine.QUAD_FROST) != 0u32 && (gq.flags & ui.engine.QUAD_OVERLAY) != 0u32
+    assert (gq.flags & ui.engine.QUAD_OVERLAY) != 0u32
 
     assert bq.kind == ui.engine.QUAD_RECT
-    assert (bq.flags & ui.engine.QUAD_FROST) == 0u32
     assert (bq.flags & ui.engine.QUAD_OVERLAY) != 0u32 && (bq.flags & ui.engine.QUAD_SQUIRCLE) != 0u32
     let bf = std.simd.f16x4.to_array(bq.fill)
     assert bf[0u64].to_f32() == 0.0 && bf[1u64].to_f32() == 0.0 && bf[2u64].to_f32() == 0.0 && bf[3u64].to_f32() == 0.0
@@ -127,7 +123,6 @@ test "gradient drop shadow emits a clear rect behind the gradient with matching 
         shadow_dy: 3.0
         shadow_alpha: 0.5
         overlay: true
-        frost: 0.5
         squircle: true
         asym: true
     }
@@ -146,8 +141,7 @@ test "gradient drop shadow emits a clear rect behind the gradient with matching 
     assert sq.kind == ui.engine.QUAD_RECT && gq.kind == ui.engine.QUAD_GRADIENT
     assert std.simd.boolx4.all(sq.rect == gq.rect) && std.simd.boolx4.all(sq.clip == gq.clip)
     assert (sq.flags & ui.engine.QUAD_CLIP_INDEX) != 0
-    assert (sq.flags & ui.engine.QUAD_FROST) == 0 && (gq.flags & ui.engine.QUAD_FROST) != 0
-    assert (sq.flags | ui.engine.QUAD_FROST) == gq.flags
+    assert sq.flags == gq.flags
     assert (sq.flags & ui.engine.QUAD_OVERLAY_BAND_MASK) == (gq.flags & ui.engine.QUAD_OVERLAY_BAND_MASK)
 
     let sr = std.simd.f16x4.to_array(sq.radii)

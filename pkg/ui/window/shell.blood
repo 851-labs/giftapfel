@@ -1078,14 +1078,6 @@ pub fn Window.unregister_hotkey(mut sh: ui.Window, id: u32) -> bool needs { ui.W
         && ui.WindowHost.unregister_hotkey(sh.core.host_handle(), id.to_u64()) == 1u64
 }
 
-/// Sets behind-window native glass & frost (`CAP_GLASS`).
-@budget(max_heap_allocs: 0)
-pub fn Window.set_glass(mut sh: ui.Window, knobs: ui.GlassKnobs) -> bool needs { ui.WindowHost } {
-    if sh.core.host_handle() == 0u64 || !sh.caps.has(ui.CAP_GLASS) { return false }
-    let one: [ui.GlassKnobs; 1] = [knobs]
-    ui.WindowHost.set_glass(sh.core.host_handle(), one) == 1u64
-}
-
 /// Uploads `w` by `h` straight-alpha sRGB pixels to external slot `slot` (`CAP_EXTERNAL_TEX`).
 @budget(max_heap_allocs: 0)
 pub fn Window.upload_external(mut sh: ui.Window, slot: ui.ExternalSlot, pixels: [u8], w: u64, h: u64, order: ui.PixelOrder) -> bool needs { ui.WindowHost } {

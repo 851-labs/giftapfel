@@ -1119,7 +1119,7 @@ test "clip index operations perform zero heap allocations" {
 }
 
 @derive(Copy, Eq)
-priv enum BarKind { None, Fill, Frost, Glass }
+priv enum BarKind { None, Fill, Overlay }
 
 @derive(Copy)
 priv struct Framed {
@@ -1142,8 +1142,7 @@ priv fn framed_draw(s: Framed, mut v: ui.View<u64>) {
             let bar = match s.bar {
                 .None => { return }
                 .Fill => ui.Style { bg: .Some(white) }
-                .Frost => ui.Style { bg: .Some(white.with_alpha(0.95)), frost: 1.0 }
-                .Glass => ui.Style { bg: .Some(white.with_alpha(0.95)), overlay: true, glass: .Surface }
+                .Overlay => ui.Style { bg: .Some(white.with_alpha(0.95)), overlay: true }
             }
             v.col("bar", ui.Box { w: .Fill, h: .Fill, style: v.style(bar) }, |mut _v| ())
         }
@@ -1175,7 +1174,7 @@ priv fn bar_differs(s: Framed, scale: ui.BackingScale) -> i32 needs { ui.WindowH
 test "a bar fills the corners of a squircle up to its border, as it does round ones" {
     provide { ui.WindowHost } {
         let scales: [ui.BackingScale; 2] = [.Scale1x, .Retina2x]
-        let bars: [BarKind; 3] = [.Fill, .Frost, .Glass]
+        let bars: [BarKind; 2] = [.Fill, .Overlay]
         let borders: [f32; 3] = [0.0, 1.0, 3.0]
         for scale in scales {
             for bar in bars {

@@ -20,7 +20,7 @@ priv fn model_draw(s: Model, mut v: ui.View<u64>) {
             })
             let second = false
             let mask_st = if s.invalid {
-                v.style(ui.Style { glass: .Pill })
+                v.style(ui.Style { gradient: .Some(ui.Gradient { from: ui.Color.clear(), to: ui.Color.clear() }) })
             } else {
                 v.style(ui.Style { corners: .Capsule, focus_for: action, shadow_blur: 3.0, shadow_alpha: 0.5 })
             }
@@ -447,14 +447,6 @@ priv fn exercise_live_box_zero_alloc(
     assert !live_bindings_ok(decl, shown)
     shown.style[3].gradient = .None
 
-    shown.style[3].glass = .Pill
-    assert !live_bindings_ok(decl, shown)
-    shown.style[3].glass = .Flat
-
-    shown.style[3].frost = 0.25
-    assert !live_bindings_ok(decl, shown)
-    shown.style[3].frost = 0.0
-
     let saved_presented = shown.presented[3]
     shown.presented[3] = ui.Rect.new(0.0, 0.0, 10.0, -1.0)
     assert !live_bindings_ok(decl, shown)
@@ -486,12 +478,12 @@ priv fn exercise_live_box_zero_alloc(
 
     // same_instance checks QUAD_RECT and every field of QuadInst.
     let base_quad = frame.quads[2]
-    let glass_quad = QuadInst { kind: QUAD_GLASS, ..base_quad }
+    let other_quad = QuadInst { kind: QUAD_GRADIENT, ..base_quad }
     let changed_lanes = std.simd.f32x4.splat(99.0)
     let changed_half_lanes = half4(9.0, 0.0, 0.0, 0.0)
     assert same_instance(base_quad, base_quad)
-    assert !same_instance(glass_quad, glass_quad)
-    assert !same_instance(base_quad, glass_quad)
+    assert !same_instance(other_quad, other_quad)
+    assert !same_instance(base_quad, other_quad)
     let flagged_quad = QuadInst { flags: base_quad.flags ^ QUAD_OVERLAY, ..base_quad }
     assert !same_instance(base_quad, flagged_quad)
     assert !same_instance(base_quad, QuadInst { rect: changed_lanes, ..base_quad })

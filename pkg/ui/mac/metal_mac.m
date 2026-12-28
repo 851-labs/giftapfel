@@ -2,7 +2,7 @@
 // Zero external dependencies; renders 80-byte QuadInst, 64-byte ImageInst, 64-byte StrokeInst and
 // 32-byte GlyphInst as instanced draws, with a face table (system faces plus registered families
 // and font files), a table of uploaded RGBA8 images, a table of external texture slots an app
-// binds live textures to, and glass that shows what lies under it (glass_mac.inc).
+// binds live textures to.
 #if !__has_feature(objc_arc)
 #error "pkg/ui/mac requires -fobjc-arc"
 #endif
@@ -94,7 +94,7 @@ _Static_assert((size_t)GLYPH_MAX_PX * (size_t)GLYPH_MAX_PX * 4u <= LARGE_GLYPH_B
 // so atlas_tex is never mutated from the CPU while earlier ring frames still sample it).
 #define GLYPH_STAGE_INIT_BYTES (256u << 10)
 #define GLYPH_STAGE_MAX_BYTES  (6u << 20)
-// Release idle staging buffers and blur targets after this many consecutive unused frames.
+// Release idle staging buffers after this many consecutive unused frames.
 #define IDLE_RELEASE_FRAMES    60u
 #define FONT_ID_CAP            512u
 #define FONT_CACHE_SIZE        256
@@ -121,7 +121,6 @@ _Static_assert((size_t)GLYPH_MAX_PX * (size_t)GLYPH_MAX_PX * 4u <= LARGE_GLYPH_B
 #define UI_WIDE_FORMAT   MTLPixelFormatRGBA16Float
 // What image_fs has to know about the texels of an image, and `ext_texels` of an external one.
 enum { TEXELS_PREMULTIPLIED = 1u, TEXELS_P3 = 2u, TEXELS_TARGET = 4u };
-#define QUAD_FROST       16u
 // The caret of the text that has the keyboard. shadow[2] is its beat: another one starts the blink anew.
 #define QUAD_CARET       128u
 typedef struct {
@@ -208,7 +207,6 @@ static const char kExternalOwnerKey = 0;
 enum {
     UI_ASYNC_FAIL_ICON_GROW     = 1u << 0,
     UI_ASYNC_FAIL_ATLAS_CLEAR   = 1u << 1,
-    UI_ASYNC_FAIL_GLASS         = 1u << 2,
     UI_ASYNC_FAIL_PICTURES      = 1u << 3,
     UI_ASYNC_FAIL_OVERLAY_CLEAR = 1u << 4,
 };
@@ -303,23 +301,6 @@ static inline uint32_t ui_max32(uint32_t a, uint32_t b) {
     return a > b ? a : b;
 }
 
-// Glass and blurs in one frame. The rest have a plain fill.
-#define MAX_GLASS     64u
-// How often one frame may stop to look at what it has drawn. Glass in a later band shares the last one.
-#define GLASS_CUTS    6u
-#define GLASS_PLACES  8u
-#define GLASS_LEVELS  6u
-
-// What one stop of the frame blurred last time (glass_mac.inc).
-typedef struct {
-    id<MTLTexture> tex;
-    id<MTLTexture> level[GLASS_LEVELS];
-    uint32_t       places;
-    simd_float4    place[GLASS_PLACES];
-    uint64_t       key[GLASS_PLACES];
-    uint64_t       watched;
-} GlassCut;
-
 typedef struct {
     bool            valid;
     uint32_t        ri;
@@ -345,13 +326,9 @@ typedef struct {
     uint32_t        ov_g_count;
     bool            has_mono_glyphs;
     bool            has_color_glyphs;
-    bool            has_less_ink;
     bool            has_p3_icons;
     // It shows Display P3, so it goes to a target of UI_WIDE_FORMAT.
     bool            wide;
-    // The quads that are glass or a blur, in the order they are drawn.
-    uint32_t        glass_n;
-    uint32_t        glass_ix[MAX_GLASS];
     // The caret that this frame left to its own layer, or UINT32_MAX.
     uint32_t        caret_ix;
     QuadInst        caret_quad;
@@ -359,8 +336,8 @@ typedef struct {
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_GLYPH_LESS, PIPE_ICON_LESS, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR_FIRST, PIPE_BLUR, PIPE_LOOK, PIPE_GLASS,
-    PIPE_EDGE, PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE,
+    PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
 } UiPipeline;
 
 // One retained snapshot per encode: a frame never mixes a reloaded shader with an old one.
@@ -459,15 +436,9 @@ struct UiMetal {
     id<MTLCommandQueue>        queue;
     UiMetalPipelines           pipelines;
     UiMaterialPipelines        materials;
-    GlassCut                   glass[GLASS_CUTS];
-    // How bright it is under each watched piece, written by the GPU.
-    id<MTLBuffer>              glass_seen[RING_COUNT];
-    void                     (*glass_turned)(uint64_t, uint32_t, bool);
-    uint64_t                   glass_host;
-    uint32_t                   glass_idle_frames;
     CAMetalLayer              *layer;
     // Optional transparent overlay CAMetalLayer drawn above hosted sibling NSViews when live.
-    // What the window shows where nothing is drawn. Glass sees it too.
+    // What the window shows where nothing is drawn.
     MTLClearColor              clear;
     CAMetalLayer              *overlay_layer;
     bool                       overlay_dirty;
@@ -505,7 +476,6 @@ struct UiMetal {
     uint64_t                   last_atlas_reset_ns;
 #ifdef UI_METAL_TEST
     bool                       used_metallib;
-    uint32_t                   test_glass_blurs;
     uint64_t                   instance_grows;
     uint64_t                   glyph_uploads;
     uint64_t                   txb_frame_builds;
@@ -693,7 +663,6 @@ struct UiMetal {
     bool                       frame_offscreen;
     bool                       frame_atlas_reset;
     bool                       frame_saw_color_glyph;
-    bool                       frame_saw_less_ink;
     bool                       frame_saw_p3; // In an icon.
     bool                       immediate_wake_needed;
     uint8_t                    drop_retry_shift;
@@ -2195,36 +2164,24 @@ static bool grow_glyphs(UiMetal *m, InstanceBuffer *b) {
 
 // Preserve painter order across monochrome/color, small/large glyphs and overlays; only adjacent
 // matching texture selectors coalesce. Per-ring selectors survive screenshot replays too.
-// Dark vibrant ink is subtracted (vibrant_ink in the shaders), which takes another blend state.
-#define INK_VIBRANT_SHIFT 30u
-#define GLYPH_VIBRANT     3u
-#define SYMBOL_VIBRANT    1u
-static inline bool dark_ink(const _Float16 premul[4]) { return (float)premul[1] < 0.2f * (float)premul[3]; }
-static inline bool takes_light(const GlyphInst *g, uint32_t vibrant) {
-    return (g->clip_ix >> INK_VIBRANT_SHIFT) == vibrant && dark_ink((const _Float16 *)&g->color);
-}
-
 static void draw_glyphs(
     UiMetal *m,
     id<MTLRenderPipelineState> glyph_pso,
     id<MTLRenderPipelineState> color_glyph_pso,
-    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
     uint32_t count
 ) {
     const uint16_t *textures = glyph_textures(&m->slots[ri].glyphs);
-    const GlyphInst *glyphs = m->slots[ri].glyphs.items;
     uint32_t end = start + count;
     id<MTLRenderPipelineState> bound_pso = nil;
     while (start < end) {
         uint16_t texture = textures[start];
-        bool less = less_pso && takes_light(&glyphs[start], GLYPH_VIBRANT);
         uint32_t next = start + 1;
-        while (next < end && textures[next] == texture && less == (less_pso && takes_light(&glyphs[next], GLYPH_VIBRANT))) next++;
+        while (next < end && textures[next] == texture) next++;
         bool is_color = (texture & GLYPH_COLOR_BIT) != 0u;
-        id<MTLRenderPipelineState> want_pso = is_color ? color_glyph_pso : less ? less_pso : glyph_pso;
+        id<MTLRenderPipelineState> want_pso = is_color ? color_glyph_pso : glyph_pso;
         id<MTLTexture> tex = glyph_texture(m, texture);
         if (want_pso && tex) {
             if (bound_pso != want_pso) {
@@ -3941,8 +3898,7 @@ static bool shape_runs_to_glyphs(
         // Empty or out-of-range effective clip discards every fragment in clip_coverage.
         if (!(want_clip.rect[2] > 0.0f && want_clip.rect[3] > 0.0f &&
               want_clip.rect[2] < 1e9f && want_clip.rect[3] < 1e9f)) continue;
-        bool vibrant = (tr->align & UI_RUN_VIBRANT) == UI_RUN_VIBRANT;
-        uint32_t pol = vibrant ? GLYPH_VIBRANT : (tr->align & UI_RUN_ON_LIGHT) ? 1u : ((tr->align & UI_RUN_ON_DARK) ? 2u : 0u);
+        uint32_t pol = (tr->align & UI_RUN_ON_LIGHT) ? 1u : ((tr->align & UI_RUN_ON_DARK) ? 2u : 0u);
         uint32_t clip_ix = 0u; // Stamped after emission via resolve_run_clip.
 
         float a = (float)tr->rgba[3] / 255.0f;
@@ -3952,7 +3908,6 @@ static bool shape_runs_to_glyphs(
             (_Float16)(srgb_to_lin(tr->rgba[2]) * a),
             (_Float16)a,
         };
-        if (vibrant && dark_ink(col)) m->frame_saw_less_ink = true;
 
         if (!cur_font || tr->size_milli != cur_size || tr->face != cur_face) {
             if (cur_font) CFRelease(cur_font);
@@ -4560,11 +4515,6 @@ uint64_t ui_metal_evict_icon(UiMetal *m, const uint8_t *key, uint64_t key_len) {
     return evicted;
 }
 
-void ui_metal_set_glass_cb(UiMetal *m, void (*turned)(uint64_t, uint32_t, bool), uint64_t host) {
-    m->glass_turned = turned;
-    m->glass_host = host;
-}
-
 void ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx) {
     if (!m || !m->icon_mu_init) return;
     dispatch_source_t cancel_t = nil;
@@ -5020,7 +4970,7 @@ static void shape_icons_to_insts(
         uint32_t dst_h = (uint32_t)fmaxf(1.0f, raw_hf);
         uint16_t pw = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_wf));
         uint16_t ph = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_hf));
-        const AtlasEntry *e = lookup_or_raster_icon(m, base_kind, icon_weight, ir->size_milli & (uint16_t)~UI_ICON_VIBRANT, pw, ph, dst_w, dst_h, ptr, len);
+        const AtlasEntry *e = lookup_or_raster_icon(m, base_kind, icon_weight, ir->size_milli, pw, ph, dst_w, dst_h, ptr, len);
         sync_icon_uv_scale(m, out_insts, *out_count, uv_atlas_size, &inv_atlas);
         if (!e || e->w == 0u || e->h == 0u) continue;
 
@@ -5051,10 +5001,6 @@ static void shape_icons_to_insts(
             m->frame_saw_p3 = true;
         }
         inst->clip_ix = clip_ix;
-        if (monochrome_symbol && (ir->size_milli & UI_ICON_VIBRANT)) {
-            inst->clip_ix = (clip_ix & 0xFFFFu) | (SYMBOL_VIBRANT << INK_VIBRANT_SHIFT);
-            if (dark_ink((const _Float16 *)&inst->color)) m->frame_saw_less_ink = true;
-        }
     }
 }
 
@@ -5185,22 +5131,14 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char
         [PIPE_GLYPH]       = { @"glyph_vs", @"glyph_fs" },
         [PIPE_GLYPH_COLOR] = { @"glyph_vs", @"color_glyph_fs" },
         [PIPE_ICON]        = { @"glyph_vs", @"icon_fs" },
-        [PIPE_GLYPH_LESS]  = { @"glyph_vs", @"glyph_fs" },
-        [PIPE_ICON_LESS]   = { @"glyph_vs", @"icon_fs" },
         [PIPE_STROKE]      = { @"stroke_vs", @"stroke_fs" },
         [PIPE_IMAGE]       = { @"image_vs", @"image_fs" },
-        [PIPE_BLUR_FIRST]  = { @"vs_fullscreen", @"fs_blur_first" },
-        [PIPE_BLUR]        = { @"vs_fullscreen", @"fs_blur" },
-        [PIPE_LOOK]        = { @"vs_fullscreen", @"fs_look" },
-        [PIPE_GLASS]       = { @"vs_glass", @"fs_glass" },
-        [PIPE_EDGE]        = { @"vs_glass", @"fs_edge" },
         [PIPE_UPLOAD_MASK] = { @"upload_vs", @"upload_mask_fs" },
         [PIPE_UPLOAD]      = { @"upload_vs", @"upload_fs" },
     };
     MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
     pd.vertexFunction = [p->library newFunctionWithName:names[pass][0]];
-    bool plain = pass == PIPE_GLASS && ![p->library.device supportsFamily:MTLGPUFamilyApple1];
-    pd.fragmentFunction = [p->library newFunctionWithName:plain ? @"fs_glass_plain" : names[pass][1]];
+    pd.fragmentFunction = [p->library newFunctionWithName:names[pass][1]];
     if (!pd.vertexFunction || !pd.fragmentFunction) {
         copy_shader_diag("missing required Metal shader entrypoint", diag, cap);
         return false;
@@ -5209,12 +5147,9 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char
     MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
     bool upload = pass == PIPE_UPLOAD_MASK || pass == PIPE_UPLOAD;
     color.pixelFormat = pass == PIPE_UPLOAD_MASK ? MTLPixelFormatR8Unorm : upload ? MTLPixelFormatBGRA8Unorm : wide ? UI_WIDE_FORMAT : UI_TARGET_FORMAT;
-    bool blur = pass == PIPE_BLUR_FIRST || pass == PIPE_BLUR || pass == PIPE_LOOK;
-    if (blur) color.pixelFormat = MTLPixelFormatRGB10A2Unorm;
-    if (!blur && !upload) {
-        // Premultiplied source-over with the dual-source mask of QuadFOut: glass keeps a
-        // part of what is under it.
-        bool dual = pass == PIPE_QUAD || pass == PIPE_GLASS;
+    if (!upload) {
+        // Premultiplied source-over with the dual-source mask of QuadFOut: an eraser takes away and adds nothing.
+        bool dual = pass == PIPE_QUAD;
         MTLBlendFactor dst = dual ? MTLBlendFactorOneMinusSource1Alpha : MTLBlendFactorOneMinusSourceAlpha;
         color.blendingEnabled = YES;
         color.sourceRGBBlendFactor = MTLBlendFactorOne;
@@ -5222,11 +5157,6 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char
         color.destinationRGBBlendFactor = dst;
         color.destinationAlphaBlendFactor = dst;
     }
-    if (pass == PIPE_GLYPH_LESS || pass == PIPE_ICON_LESS) {
-        color.rgbBlendOperation = MTLBlendOperationReverseSubtract;
-        color.destinationRGBBlendFactor = MTLBlendFactorOne;
-    }
-    if (pass == PIPE_LOOK) color.writeMask = MTLColorWriteMaskNone;
     NSError *err = nil;
     id<MTLRenderPipelineState> made = [p->library.device newRenderPipelineStateWithDescriptor:pd error:&err];
     if (wide) p->wide[pass] = made;
@@ -5271,8 +5201,6 @@ static bool build_ui_pipelines(id<MTLDevice> dev, const char *src, size_t len,
 }
 
 static bool pipelines_for(UiMetal *m, const bool needed[PIPE_COUNT], bool wide, UiMetalPipelines *out);
-static void glass_release(UiMetal *m);
-static void glass_forget(UiMetal *m);
 static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture> tex);
 static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, bool wide, UiMetalPipelines *out) {
     const bool needed[PIPE_COUNT] = {
@@ -5281,22 +5209,15 @@ static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, bool wide, UiMetal
         [PIPE_GLYPH] = f->has_mono_glyphs,
         [PIPE_GLYPH_COLOR] = f->has_color_glyphs,
         [PIPE_ICON] = f->base_ic_count || f->ov_ic_count,
-        [PIPE_GLYPH_LESS] = f->has_less_ink,
-        [PIPE_ICON_LESS] = f->has_less_ink,
         [PIPE_STROKE] = f->base_s_count || f->ov_s_count,
         [PIPE_IMAGE] = f->base_i_count || f->ov_i_count,
-        [PIPE_BLUR_FIRST] = f->glass_n,
-        [PIPE_BLUR] = f->glass_n,
-        [PIPE_LOOK] = f->glass_n,
-        [PIPE_EDGE] = f->glass_n,
-        [PIPE_GLASS] = f->glass_n,
     };
     return pipelines_for(m, needed, wide, out);
 }
 
-// The blur and the uploads have targets of their own, which are the same for every frame.
+// The uploads have targets of their own, which are the same for every frame.
 static bool draws_on_frame(UiPipeline i) {
-    return i != PIPE_BLUR_FIRST && i != PIPE_BLUR && i != PIPE_LOOK && i != PIPE_UPLOAD_MASK && i != PIPE_UPLOAD;
+    return i != PIPE_UPLOAD_MASK && i != PIPE_UPLOAD;
 }
 
 // `out->state` has the ones for the target that was asked for.
@@ -5415,8 +5336,6 @@ uint32_t ui_metal_trim_layer_contents(UiMetal *m) {
 void ui_metal_rest(UiMetal *m, uint32_t frame) {
     if (!m || m->frame_ix != frame) return;
     if (!m->layer_contents) {
-        // A command buffer keeps what it still reads.
-        glass_release(m);
         if (!m->layer) return;
         // The layer lets go of the drawables it doesn't show when their size changes, if only for a moment.
         CGSize size = m->layer.drawableSize;
@@ -5428,12 +5347,9 @@ void ui_metal_rest(UiMetal *m, uint32_t frame) {
     layer_ring_trim(&m->overlay_ring, false);
     layer_ring_trim(&m->caret.ring, false);
     if (m->overlay_layer) layer_ring_crop(&m->overlay_ring, m->overlay_layer);
-    // A command buffer keeps what it still reads.
-    glass_release(m);
 }
 
-void ui_metal_hold_caret(UiMetal *m, bool held, bool unseen) {
-    (void)unseen;
+void ui_metal_hold_caret(UiMetal *m, bool held) {
     if (m) caret_hold(&m->caret, held, m->caret_beat);
 }
 
@@ -5780,7 +5696,7 @@ UiMetal *ui_metal_create(void *ca_metal_layer_or_null, uint32_t width_pt, uint32
     } else if (ca_metal_layer_or_null) {
         m->layer = (__bridge CAMetalLayer *)ca_metal_layer_or_null;
         m->layer.device = m->device;
-        // Framebuffer-only until a frame first has glass, whose blur reads the drawable.
+        // Framebuffer-only until a frame first has a post-pass, which may read the drawable.
         m->layer.framebufferOnly = YES;
         m->layer.opaque = NO;
         layer_widen(m->layer, false);
@@ -5815,7 +5731,6 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
     atomic_store(&m->offscreen_fresh, false);
     m->last_frame.valid = false;
     m->offscreen_tex = nil;
-    glass_release(m);
     if (!m->headless) {
         if (m->layer) {
             m->layer.contentsScale = m->scale;
@@ -5830,7 +5745,6 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
 
 #include "pictures_mac.inc"
 #include "uploads_mac.inc"
-#include "glass_mac.inc"
 #include "overlay_mac.inc"
 
 // The texture image id `img` names: an uploaded image, or IMAGE_EXTERNAL and a bound external slot.
@@ -5944,7 +5858,6 @@ uint64_t ui_metal_render(
 static void draw_icons_range(
     UiMetal *m,
     id<MTLRenderPipelineState> icon_pso,
-    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
@@ -5958,22 +5871,13 @@ static void draw_icons_range(
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentTexture:m->icon_atlas_tex atIndex:0];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    const GlyphInst *icons = m->slots[ri].icons.items;
-    bool bound = false;
-    for (uint32_t end = start + count, next; start < end; start = next) {
-        bool less = less_pso && takes_light(&icons[start], SYMBOL_VIBRANT);
-        for (next = start + 1u; next < end && less == (less_pso && takes_light(&icons[next], SYMBOL_VIBRANT));) next++;
-        if (less != bound) [enc setRenderPipelineState:less ? less_pso : icon_pso];
-        bound = less;
-        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:next - start baseInstance:start]; ui_probe_draw();
-    }
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
 }
 
 static void draw_glyphs_range(
     UiMetal *m,
     id<MTLRenderPipelineState> glyph_pso,
     id<MTLRenderPipelineState> color_glyph_pso,
-    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
@@ -5985,14 +5889,12 @@ static void draw_glyphs_range(
     [enc setVertexBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    draw_glyphs(m, glyph_pso, color_glyph_pso, less_pso, enc, ri, start, count);
+    draw_glyphs(m, glyph_pso, color_glyph_pso, enc, ri, start, count);
 }
 
-// Returns the encoder that the next layer goes on with, which is another one after glass, or nil.
-static id<MTLRenderCommandEncoder> draw_layer(
+static void draw_layer(
     UiMetal *m,
     id<MTLRenderCommandEncoder> enc,
-    const GlassPass *glass,
     uint32_t ri,
     const FrameUniforms *u,
     const UiMetalPipelines *psos,
@@ -6013,16 +5915,13 @@ static id<MTLRenderCommandEncoder> draw_layer(
     const ImageInst *idst = slot->images.items;
     const StrokeInst *sdst = slot->strokes.items;
     if (max_band == 0u) {
-        GlassUnder under = { q_start, t_start, i_start, s_start, ic_start, g_start };
-        enc = glass_draw(m, enc, glass, q_start, q_start + q_count, under);
-        if (!enc) return nil;
         draw_quads_range(enc, qdst, slot->quads.buffer, slot->clips.buffer, u, psos->state[PIPE_QUAD], mats, q_start, q_count);
         draw_tris(m, psos->state[PIPE_TRI], enc, ri, t_start, t_count, u);
         draw_images(m, psos->state[PIPE_IMAGE], enc, slot->images.buffer, idst, i_start, i_count, slot->clips.buffer, u);
         draw_strokes(m, psos->state[PIPE_STROKE], enc, ri, s_start, s_count, u);
-        draw_icons_range(m, psos->state[PIPE_ICON], psos->state[PIPE_ICON_LESS], enc, ri, ic_start, ic_count, u);
-        draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], psos->state[PIPE_GLYPH_LESS], enc, ri, g_start, g_count, u);
-        return enc;
+        draw_icons_range(m, psos->state[PIPE_ICON], enc, ri, ic_start, ic_count, u);
+        draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], enc, ri, g_start, g_count, u);
+        return;
     }
     uint32_t qi = q_start, qe = q_start + q_count;
     uint32_t ti = t_start, te = t_start + t_count;
@@ -6032,9 +5931,6 @@ static id<MTLRenderCommandEncoder> draw_layer(
         if (qi < qe) {
             uint32_t q_end = ui_quad_band_end(qdst, qi, qe, b);
             if (q_end > qi) {
-                GlassUnder under = { qi, ti, ii, si, bands->icons.start[b], bands->glyphs.start[b] };
-                enc = glass_draw(m, enc, glass, qi, q_end, under);
-                if (!enc) return nil;
                 draw_quads_range(enc, qdst, slot->quads.buffer, slot->clips.buffer, u, psos->state[PIPE_QUAD], mats, qi, q_end - qi);
                 qi = q_end;
             }
@@ -6061,13 +5957,12 @@ static id<MTLRenderCommandEncoder> draw_layer(
             }
         }
         if (bands->icons.count[b] > 0u) {
-            draw_icons_range(m, psos->state[PIPE_ICON], psos->state[PIPE_ICON_LESS], enc, ri, bands->icons.start[b], bands->icons.count[b], u);
+            draw_icons_range(m, psos->state[PIPE_ICON], enc, ri, bands->icons.start[b], bands->icons.count[b], u);
         }
         if (bands->glyphs.count[b] > 0u) {
-            draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], psos->state[PIPE_GLYPH_LESS], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
+            draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
         }
     }
-    return enc;
 }
 
 // Bind the active render-target pixel dimensions for frag_pt, since live CAMetalLayer
@@ -6113,10 +6008,9 @@ static bool encode_passes(
     id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rpd];
     if (!enc) return false;
     bind_target_px(enc, target_tex);
-    GlassPass glass = { cb, target_tex, f, &psos };
 
-    enc = draw_layer(
-        m, enc, &glass, ri, &u, &psos, &mats,
+    draw_layer(
+        m, enc, ri, &u, &psos, &mats,
         0u, f->base_q_end,
         0u, f->base_t_count,
         0u, f->base_i_count,
@@ -6125,7 +6019,6 @@ static bool encode_passes(
         0u, f->base_g_count,
         f->base_max_band, f->base_band_mask, &m->slots[ri].base_bands
     );
-    if (!enc) return false;
     if (split_overlay) {
         [enc endEncoding];
         enc = nil;
@@ -6137,11 +6030,10 @@ static bool encode_passes(
         enc = [cb renderCommandEncoderWithDescriptor:orpd];
         if (!enc) return false;
         bind_target_px(enc, overlay_tex);
-        glass.target = overlay_tex;
     }
     if (!skip_overlay) {
-        enc = draw_layer(
-            m, enc, &glass, ri, &u, &psos, &mats,
+        draw_layer(
+            m, enc, ri, &u, &psos, &mats,
             f->ov_q_start, f->ov_q_count,
             f->base_t_count, f->ov_t_count,
             f->base_i_count, f->ov_i_count,
@@ -6150,7 +6042,6 @@ static bool encode_passes(
             f->ov_g_start, f->ov_g_count,
             f->ov_max_band, f->ov_band_mask, &m->slots[ri].ov_bands
         );
-        if (!enc) return false;
     }
     [enc endEncoding];
 
@@ -6180,14 +6071,6 @@ static bool encode_passes(
     }
 #endif
     return true;
-}
-
-static bool encode_frame_passes(UiMetal *m, id<MTLCommandBuffer> cb, id<MTLTexture> target, id<MTLTexture> overlay,
-    bool skip_overlay, const UiLastFrame *f, bool post_pass_on) {
-    if (encode_passes(m, cb, target, overlay, skip_overlay, f, post_pass_on)) return true;
-    // What it noted as blurred never will be.
-    glass_forget(m);
-    return false;
 }
 
 // Zero selects the latest submission. A reused slot is proof its previous
@@ -6366,7 +6249,6 @@ static void recover_icon_grow_drain_timeout(UiMetal *m, uint32_t async_fail, boo
 // Only after taking an in-flight permit. A failed encode keeps the slot free;
 // pending blits still mark the atlas for reset before its next use.
 static uint64_t drop_frame(UiMetal *m) {
-    glass_forget(m);
     if (m->pictures_drew) pictures_forget(m, false);
     if (m->icon_atlas_prev) {
         m->last_frame.valid = false;
@@ -6396,7 +6278,6 @@ static uint32_t consume_async_failures(UiMetal *m) {
         m->overlay_dirty = true;
         m->overlay_shown = 0u;
     }
-    if ((failed & UI_ASYNC_FAIL_GLASS) != 0u) glass_forget(m);
     if ((failed & UI_ASYNC_FAIL_PICTURES) != 0u) pictures_forget(m, true);
     if ((failed & UI_ASYNC_FAIL_ATLAS_CLEAR) != 0u) {
         atomic_fetch_or_explicit(&m->atlas_reset_bits, ATLAS_RESET_OTHER, memory_order_release);
@@ -6585,7 +6466,6 @@ uint64_t ui_metal_render_frame(
         m->glyph_stage_short = false;
         m->glyph_budget_short = false;
         m->frame_saw_color_glyph = false;
-        m->frame_saw_less_ink = false;
         m->frame_saw_p3 = false;
         m->glyph_raster_n = 0u;
         m->glyph_raster_ns = 0uLL;
@@ -6630,13 +6510,6 @@ uint64_t ui_metal_render_frame(
         uint32_t ov_q_start = base_q_end;
         qn = ov_q_start + ov_q_count;
 
-        uint32_t glass_n = 0u;
-        uint32_t glass_ix[MAX_GLASS];
-        for (uint32_t i = 0u; i < qn; i++) {
-            if (!is_glass_quad(&qdst[i])) continue;
-            if (glass_n < MAX_GLASS) glass_ix[glass_n++] = i;
-            else glass_flatten(&qdst[i]);
-        }
         // A window's caret has a layer of its own. In a picture it is an ordinary quad.
         UiCaretPlan caret = { 0 };
         uint32_t caret_ix = UINT32_MAX;
@@ -6655,12 +6528,12 @@ uint64_t ui_metal_render_frame(
             q->fill = (blood_f16x4){ 0, 0, 0, 0 };
             break;
         }
-        // Glass or a custom post-pass may read the drawable back, so ensure a shader may read it. A
+        // A custom post-pass may read the drawable back, so ensure a shader may read it. A
         // hook set after this check waits for the next frame, whose drawable is readable.
         pthread_mutex_lock(&m->post_pass_mu);
         bool post_pass_on = m->post_pass_fn != NULL;
         pthread_mutex_unlock(&m->post_pass_mu);
-        if ((glass_n > 0u || post_pass_on) && !use_offscreen && m->layer && m->layer.framebufferOnly) m->layer.framebufferOnly = NO;
+        if (post_pass_on && !use_offscreen && m->layer && m->layer.framebufferOnly) m->layer.framebufferOnly = NO;
 
         // The frame's own clips take slots 0..fb_cn, the ones StrokeInst/TriInst meta[0] name; the
         // clips shaped below for IconRuns and TextRuns follow them, so neither overwrites the other.
@@ -6932,16 +6805,13 @@ uint64_t ui_metal_render_frame(
             .ov_g_count = ov_g_count,
             .has_mono_glyphs = has_mono_glyphs,
             .has_color_glyphs = has_color_glyphs,
-            .has_less_ink = m->frame_saw_less_ink,
             .has_p3_icons = m->frame_saw_p3,
-            .glass_n = glass_n,
             .caret_ix = caret_ix,
             .caret_quad = caret_quad,
             .uniforms = { { (float)m->width_pt, (float)m->height_pt }, m->scale, m->frame_ix },
         };
         if (base_max_band > 0u) memcpy(lf.base_band_mask, base_band_mask, sizeof(lf.base_band_mask));
         if (ov_max_band > 0u) memcpy(lf.ov_band_mask, ov_band_mask, sizeof(lf.ov_band_mask));
-        memcpy(lf.glass_ix, glass_ix, glass_n * sizeof(glass_ix[0]));
         lf.wide = frame_is_wide(m, &lf, post_pass_on);
         id<CAMetalDrawable> drawable = nil;
         id<CAMetalDrawable> ov_drawable = nil;
@@ -7031,7 +6901,7 @@ uint64_t ui_metal_render_frame(
         m->glyph_stage_dst = NULL;
         m->encode_ri = ri;
         m->encode_pending = true;
-        if (!encode_frame_passes(m, cb, target_tex, overlay_tex, skip_overlay_on_base, &lf, post_pass_on)) {
+        if (!encode_passes(m, cb, target_tex, overlay_tex, skip_overlay_on_base, &lf, post_pass_on)) {
             m->encode_pending = false;
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
@@ -7071,12 +6941,9 @@ uint64_t ui_metal_render_frame(
         } else {
             release_idle_buffer(&m->glyph_stage[ri], slot_idle);
         }
-        if (glass_n > 0u) m->glass_idle_frames = 0u;
-        else if (m->glass[0].tex && ++m->glass_idle_frames > IDLE_RELEASE_FRAMES) glass_release(m);
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
         if (overlay_tex) cb_flags |= UI_ASYNC_FAIL_OVERLAY_CLEAR;
-        if (glass_n) cb_flags |= UI_ASYNC_FAIL_GLASS;
         if (m->pictures_drew) cb_flags |= UI_ASYNC_FAIL_PICTURES;
         m->pictures_drew = false;
         if (atlas_cleared || color_atlas_cleared) {
@@ -7214,7 +7081,7 @@ uint64_t ui_metal_dropped_quads(UiMetal *m) { return m ? m->dropped_quads : 0; }
 // Let ImageIO choose its usual filters for images and shaded surfaces.
 static bool flat_ui_frame(const UiMetal *m) {
     const UiLastFrame *f = &m->last_frame;
-    if (!f->valid || f->base_i_count || f->ov_i_count || f->base_ic_count || f->ov_ic_count || f->has_color_glyphs || f->glass_n) return false;
+    if (!f->valid || f->base_i_count || f->ov_i_count || f->base_ic_count || f->ov_ic_count || f->has_color_glyphs) return false;
     const QuadInst *quads = m->slots[f->ri].quads.items;
     for (uint32_t i = 0; i < f->base_q_end + f->ov_q_count; i++) {
         if (quads[i].kind != 0 || quads[i].shadow[3] > 0) return false;
@@ -7324,7 +7191,7 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
                 QuadInst *quads = m->slots[m->last_frame.ri].quads.items;
                 quads[m->last_frame.caret_ix] = m->last_frame.caret_quad;
             }
-            if (cb && encode_frame_passes(m, cb, m->offscreen_tex, nil, false, &m->last_frame, post_on)) {
+            if (cb && encode_passes(m, cb, m->offscreen_tex, nil, false, &m->last_frame, post_on)) {
                 // Hand one permit to cb's completion handler so if it times out, the ring slot stays
                 // accounted for until the GPU finishes; ui_metal_render_frame already advanced ring_ix.
                 dispatch_semaphore_t sem = m->inflight;
@@ -7353,7 +7220,6 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
                 }
                 if (!completed) {
                     clear_image_ring(m);
-                    glass_forget(m);
                 }
                 atomic_store(&m->offscreen_fresh, completed);
             }
@@ -7507,7 +7373,6 @@ void ui_metal_destroy(UiMetal *m) {
     m->pipelines = (UiMetalPipelines){0};
     for (uint32_t i = 0; i < UI_MAX_MATERIALS; i++) m->materials.state[i] = nil;
     m->materials.any = false;
-    glass_release(m);
     for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
     layer_ring_reset(&m->caret.ring);
     layer_ring_reset(&m->ring);

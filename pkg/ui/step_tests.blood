@@ -1404,7 +1404,6 @@ priv fn assert_fb_parity(a: ui.engine.FrameBuffers, b: ui.engine.FrameBuffers) {
     assert a.images.len() == b.images.len()
     assert a.clips.len() == b.clips.len()
     assert a.text.len() == b.text.len()
-    assert a.glass_layers == b.glass_layers
     assert a.glyph_layers == b.glyph_layers
     for i in 0u64..a.quads.len() { assert quad_inst_eq(a.quads[i], b.quads[i]) }
     for i in 0u64..a.tris.len() { assert tri_inst_eq(a.tris[i], b.tris[i]) }

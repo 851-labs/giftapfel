@@ -95,8 +95,8 @@ priv fn edge_draw(s: Edge, mut v: ui.View<u64>) {
             v.button_box("cast", "Cast", .Fill, .Fill, cast_st, 1)
             let rim_st = v.style(ui.Style { border_w: 14.0 })
             v.button_box("rim", "Rim", .Fill, .Fill, rim_st, 2)
-            let glass_st = v.style(ui.Style { clip_children: true, overlay: true, glass: .Surface })
-            v.col("glass", ui.Box { style: glass_st }, |mut v| {
+            let panel_st = v.style(ui.Style { clip_children: true, overlay: true, bg: .Some(ui.Color.srgb(40, 46, 58, 1.0)) })
+            v.col("panel", ui.Box { style: panel_st }, |mut v| {
                 v.text("hidden", "Message", ui.StyleId.none())
             })
             let size = ui.Size { w: 16.0, h: 16.0 }
@@ -115,7 +115,7 @@ test "quad padding includes shadow dy, Metal feather and border; runs, images, i
     let _ = w.step_with(Edge { clip: false }, mut sh, ui.OutlineText {}, edge_draw)
     assert sh.core.fb.quads.len() == 3 && sh.core.fb.runs.len() == 3
     assert sh.core.fb.images.len() == 1 && sh.core.fb.icons.len() == 1
-    assert sh.core.fb.glass_layers == 2 && sh.core.fb.strokes.len() == 2
+    assert sh.core.fb.strokes.len() == 2
     // Exercise the encoder independently of paint_live's own clipping.
     let wire = w.slab.shown.lives[0].node.to_u64()
     w.slab.shown.clip[wire] = ui.Rect.new(0.0, 0.0, 200.0, 100.0)
@@ -128,9 +128,9 @@ test "quad padding includes shadow dy, Metal feather and border; runs, images, i
     assert std.simd.f16x4.to_array(sh.core.fb.quads[0].shadow)[1].to_f32() == -2.0
     assert std.simd.f16x4.to_array(sh.core.fb.quads[1].border)[0].to_f32() == 14.0
     // Button labels 13 pt below the clip stay within the 16 pt glyph reach; the
-    // glass label has an empty clip, and images and icons have no reach at all.
+    // panel's label has an empty clip, and images and icons have no reach at all.
     assert sh.core.fb.runs.len() == 2 && sh.core.fb.images.len() == 0 && sh.core.fb.icons.len() == 0
-    assert sh.core.fb.glass_layers == 0 && sh.core.fb.glyph_layers == 1
+    assert sh.core.fb.glyph_layers == 1
     assert w.slab.shown.clip[6] == ui.engine.empty_clip() && w.slab.out.hits.len() == 0
 }
 
@@ -266,30 +266,27 @@ test "2500 nodes grow all five default GPU buffers on first encode, then paint a
     assert sh.core.fb.quads.len() == 2001 && sh.core.fb.runs.len() == 1000 && sh.core.fb.strokes.len() == 2100
 }
 
-test "Metal keeps the glass overlay of every cell when each glass quad precedes its opaque quad, past 4096 quads" {
+test "Metal draws the overlay of every cell over the base, also when it was given first, past 4096 quads" {
     if std.os.target_os() != 1 { return }
     provide { ui.WindowHost } {
-        let sh = ui.Window.open(200.0, 50.0, "Glass grid", .Dark, .Headless { scale: .Scale1x })
+        let sh = ui.Window.open(200.0, 50.0, "Overlay grid", .Dark, .Headless { scale: .Scale1x })
         defer sh.close()
         assert sh.is_open()
         let none = ui.Rect.zero()
         let clear = ui.Color.clear()
         let blue = ui.Color.srgb(0, 0, 255, 1.0)
         let green = ui.Color.srgb(0, 255, 0, 1.0)
-        // Metal copies the whole base layer first. In every two-pixel cell,
-        // the left pixel must come from the later glass pass, the right from the base.
-        // Each glass quad is submitted before the opaque quad it sits on, so a
-        // single pass in submit order would paint blue over every left pixel.
+        // In every two-pixel cell the left pixel must come from the overlay, the right from the base. The overlay
+        // is given first, so drawing in the order given would paint blue over every left pixel.
         sh.core.fb.quads.reserve(10_000)
         for i in 0..5000u64 {
             let x = (i % 100).to_f32() * 2.0
             let y = (i / 100).to_f32()
-            sh.core.fb.quads.push(ui.engine.glass_quad(ui.Rect.new(x, y, 1.0, 1.0), none, ui.engine.QUAD_GLASS,
-                ui.engine.QUAD_OVERLAY, 0.0, green, clear, ui.GlassRim { width: 0.0, glow: 0.0, wash: 0.0 }, 1.0))
+            sh.core.fb.quads.push(ui.engine.quad(ui.Rect.new(x, y, 1.0, 1.0), none, ui.engine.QUAD_RECT,
+                ui.engine.QUAD_OVERLAY, 0.0, 0.0, green, clear, 0.0, 0.0, 0.0, 1.0))
             sh.core.fb.quads.push(ui.engine.quad(ui.Rect.new(x, y, 2.0, 1.0), none, ui.engine.QUAD_RECT, 0,
                 0.0, 0.0, blue, clear, 0.0, 0.0, 0.0, 1.0))
         }
-        sh.core.fb.glass_layers = 2
         assert sh.core.fb.quads.len() == 10_000
         // Zero means the host refused or dropped the frame before submitting it.
         assert sh.flush_offscreen("", .Paint, false) > 0

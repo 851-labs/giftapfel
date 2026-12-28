@@ -130,7 +130,7 @@ fn clip_rounded_to(parent: ui.Rect, parent_corners: ui.engine.ClipCorners, area:
 /// Insets `rect` and `style`'s resolved corner radii strictly inward by `style.border_w`
 /// (matching the GPU shaders' inward `d + bw` border ring). This is a deliberate geometric
 /// width-reservation rule independent of paint eligibility (`border`, opacity fades,
-/// shader width/alpha thresholds, `gradient.rim_alpha`, `glass`, and non-surface
+/// shader width/alpha thresholds, `gradient.rim_alpha`, and non-surface
 /// `Spacer`-backed `View.canvas` nodes), so clipping never jumps with paint state.
 /// Non-finite or non-positive widths leave `rect` unchanged; borders spanning the full width or
 /// height collapse to `empty_clip()` (never `ui.Rect.zero()`, which means unclipped). Outer radii
@@ -527,7 +527,7 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
         let next_fade = if snap_fade { false } else { cur_fade }
         let group = shown.style[i].exit_group
         // Resolve the layer once, in tree order. Only a declared overlay
-        // owns a backdrop or frosts the content underneath it.
+        // owns a backdrop.
         if p_node != ui.NO_NODE {
             let p_ix = p_node.to_u64()
             if any_overlay && !shown.style[i].overlay && shown.style[p_ix].overlay {
@@ -568,7 +568,6 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             }
             if inherit_ov {
                 st[0u64].overlay = true
-                st[0u64].frost = 0.0
             }
             if next_fade != cur_fade { st[0u64].fade_exit = next_fade }
             st[0u64].exit_group = group

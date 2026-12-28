@@ -498,7 +498,7 @@ test "headless macOS host coalesces trailing EV_MOVE to latest position without 
     }
 }
 
-test "macOS shell syncs NSWindow appearance and keeps standard windows opaque with lazy glass/frost views" {
+test "macOS shell syncs NSWindow appearance and keeps standard windows opaque" {
     assert ui.WINDOW_LIGHT == 16384u64
     provide { ui.WindowHost } {
         if ui.host_capabilities().is_empty() { return }
@@ -508,13 +508,6 @@ test "macOS shell syncs NSWindow appearance and keeps standard windows opaque wi
         assert sh.set_theme(ui.tokens.Theme.Light)
         assert ui.WindowHost.set_theme(sh.host_handle(), 2u64) == 0u64
         assert ui.WindowHost.set_theme(0u64, 1u64) == 0u64
-        assert sh.set_glass(ui.GlassKnobs {
-            glass_opacity: 0.0, frost_opacity: 1.0,
-            tint_alpha: 0.0, corner_radius: 0.0,
-            tint_rgb: 0u32, style: .Regular,
-            appearance: ui.GlassAppearance.Light,
-        })
-        assert sh.set_glass(ui.GlassKnobs.off())
         sh.close()
     }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
@@ -547,6 +540,10 @@ static bool is_appearance(NSAppearance *ap, NSAppearanceName want) {
     return got != nil && [got isEqualToString:want];
 }
 
+static bool theme_views_match(NSWindow *window, NSVisualEffectView *vibrancy, NSAppearanceName window_name, NSAppearanceName backdrop_name) {
+    return is_appearance(window.appearance, window_name) && is_appearance(vibrancy.appearance, backdrop_name);
+}
+
 static bool bg_red_gt(NSView *view, CGFloat threshold) {
     if (!view.layer.backgroundColor) return false;
     size_t n = CGColorGetNumberOfComponents(view.layer.backgroundColor);
@@ -554,27 +551,6 @@ static bool bg_red_gt(NSView *view, CGFloat threshold) {
     const CGFloat *rgba = CGColorGetComponents(view.layer.backgroundColor);
     if (!rgba) return false;
     return rgba[0] > threshold;
-}
-
-static bool theme_views_match(NSWindow *window, NSVisualEffectView *vibrancy, NSAppearanceName window_name, NSAppearanceName backdrop_name) {
-    if (!is_appearance(window.appearance, window_name) || !is_appearance(vibrancy.appearance, backdrop_name)) return false;
-    bool saw_glass = false;
-    bool saw_frost = false;
-    Class native_glass = NSClassFromString(@"NSGlassEffectView");
-    for (NSView *view in window.contentView.subviews) {
-        bool is_glass = native_glass && [view isKindOfClass:native_glass];
-        bool is_frost = false;
-        if ([view isKindOfClass:[NSVisualEffectView class]]) {
-            NSVisualEffectMaterial material = ((NSVisualEffectView *)view).material;
-            is_glass = is_glass || material == NSVisualEffectMaterialPopover;
-            is_frost = material == NSVisualEffectMaterialHUDWindow;
-        }
-        if (!is_glass && !is_frost) continue;
-        if (!is_appearance(view.appearance, backdrop_name)) return false;
-        saw_glass = saw_glass || is_glass;
-        saw_frost = saw_frost || is_frost;
-    }
-    return saw_glass && saw_frost;
 }
 
 int main(void) {
@@ -614,11 +590,6 @@ int main(void) {
         if (!is_appearance(win.appearance, NSAppearanceNameDarkAqua)) return 9;
         ui_shell_test_set_theme_views(h, (__bridge void *)win, (__bridge void *)vib, (__bridge void *)cbg, (__bridge void *)mv, false);
 
-        GlassKnobs off = { .glass_opacity = 0.0f, .frost_opacity = 0.0f, .tint_alpha = 0.0f, .corner_radius = 0.0f, .tint_rgb = 0u, .style = GlassStyle_Regular, .appearance = GlassAppearance_Light };
-        // Turning glass off when it was never active preserves the dark appearance and shadow.
-        if (blood_ui_set_glass(h, &off, 1uLL) != 1uLL) return 10;
-        if (!is_appearance(win.appearance, NSAppearanceNameDarkAqua) || !is_appearance(vib.appearance, NSAppearanceNameVibrantDark) || win.shadowInvalidations != 0) return 11;
-
         // Switching the preference light updates the window, vibrancy view, content backing, and shadow.
         if (blood_ui_set_theme(h, 1uLL) != 1uLL) return 12;
         if (!is_appearance(win.appearance, NSAppearanceNameAqua)) return 13;
@@ -632,12 +603,7 @@ int main(void) {
         if (blood_ui_set_theme(h, 2uLL) != 0uLL) return 19;
         if (!is_appearance(win.appearance, NSAppearanceNameAqua)) return 20;
 
-        // An explicit glass appearance overrides the window theme until the next theme choice.
-        GlassKnobs dark_glass = { .glass_opacity = 0.8f, .frost_opacity = 0.8f, .tint_alpha = 0.0f, .corner_radius = 0.0f, .tint_rgb = 0u, .style = GlassStyle_Regular, .appearance = GlassAppearance_Dark };
-        if (blood_ui_set_glass(h, &dark_glass, 1uLL) != 1uLL) return 21;
-        if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 22;
-
-        // A dark-to-light theme choice updates the window, glass, and frost, and scale changes preserve it.
+        // A dark-to-light theme choice updates the window, and scale changes preserve it.
         if (blood_ui_set_theme(h, 0uLL) != 1uLL) return 23;
         if (blood_ui_set_theme(h, 1uLL) != 1uLL) return 24;
         if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 25;
@@ -646,31 +612,13 @@ int main(void) {
         if (blood_ui_set_ui_scale(h, 1000uLL) != 1uLL) return 28;
         if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 29;
 
-        // A light-to-dark theme choice also survives scale reapplication and glass shutdown.
-        GlassKnobs light_glass = { .glass_opacity = 0.8f, .frost_opacity = 0.8f, .tint_alpha = 0.0f, .corner_radius = 0.0f, .tint_rgb = 0u, .style = GlassStyle_Regular, .appearance = GlassAppearance_Light };
-        if (blood_ui_set_glass(h, &light_glass, 1uLL) != 1uLL) return 30;
-        if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 31;
+        // A light-to-dark theme choice also survives them.
         if (blood_ui_set_theme(h, 0uLL) != 1uLL) return 32;
         if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 33;
         if (blood_ui_set_ui_scale(h, 1001uLL) != 1uLL) return 34;
         if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 35;
         if (blood_ui_set_ui_scale(h, 1000uLL) != 1uLL) return 36;
         if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 37;
-        if (blood_ui_set_glass(h, &off, 1uLL) != 1uLL) return 38;
-        if (!theme_views_match(win, vib, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark)) return 39;
-
-        // A light glass override and subsequent shutdown both retain their expected appearance.
-        if (blood_ui_set_glass(h, &light_glass, 1uLL) != 1uLL) return 40;
-        if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 41;
-        if (blood_ui_set_glass(h, &off, 1uLL) != 1uLL) return 42;
-        if (!is_appearance(win.appearance, NSAppearanceNameDarkAqua) || !is_appearance(vib.appearance, NSAppearanceNameVibrantDark)) return 43;
-
-        if (blood_ui_set_theme(h, 1uLL) != 1uLL) return 44;
-        if (blood_ui_set_glass(h, &light_glass, 1uLL) != 1uLL) return 45;
-        if (blood_ui_set_glass(h, &off, 1uLL) != 1uLL) return 46;
-        if (!theme_views_match(win, vib, NSAppearanceNameAqua, NSAppearanceNameVibrantLight)) return 47;
-        if (blood_ui_set_theme(h, 0uLL) != 1uLL) return 48;
-        if (!is_appearance(win.appearance, NSAppearanceNameDarkAqua) || !is_appearance(vib.appearance, NSAppearanceNameVibrantDark)) return 49;
         if (!cbg.layer.backgroundColor || bg_red_gt(cbg, 0.2)) return 50;
 
         ui_shell_test_set_theme_views(h, NULL, NULL, NULL, NULL, true);

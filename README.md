@@ -44,4 +44,4 @@ Controls on a toolbar look exactly as in a real `NSToolbar`. No public API does 
 
 ## License
 
-[MIT](LICENSE). Blood’s engine has [its own MIT license](pkg/ui/LICENSE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the rest.
+[MIT](LICENSE). Blood’s engine has [its own MIT license](pkg/ui/LICENSE).
