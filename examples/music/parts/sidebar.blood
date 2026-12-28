@@ -10,12 +10,15 @@ priv const ACCOUNT: f32 = 52.0
 fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
     let k = pane_inks(v)
     let p = kit.palette_of(v.look()).on_pane()
-    let g = v.open_col("side", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR + 2.0 } })
-    let f = v.open_row("field", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } })
-    search(s, w - 20.0, k, mut v)
-    v.end(move f)
-    let spec = kit.scroll.Spec { pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } }
+    // Rows fade out as they come under the field, which has no glass that would blur them behind its words.
+    let top = giftapfel.BAR + 2.0
+    let g = v.open_col("side", ui.Box { h: .Fill })
+    let under = v.open_stack("under", ui.Box { h: .Fill })
+    let spec = kit.scroll.Spec { over_top: top + 36.0, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } }
     kit.scroll.area(mut v, "list", p, ui.Box { h: .Fill }, spec) { mut v => places(s, w, k, mut v) }
+    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: top + 21.0, shown: 0.0 }, giftapfel.EdgeStop { at: top + 35.0, shown: 1.0 }])
+    kit.place(mut v, "field", ui.Rect.new(10.0, top, w - 20.0, 28.0)) { mut v => search(s, w - 20.0, k, mut v) }
+    v.end(move under)
     account(mut v, w, k)
     v.end(move g)
 }

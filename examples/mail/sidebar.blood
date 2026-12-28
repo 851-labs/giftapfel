@@ -32,17 +32,15 @@ priv fn inks(look: ui.Look) -> Inks {
 }
 
 fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
-    let look = v.look()
-    v.col("side", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR } }) { mut v =>
-        let id = v.scope_id().child("places")
-        if v.is_scrolled(id) { v.rect("edge", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(look.colors.separator) }) }) }
-        v.scroll("places", ui.Box { h: .Fill, pad: ui.Insets { bottom: 12.0 } }) { mut v =>
-            for i in 0..SECTIONS.len {
-                section(s, i, w, mut v)
-                v.spacer("gap $i", .Fill, .Fixed(GAP))
-            }
+    // Rows go on under the toolbar, up to the top of the window.
+    v.scroll("places", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: 12.0 } }) { mut v =>
+        for i in 0..SECTIONS.len {
+            section(s, i, w, mut v)
+            v.spacer("gap $i", .Fill, .Fixed(GAP))
         }
     }
+    // As under a toolbar of AppKit: faint up to the top of the window, and whole below the bar.
+    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: 28.0, shown: 0.16 }, giftapfel.EdgeStop { at: giftapfel.BAR, shown: 1.0 }])
 }
 
 priv fn section(s: State, i: u64, w: f32, mut v: ui.View<Msg>) {

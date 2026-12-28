@@ -43,6 +43,11 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32) {
         }
     }
 
+    // Measured in Messages at two scroll positions, and guessed above 26 points.
+    giftapfel.content_edge(mut v, "edge", [
+        giftapfel.EdgeStop { at: 0.0, shown: 0.0 }, giftapfel.EdgeStop { at: 26.0, shown: 0.6 }
+        giftapfel.EdgeStop { at: 45.0, shown: 0.9 }, giftapfel.EdgeStop { at: 100.0, shown: 1.0 }
+    ])
     kit.place(mut v, "search", ui.Rect.new(8.0, SEARCH_Y, w - 16.0, SEARCH_H)) { mut v =>
         v.native_glass("glass", ui.NativeGlass { radius: SEARCH_H / 2.0 }, .Fill, .Fill)
         let g = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })

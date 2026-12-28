@@ -28,15 +28,15 @@ priv const HEAD_H: f32 = 19.0
 priv const SECTION_GAP: f32 = 13.0
 
 fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
-    v.col("places", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR } }) { mut v =>
-        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
-            for i in 0..SECTIONS.len {
-                if i > 0 { section_head(s, i, w, mut v) }
-                if s.folded & bit(i) == 0 { for p in spots(i) { place_row(s, p, w, mut v) } }
-                v.rect("gap $i", ui.Box { h: .Fixed(SECTION_GAP) })
-            }
+    v.scroll("places", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: 10.0 } }) { mut v =>
+        for i in 0..SECTIONS.len {
+            if i > 0 { section_head(s, i, w, mut v) }
+            if s.folded & bit(i) == 0 { for p in spots(i) { place_row(s, p, w, mut v) } }
+            v.rect("gap $i", ui.Box { h: .Fixed(SECTION_GAP) })
         }
     }
+    // As under a toolbar of AppKit: faint up to the top of the window, and whole below the bar.
+    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: 28.0, shown: 0.16 }, giftapfel.EdgeStop { at: giftapfel.BAR, shown: 1.0 }])
 }
 
 priv fn section_head(s: State, i: u64, w: f32, mut v: ui.View<Msg>) {
