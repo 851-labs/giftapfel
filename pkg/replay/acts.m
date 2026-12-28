@@ -2,13 +2,15 @@
 // screen. Only with GIFTAPFEL_BACKGROUND=1 and GIFTAPFEL_ACTS="…". shell_mac.m begins it when it is linked in.
 //
 // Steps are separated by spaces. Places are points from the window's top left.
-//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  wait:MS  shot:FILE  where  light  dark  size:W,H  quit
+//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  swipe:DX,DY  wait:MS  shot:FILE  where  light  dark  size:W,H  desk  quit
 //   click:X,Y  click:X,Y,2  click:X,Y,cmd  key:down  key:cmd+shift+n  type:WORDS
 // A `click` can be a double one, or have keys held. In `type`, `_` is a space.
 // `swipe` is one of two fingers on a trackpad, in eight steps with a beginning and an end.
 // The events go through the app's own queue, so AppKit's controls get them as they get real ones. `shot` has everything
-// that macOS draws in the window, and `where` prints the window's frame.
+// that macOS draws in the window, and `where` prints the window's frame. `desk` puts a colorful window of ours right behind
+// it, in place of a desktop: from then on `shot` takes both, so that the blur of a sidebar has something to blur.
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #include <dlfcn.h>
 #include <stdbool.h>
 
@@ -19,7 +21,24 @@
 @property int step;
 @property NSPoint spot;
 @property bool down;
+@property NSWindow *desk;
 @end
+
+// The two windows as the window server draws them together, with the sheet of the first, and nothing else of the screen.
+static bool shoot_both(NSWindow *front, NSWindow *back, NSString *file) {
+    CGImageRef (*take)(CGRect, CFArrayRef, uint32_t) = (CGImageRef (*)(CGRect, CFArrayRef, uint32_t))dlsym(RTLD_DEFAULT, "CGWindowListCreateImageFromArray");
+    if (!take) return false;
+    NSWindow *sheet = front.attachedSheet;
+    const void *ids[3] = { (void *)(uintptr_t)front.windowNumber, (void *)(uintptr_t)back.windowNumber, (void *)(uintptr_t)sheet.windowNumber };
+    if (sheet) { ids[0] = (void *)(uintptr_t)sheet.windowNumber; ids[2] = (void *)(uintptr_t)front.windowNumber; }
+    CFArrayRef list = CFArrayCreate(NULL, ids, sheet ? 3 : 2, NULL);
+    CGImageRef image = take(CGRectNull, list, 0u);
+    CFRelease(list);
+    if (!image) return false;
+    NSData *png = [[[NSBitmapImageRep alloc] initWithCGImage:image] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    CGImageRelease(image);
+    return [png writeToFile:file atomically:YES];
+}
 
 @implementation UiActor
 - (NSWindow *)window {
@@ -68,6 +87,20 @@ static NSEventModifierFlags flags_of(NSString *names) {
     [NSApp postEvent:[NSEvent eventWithCGEvent:cg] atStart:NO];
     CFRelease(cg);
 }
+- (void)putDeskBehind:(NSWindow *)w {
+    NSWindow *d = self.desk ?: [[NSWindow alloc] initWithContentRect:w.frame styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
+    d.releasedWhenClosed = NO;
+    d.ignoresMouseEvents = YES;
+    [d setFrame:NSInsetRect(w.frame, -40, -40) display:NO];
+    NSView *v = [[NSView alloc] init];
+    CAGradientLayer *g = [CAGradientLayer layer];
+    g.colors = @[(id)NSColor.systemOrangeColor.CGColor, (id)NSColor.systemPinkColor.CGColor, (id)NSColor.systemBlueColor.CGColor, (id)NSColor.systemGreenColor.CGColor];
+    v.layer = g;
+    v.wantsLayer = YES;
+    d.contentView = v;
+    [d orderWindow:NSWindowBelow relativeTo:w.windowNumber];
+    self.desk = d;
+}
 - (void)next {
     if (self.at >= self.acts.count) return;
     NSArray<NSString *> *act = [self.acts[self.at++] componentsSeparatedByString:@":"];
@@ -87,7 +120,10 @@ static NSEventModifierFlags flags_of(NSString *names) {
         pause = 0.3;
     }
     else if ([does isEqualToString:@"where"]) { printf("%s\n", NSStringFromRect(w.frame).UTF8String); fflush(stdout); }
-    else if ([does isEqualToString:@"shot"]) {
+    else if ([does isEqualToString:@"desk"]) { [self putDeskBehind:w]; pause = 0.3; }
+    else if ([does isEqualToString:@"shot"] && self.desk) {
+        if (!shoot_both(w, self.desk, with)) fprintf(stderr, "no picture of the window with its desk\n");
+    } else if ([does isEqualToString:@"shot"]) {
         NSTask *t = [[NSTask alloc] init];
         t.launchPath = @"/usr/sbin/screencapture";
         t.arguments = @[@"-x", @"-o", [NSString stringWithFormat:@"-l%ld", (long)w.windowNumber], with];
