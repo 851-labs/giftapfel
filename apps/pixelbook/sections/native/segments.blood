@@ -1,0 +1,94 @@
+/// AppKit's segmented control with words and symbols, that chooses one part, any of them, or none.
+namespace pixelbook.segments
+
+pub enum Msg { Pick(u64), View(u64), Style(u64, bool), Step(u64) }
+pub struct State {
+    range: u64 = 1
+    view: u64 = 0
+    style: Vec<bool> = [true, false, true]
+    steps: i64 = 0
+}
+
+priv const RANGES: [str; 3] = ["Day", "Week", "Month"]
+priv const VIEWS: [str; 4] = ["sf:square.grid.2x2", "sf:list.bullet", "sf:rectangle.split.3x1", "sf:rectangle.stack"]
+priv const STYLES: [str; 3] = ["sf:bold", "sf:italic", "sf:underline"]
+priv const STEPS: [str; 2] = ["sf:chevron.backward", "sf:chevron.forward"]
+
+pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
+    let room = r.shelf()
+    pixelbook.group(mut v, "One of them", "AppKit's, with Metal's beside it", pixelbook.HEADS, r, p) { mut v =>
+        let m = pixelbook.Matrix {
+            rows: pixelbook.native.rows(), cols: [("Native", 216.0), ("Drawn", 216.0), ("Native, disabled", 216.0)]
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            if x == 1 { drawn(s, mut v, y, p) } else { words(s, mut v, y, x == 0) }
+        }
+    }
+    pixelbook.group(mut v, "Symbols", "", pixelbook.HEADS, r, p) { mut v =>
+        kinds().draw(mut v, room, p) { mut v, y, x => symbols(s, mut v, y, x) }
+    }
+    pixelbook.group(mut v, "Symbols, drawn", "Metal's", pixelbook.HEADS, r, p) { mut v =>
+        kinds().draw(mut v, room, p) { mut v, y, x => drawn_symbols(s, mut v, y, x, p) }
+    }
+    pixelbook.group(mut v, "A width", "Its parts share it", 24.0, r, p) { mut v =>
+        v.native_segments("wide", "Range", RANGES, .Some(s.range), .One, ui.ControlLook { w: .Some(420.0) }) { i => .Pick(i) }
+    }
+    pixelbook.large(mut v, "On glass", "", r, p) { mut v =>
+        let m = pixelbook.Matrix {
+            rows: pixelbook.native.rows()
+            cols: [("One", 216.0), ("Any", 150.0), ("Momentary", 110.0), ("Disabled", 216.0)]
+        }
+        pixelbook.native.on_glass(mut v, m, r.wide(), p) { mut v, y, x =>
+            match x { 0 => words(s, mut v, y, true), 1 => symbols(s, mut v, y, 1), 2 => symbols(s, mut v, y, 2), _ => words(s, mut v, y, false) }
+        }
+    }
+}
+priv fn kinds() -> pixelbook.Matrix {
+    pixelbook.Matrix {
+        rows: pixelbook.native.rows()
+        cols: [("One", 216.0), ("Any", 150.0), ("Momentary", 110.0), ("Disabled", 216.0)]
+    }
+}
+priv fn words(s: State, mut v: ui.View<Msg>, y: u64, enabled: bool) {
+    let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled }
+    v.native_segments("native", "Range", RANGES, .Some(s.range), .One, look) { i => .Pick(i) }
+}
+priv fn drawn(s: State, mut v: ui.View<Msg>, y: u64, p: kit.Palette) {
+    let look = kit.Segmented { size: pixelbook.native.SIZES[y].2 }
+    kit.segmented(mut v, "drawn", "Range", kit.titled(RANGES), [s.range], look, p, { (i) -> Msg => .Pick(i) })
+}
+priv fn symbols(s: State, mut v: ui.View<Msg>, y: u64, x: u64) {
+    let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled: x < 3 }
+    match x {
+        1 => v.native_toggles("any", "Style", STYLES, s.style, look) { i, on => .Style(i, on) }
+        2 => v.native_segments("step", "History", STEPS, .None, .Momentary, look) { i => .Step(i) }
+        _ => v.native_segments("one", "View", VIEWS, .Some(s.view), .One, look) { i => .View(i) }
+    }
+}
+priv fn drawn_symbols(s: State, mut v: ui.View<Msg>, y: u64, x: u64, p: kit.Palette) {
+    let look = kit.Segmented { size: pixelbook.native.SIZES[y].2, use: kit.Use { enabled: x < 3 } }
+    match x {
+        1 => {
+            let parts = [part(.Bold, "Bold"), part(.Italic, "Italic"), part(.Underline, "Underline")]
+            let any = kit.Segmented { choosing: .Any, ..look }
+            kit.segmented(mut v, "any", "Style", parts, [i for i in 0..3 if s.style[i]], any, p, { (i) -> Msg => .Style(i, !s.style[i]) })
+        }
+        2 => {
+            let parts = [part(.ChevronBackward, "Back"), part(.ChevronForward, "Forward")]
+            let step = kit.Segmented { choosing: .Momentary, ..look }
+            kit.segmented(mut v, "step", "History", parts, [], step, p, { (i) -> Msg => .Step(i) })
+        }
+        _ => {
+            let parts = [
+                part(.SquareGrid2x2, "Icons"), part(.ListBullet, "List"), part(.RectangleSplit3x1, "Columns")
+                part(.RectangleStack, "Gallery")
+            ]
+            kit.segmented(mut v, "one", "View", parts, [s.view], look, p, { (i) -> Msg => .View(i) })
+        }
+    }
+}
+priv fn part(symbol: kit.Symbol, name: str) -> kit.Segment { kit.Segment { symbol: symbol.clone(), name: name.clone() } }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg { .Pick(i) => s.range = i, .View(i) => s.view = i, .Style(i, on) => s.style[i] = on, .Step(i) => s.steps += if i == 0 { -1 } else { 1 } }
+}

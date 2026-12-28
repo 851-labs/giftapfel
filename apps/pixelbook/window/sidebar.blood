@@ -2,7 +2,7 @@
 namespace pixelbook
 
 fn search_id() -> ui.Id {
-    kit.navigation.search_id(ui.key("window").child("pixelbook").child("side").child("slide").child("content"))
+    kit.navigation.search_id(ui.key("window").child("chrome").child("window").child("side").child("slide").child("content"))
 }
 
 /// The sections that have every word of `query`, by number.

@@ -5,6 +5,7 @@ Package {
     caps: [.Clock, .Env, .Fs, .Process, .Stdio]
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "giftapfel", allow_ffi: true }
         Dep { name: "replay", allow_ffi: true }, Dep { name: "terminal" }, Dep { name: "text" }
         Dep { name: "motion", source: .Blood }
     ]

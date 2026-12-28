@@ -81,6 +81,13 @@ fn Matrix.draw<Msg>(m: Matrix, mut v: ui.View<Msg>, w: f32, p: kit.Palette, body
     }
     v.end(move all)
 }
+/// How tall `draw` makes it in `w`.
+fn Matrix.height(m: Matrix, w: f32) -> f32 {
+    let one = if m.heads { ROWS } else { 0.0 - ROWS }
+    for row in m.rows { one += row.1 + ROWS }
+    let n = m.parts(w).len().to_f32()
+    one * n + 22.0 * (n - 1.0)
+}
 /// The columns that stand beside each other in `w`, in parts that are about as long as each other.
 priv fn Matrix.parts(m: Matrix, w: f32) -> Vec<(u64, u64)> {
     let n = m.cols.len()

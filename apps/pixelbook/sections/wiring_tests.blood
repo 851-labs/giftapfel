@@ -5,7 +5,7 @@ priv fn text_of(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(pa
 
 /// The file with its code.
 priv fn Section.path(c: Section) -> str {
-    let folder = if c.group == "" { "" } else { "kit/${std.text.lower(c.group)}/" }
+    let folder = if c.group == "" { "native/" } else { "kit/${std.text.lower(c.group)}/" }
     "apps/pixelbook/sections/$folder${c.file_name()}.blood"
 }
 
@@ -30,10 +30,10 @@ test "every section names a package that exists, that this app uses, and that it
             let code = std.text.join(lines, "\n")
             if !code.contains("$name.") { faults.push("${c.id}: ${c.path()} doesn't use $name") }
             // One that uses another package besides the kit is about that one. The panes to dock are only filled with
-            // editors.
+            // editors, and all of them are made with `ui`.
             for other in catalog() {
                 let its = package_name(text_of("${other.package}/package.blood"))
-                if c.package == KIT && c.id != "docks" && other.package != KIT && code.contains(" $its.") {
+                if c.package == KIT && c.id != "docks" && other.package != KIT && other.package != "pkg/ui" && code.contains(" $its.") {
                     faults.push("${c.id}: it shows $its, and says ${c.package}")
                 }
             }
@@ -68,6 +68,6 @@ test "the sidebar has a row for each package, which folds" {
     assert d.s.list.items().any({ i => i.id == "buttons" })
     d.say(.Filter(""))
     assert !d.s.list.items().any({ i => i.id == "buttons" })
-    d.say(.Go(1))
+    d.say(.Go(section_called("buttons") ?? 0))
     assert d.s.list.items().len() == all
 }

@@ -1,0 +1,75 @@
+/// AppKit's slider, stepper, progress bar and spinner, in every size and beside the ones that Metal draws.
+namespace pixelbook.levels
+
+pub enum Msg { Volume(f32), Step(i64) }
+pub struct State { volume: f32 = 0.4, copies: i64 = 2 }
+
+pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
+    let room = r.shelf()
+    pixelbook.group(mut v, "Slider", "AppKit's, with Metal's under it", pixelbook.HEADS, r, p) { mut v =>
+        let m = pixelbook.Matrix {
+            rows: with(pixelbook.native.rows(), "Drawn", 20.0), cols: [("Enabled", 220.0), ("Disabled", 220.0)]
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            if y < 5 { slider(s, mut v, y, x == 0) } else {
+                let look = kit.Slider { w: 170.0, use: kit.Use { enabled: x == 0 } }
+                kit.slider(mut v, "drawn", "Volume", s.volume, look, p, { (x) -> Msg => .Volume(x) })
+            }
+        }
+    }
+    pixelbook.group(mut v, "Progress bar", "It follows the slider", pixelbook.HEADS, r, p) { mut v =>
+        let m = pixelbook.Matrix { rows: with(pixelbook.native.rows(), "Drawn", 20.0), cols: [("So far", 220.0), ("No telling", 220.0)] }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            let at: Option<f32> = if x == 0 { .Some(s.volume) } else { .None }
+            if y < 5 { bar(mut v, y, at) } else { kit.progress(mut v, "drawn", "Progress", at, kit.Progress { w: 170.0 }, p) }
+        }
+    }
+    pixelbook.group(mut v, "Stepper", "${s.copies} copies", pixelbook.HEADS, r, p) { mut v =>
+        let m = pixelbook.Matrix { rows: pixelbook.native.rows(), cols: [("Enabled", 110.0), ("Disabled", 110.0)] }
+        m.draw(mut v, room, p) { mut v, y, x => stepper(mut v, y, x == 0) }
+    }
+    pixelbook.group(mut v, "Spinner", "", pixelbook.HEADS, r, p) { mut v =>
+        let m = pixelbook.Matrix { rows: pixelbook.native.rows(32.0), cols: [("Native", 110.0), ("Drawn", 110.0)] }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            let size = pixelbook.native.SIZES[y].1
+            if x == 0 { v.native_spinner("native", "Working", ui.ControlLook { size }) } else {
+                let side: f32 = match size { .Mini => 10.0, .Small => 16.0, _ => 32.0 }
+                kit.spinner(mut v, "drawn", "Working", side, p)
+            }
+        }
+    }
+    pixelbook.large(mut v, "On glass", "", r, p) { mut v =>
+        let m = pixelbook.Matrix {
+            rows: pixelbook.native.rows(32.0)
+            cols: [("Slider", 190.0), ("Disabled", 190.0), ("Progress", 190.0), ("Stepper", 80.0), ("Spinner", 60.0)]
+        }
+        pixelbook.native.on_glass(mut v, m, r.wide(), p) { mut v, y, x =>
+            match x {
+                0 => slider(s, mut v, y, true)
+                1 => slider(s, mut v, y, false)
+                2 => bar(mut v, y, .Some(s.volume))
+                3 => stepper(mut v, y, true)
+                _ => v.native_spinner("spinner", "Working", ui.ControlLook { size: pixelbook.native.SIZES[y].1 })
+            }
+        }
+    }
+}
+priv fn with(move rows: Vec<(str, f32)>, name: str, h: f32) -> Vec<(str, f32)> {
+    let rows = move rows
+    rows.push((name.clone(), h))
+    rows
+}
+priv fn slider(s: State, mut v: ui.View<Msg>, y: u64, enabled: bool) {
+    let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled, w: .Some(170.0) }
+    v.native_slider("slider", "Volume", s.volume, 0.0, 1.0, look) { x => .Volume(x) }
+}
+priv fn bar(mut v: ui.View<Msg>, y: u64, at: Option<f32>) {
+    v.native_progress("bar", "Progress", at, ui.ControlLook { size: pixelbook.native.SIZES[y].1, w: .Some(170.0) })
+}
+priv fn stepper(mut v: ui.View<Msg>, y: u64, enabled: bool) {
+    v.native_stepper("stepper", "Copies", ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled }) { by => .Step(by) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg { .Volume(x) => s.volume = x, .Step(by) => s.copies = std.num.max(1, s.copies + by) }
+}

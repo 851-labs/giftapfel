@@ -1,0 +1,68 @@
+/// AppKit's pop-up and pull-down buttons, in every size and beside the ones that Metal draws.
+namespace pixelbook.popups
+
+pub enum Msg { Pick(u64), Do(u64), Ask, More }
+pub struct State { size: u64 = 1, did: str = "" }
+
+priv const FRUIT: [str; 4] = ["Apple", "Pear", "Quince", "Pomegranate"]
+priv const DEEDS: [str; 3] = ["Duplicate", "Rename…", "Move to Cellar"]
+
+pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
+    let room = r.shelf()
+    pixelbook.group(mut v, "Pop-up", "AppKit's, with Metal's beside it", pixelbook.HEADS, r, p) { mut v =>
+        three().draw(mut v, room, p) { mut v, y, x =>
+            if x == 1 {
+                let look = kit.Popup { size: pixelbook.native.SIZES[y].2, w: 150.0 }
+                kit.popup(mut v, "drawn", "Fruit", FRUIT[s.size], look, p, .Ask)
+            } else { popup(s, mut v, y, x == 0) }
+        }
+    }
+    pixelbook.group(mut v, "Pull-down", if s.did.is_empty() { "Its name stays" } else { s.did }, pixelbook.HEADS, r, p) { mut v =>
+        three().draw(mut v, room, p) { mut v, y, x =>
+            if x == 1 {
+                let look = kit.Popup { size: pixelbook.native.SIZES[y].2, pull_down: true }
+                kit.popup(mut v, "drawn", "Actions", "Actions", look, p, .More)
+            } else { pulldown(mut v, y, x == 0) }
+        }
+    }
+    pixelbook.large(mut v, "On glass", "", r, p) { mut v =>
+        let m = pixelbook.Matrix {
+            rows: pixelbook.native.rows()
+            cols: pixelbook.native.cols(["Pop-up", "Disabled", "Pull-down", "Disabled"], 180.0)
+        }
+        pixelbook.native.on_glass(mut v, m, r.wide(), p) { mut v, y, x =>
+            if x < 2 { popup(s, mut v, y, x == 0) } else { pulldown(mut v, y, x == 2) }
+        }
+    }
+}
+priv fn three() -> pixelbook.Matrix {
+    pixelbook.Matrix { rows: pixelbook.native.rows(), cols: pixelbook.native.cols(["Native", "Drawn", "Native, disabled"], 180.0) }
+}
+priv fn popup(s: State, mut v: ui.View<Msg>, y: u64, enabled: bool) {
+    let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled, w: .Some(150.0) }
+    v.native_popup("native", "Fruit", FRUIT, s.size, look) { i => .Pick(i) }
+}
+priv fn pulldown(mut v: ui.View<Msg>, y: u64, enabled: bool) {
+    let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled }
+    v.native_pulldown("native", "Actions", DEEDS, look) { i => .Do(i) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .Pick(i) => s.size = i
+        .Do(i) => s.did = DEEDS[i].clone()
+        .Ask => {
+            let m = ui.Menu.new<Msg>()
+            for i in 0..FRUIT.len {
+                m.item(FRUIT[i], .Pick(i))
+                m.checked(i == s.size)
+            }
+            cmds.pop_up(move m)
+        }
+        .More => {
+            let m = ui.Menu.new<Msg>()
+            for i in 0..DEEDS.len { m.item(DEEDS[i], .Do(i)) }
+            cmds.pull_down(move m)
+        }
+    }
+}

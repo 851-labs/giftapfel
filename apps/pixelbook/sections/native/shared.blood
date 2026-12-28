@@ -1,0 +1,50 @@
+/// What the sections about native parts share: the sizes of AppKit, and a colorful place with glass on it.
+namespace pixelbook.native
+
+pub const SIZES: [(str, ui.ControlSize, kit.Size); 5] = [
+    ("Mini", .Mini, .Mini), ("Small", .Small, .Small), ("Regular", .Regular, .Regular), ("Large", .Large, .Large)
+    ("Extra large", .ExtraLarge, .ExtraLarge)
+]
+/// One row for each size, none lower than `least`.
+pub fn rows(least: f32 = 0.0) -> Vec<(str, f32)> {
+    [(size.0.clone(), std.f32.max(size.1.height(), least)) for size in SIZES]
+}
+/// Columns of one width.
+pub fn cols(names: [str], w: f32) -> Vec<(str, f32)> { [(name.clone(), w) for name in names] }
+
+/// The room around what lies on a piece of glass, and around the glass.
+priv const IN: f32 = 18.0
+priv const OUT: f32 = 14.0
+/// How wide a matrix on glass can be in `w`.
+pub fn glass_room(w: f32) -> f32 { w - (IN + OUT) * 2.0 }
+
+/// A matrix on Liquid Glass over stripes, `w` wide.
+pub fn on_glass<Msg>(
+    mut v: ui.View<Msg>, m: pixelbook.Matrix, w: f32, p: kit.Palette, cell: |mut ui.View<Msg>, u64, u64| -> ()
+) {
+    let h = m.height(glass_room(w))
+    let all = v.open_stack("glass", ui.Box { w: .Fixed(w), h: .Fixed(h + (IN + OUT) * 2.0) })
+    stripes(mut v, w, h + (IN + OUT) * 2.0, p)
+    let around = v.open_col("around", ui.Box { pad: ui.Insets { left: OUT, top: OUT } })
+    let pane = v.open_stack("pane", ui.Box { w: .Fixed(w - OUT * 2.0), h: .Fixed(h + IN * 2.0) })
+    v.native_glass("glass", ui.NativeGlass { radius: 22.0 }, .Fill, .Fill)
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let on = v.open_col("on", ui.Box { h: .Fill, pad: ui.Insets { left: IN, top: IN }, style: over })
+    m.draw(mut v, glass_room(w), p.on_glass()) { mut v, y, x => cell(mut v, y, x) }
+    v.end(move on)
+    v.end(move pane)
+    v.end(move around)
+    v.end(move all)
+}
+
+/// Soft stripes in every color, for glass to bend.
+pub fn stripes<Msg>(mut v: ui.View<Msg>, w: f32, h: f32, p: kit.Palette) {
+    let inks: [ui.Color; 8] = [p.red, p.orange, p.yellow, p.green, p.cyan, p.blue, p.purple, p.pink]
+    let look = v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true })
+    v.row("stripes", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look }) { mut v =>
+        for i in 0..8 {
+            let bg = v.style(ui.Style { bg: .Some(inks[i].with_alpha(0.75)) })
+            v.rect("stripe $i", ui.Box { w: .Fixed(w / 8.0), h: .Fill, style: bg })
+        }
+    }
+}

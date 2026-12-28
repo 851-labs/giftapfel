@@ -1,0 +1,71 @@
+/// The toolbar of a window by itself: how it looks at rest, hovered and over content, and what can stand on it.
+namespace pixelbook.headers
+
+pub enum Msg { Press(str), Mode(u64) }
+pub struct State { mode: u64 = 0, said: str = "Press a symbol" }
+
+/// The tint and the line, and the blur.
+priv const STATES: [(str, f32, f32); 3] = [("At rest", 0.0, 0.0), ("Hovered", 1.0, 0.0), ("Content under it", 1.0, 1.0)]
+priv const LONG: str = "The Year of the Very Long Winter and the Seven Small Apple Trees Behind the House"
+
+pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
+    let w = r.wide()
+    for (name, face, blur) in STATES {
+        pixelbook.large(mut v, name, "", r, p) { mut v =>
+            sheet(mut v, w, face, blur, p) { mut v => bar(s, mut v, "Orchard", s.said, true) }
+        }
+    }
+    pixelbook.large(mut v, "Long titles", "They end where the buttons begin", r, p) { mut v =>
+        sheet(mut v, w, 0.0, 0.0, p) { mut v => bar(s, mut v, LONG, "A subtitle that is much longer than its place on a toolbar as small as this one here", true) }
+    }
+    pixelbook.large(mut v, "Little room", "", r, p) { mut v =>
+        sheet(mut v, 380.0, 0.0, 0.0, p) { mut v => bar(s, mut v, LONG, "", false) }
+    }
+}
+
+/// The top of a window with rows that go on under its bar. Its corners are square: the blur of macOS has no others.
+priv fn sheet(mut v: ui.View<Msg>, w: f32, face: f32, blur: f32, p: kit.Palette, on: |mut ui.View<Msg>| -> ()) {
+    let h: f32 = 112.0
+    let look = v.style(ui.Style {
+        bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, clip_children: true
+    })
+    let all = v.open_stack("sheet", ui.Box { w: .Fixed(w), h: .Fixed(h), style: look })
+    let inks: [ui.Color; 5] = [p.red, p.orange, p.yellow, p.green, p.blue]
+    let top: f32 = if blur > 0.0 { 6.0 } else { giftapfel.BAR + 4.0 }
+    v.col("rows", ui.Box { pad: ui.Insets { left: 20.0, top }, gap: 6.0 }) { mut v =>
+        for i in 0..4 {
+            if top + (i + 1).to_f32() * 28.0 > h { break }
+            v.row_ix(i, ui.Box { h: .Fixed(22.0), gap: 10.0, align: .Center }) { mut v =>
+                v.rect("dot", ui.Box { w: .Fixed(18.0), h: .Fixed(18.0), style: v.style(ui.Style { bg: .Some(inks[i]), radius: 9.0 }) })
+                pixelbook.say(mut v, "name", "Apple ${i + 1}, which scrolls with the page", 0.0, p.font(.Body), p.label)
+            }
+        }
+    }
+    giftapfel.bar_face(mut v, face, blur, giftapfel.BAR, v.look())
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let place = v.open_stack("bar", ui.Box { h: .Fixed(giftapfel.BAR), style: over })
+    on(mut v)
+    v.end(move place)
+    v.end(move all)
+}
+
+priv fn bar(s: State, mut v: ui.View<Msg>, title: str, about: str, wide: bool) {
+    let through = v.style(ui.Style { blocks_input: false })
+    let pad = ui.Insets { left: 10.0, right: 10.0 }
+    v.row("row", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad, style: through }) { mut v =>
+        giftapfel.glass_button(mut v, "back", "Back", "chevron.backward", .Press("Back"))
+        giftapfel.bar_title(mut v, "title", title, about)
+        if wide {
+            v.native_segments("mode", "Range", ["Day", "Week", "Month"], .Some(s.mode), .One, ui.ControlLook { size: .ExtraLarge }) { i => .Mode(i) }
+        }
+        giftapfel.glass_group(mut v, "actions", [
+            giftapfel.GlassItem { symbol: "square.and.arrow.up", label: "Share", msg: Msg.Press("Share") }
+            giftapfel.GlassItem { symbol: "heart.fill", label: "Like", on: true, msg: Msg.Press("Like") }
+            giftapfel.GlassItem { symbol: "trash", label: "Delete", enabled: false, msg: Msg.Press("Delete") }
+        ])
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg { .Press(name) => s.said = "Pressed $name", .Mode(i) => s.mode = i }
+}

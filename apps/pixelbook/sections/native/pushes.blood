@@ -1,0 +1,93 @@
+/// AppKit's push buttons: every kind in every size, each beside the one that Metal draws.
+namespace pixelbook.pushes
+
+pub enum Msg { Press(str) }
+pub struct State { last: str = "", count: u64 = 0 }
+
+priv const KINDS: [(str, ui.PushKind, kit.Role, str); 3] = [
+    ("Gray", .Gray, .Plain, "Cancel"), ("Default", .Default, .Primary, "Save")
+    ("Danger", .Danger, .Destructive, "Delete")
+]
+priv const GLASS: [(str, ui.PushKind, str); 2] = [("Glass", .Glass, "Continue"), ("Glass, default", .GlassDefault, "Done")]
+
+pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
+    let room = r.shelf()
+    pixelbook.group(mut v, "Sizes", s.said(), pixelbook.HEADS, r, p) { mut v =>
+        pairs().draw(mut v, room, p) { mut v, y, x => pair(mut v, y, x, true, p) }
+    }
+    pixelbook.group(mut v, "Disabled", "", pixelbook.HEADS, r, p) { mut v =>
+        pairs().draw(mut v, room, p) { mut v, y, x => pair(mut v, y, x, false, p) }
+    }
+    pixelbook.group(mut v, "Glass buttons", "macOS draws the glass too", pixelbook.HEADS, r, p) { mut v =>
+        glassy().draw(mut v, room, p) { mut v, y, x => glass(mut v, y, x) }
+    }
+    pixelbook.group(mut v, "Symbols", "", pixelbook.HEADS, r, p) { mut v =>
+        let m = pixelbook.Matrix {
+            rows: pixelbook.native.rows(), cols: pixelbook.native.cols(["Gray", "Default", "Danger", "Glass", "Disabled"], 96.0)
+        }
+        m.draw(mut v, room, p) { mut v, y, x =>
+            let size = pixelbook.native.SIZES[y].1
+            let kinds: [ui.PushKind; 5] = [.Gray, .Default, .Danger, .Glass, .Gray]
+            let look = ui.ControlLook { size, enabled: x < 4, w: .Some(size.height() * 1.5) }
+            v.native_button("symbol", "sf:square.and.arrow.up", kinds[x], look) { .Press("Share") }
+        }
+    }
+    pixelbook.large(mut v, "On glass", "The same buttons on a toolbar or a panel", r, p) { mut v =>
+        pixelbook.native.on_glass(mut v, on_glass(), r.wide(), p) { mut v, y, x =>
+            if x < 3 {
+                let (_, kind, _, title) = KINDS[x]
+                native(mut v, title, kind, y, true)
+            } else if x < 5 {
+                let (_, kind, title) = GLASS[x - 3]
+                native(mut v, title, kind, y, true)
+            } else { native(mut v, "Cancel", .Gray, y, false) }
+        }
+    }
+}
+
+/// Every kind twice: AppKit's, then Metal's.
+priv fn pairs() -> pixelbook.Matrix {
+    let cols: Vec<(str, f32)> = []
+    for kind in KINDS {
+        cols.push((kind.0.clone(), 96.0))
+        cols.push(("Drawn", 116.0))
+    }
+    pixelbook.Matrix { rows: pixelbook.native.rows(), cols }
+}
+priv fn glassy() -> pixelbook.Matrix {
+    pixelbook.Matrix {
+        rows: pixelbook.native.rows()
+        cols: pixelbook.native.cols(["Glass", "Glass, default", "Glass, disabled", "Default, disabled"], 128.0)
+    }
+}
+priv fn on_glass() -> pixelbook.Matrix {
+    pixelbook.Matrix {
+        rows: pixelbook.native.rows()
+        cols: pixelbook.native.cols(["Gray", "Default", "Danger", "Glass", "Glass, default", "Disabled"], 116.0)
+    }
+}
+
+priv fn native(mut v: ui.View<Msg>, title: str, kind: ui.PushKind, y: u64, enabled: bool) {
+    let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled }
+    v.native_button("native", title, kind, look) { .Press(title.clone()) }
+}
+priv fn pair(mut v: ui.View<Msg>, y: u64, x: u64, enabled: bool, p: kit.Palette) {
+    let (_, kind, role, title) = KINDS[x / 2]
+    if x % 2 == 0 { return native(mut v, title, kind, y, enabled) }
+    let look = kit.Button { role, size: pixelbook.native.SIZES[y].2, use: kit.Use { enabled } }
+    kit.button(mut v, "drawn", title, look, p, .Press(title.clone()))
+}
+priv fn glass(mut v: ui.View<Msg>, y: u64, x: u64) {
+    let (_, kind, title) = GLASS[x % 2]
+    native(mut v, title, kind, y, x < 2)
+}
+
+priv fn State.said(s: State) -> str {
+    match s.count { 0 => "AppKit's, each with Metal's beside it", 1 => "Pressed ${s.last}", _ => "Pressed ${s.last} ${s.count} times" }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let .Press(name) = move msg
+    s.count = if s.last == name { s.count + 1 } else { 1 }
+    s.last = move name
+}

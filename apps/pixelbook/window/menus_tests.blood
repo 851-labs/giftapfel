@@ -37,7 +37,7 @@ test "behind the preview of an image the menu bar's commands do nothing, and wor
     d.choose("Previous Section")
     d.choose("Toggle Sidebar")
     d.press(.Char { ch: '[' }, ui.Mods { cmd: true })
-    assert d.selected() == second && d.s.side
+    assert d.selected() == second && d.s.chrome.shows_side()
     d.press(.Escape)
     d.wait(30)
     d.choose("Previous Section")

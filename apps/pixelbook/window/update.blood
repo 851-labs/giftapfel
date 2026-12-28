@@ -6,7 +6,6 @@ priv const TURN_NOW: (bool, u64) = (false, 0)
 fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move msg {
         .Start => {
-            s.slide.put(kit.panes.Widths { left: s.side_target() })
             s.page.sync.go(s.first)
             s.show_rows(cmds.now())
             cmds.menu_bar(menus())
@@ -14,7 +13,6 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Size(w, dark) => {
             s.wide = w
             s.dark = dark
-            s.slide.put(kit.panes.Widths { left: s.side_target() })
         }
         .Column(w) => s.page.column = w
         .List(m) => {
@@ -47,7 +45,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             cmds.focus(s.list.focus_id())
         }
         .Find => {
-            if !s.side { s.toggle_side(cmds.now()) }
+            if !s.chrome.shows_side() { s.chrome.on(.ToggleSide, cmds.now()) }
             cmds.focus(search_id())
         }
         .Go(i) => s.go(i, mut cmds)
@@ -60,18 +58,7 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             let to = s.page.sync.current.to_i64() + by
             if to >= 0 && to < catalog_size().to_i64() { s.go(to.to_u64(), mut cmds) }
         }
-        .ToggleSide => s.toggle_side(cmds.now())
-        .Grip(m) => match s.grip.on(m) {
-            .Some(.To(w)) => {
-                s.side_width = w
-                s.slide.put(kit.panes.Widths { left: s.side_target() })
-            }
-            .Some(.Reset) => {
-                s.side_width = SIDE_WIDTH
-                s.slide.go(kit.panes.Widths { left: s.side_target() }, cmds.now())
-            }
-            .None => {}
-        }
+        .Chrome(m) => s.chrome.on(m, cmds.now())
         .Turn => s.look = if s.dark { .Light } else { .Dark }
         .Saw(now) => {
             let turned = s.page.sync.current != now.sync.current
@@ -125,11 +112,6 @@ priv fn State.show_rows(mut s: State, now: u64) {
     let id = catalog()[i].id.clone()
     let top = if i == 0 && s.query.is_empty() { catalog()[0].package.clone() } else { id.clone() }
     s.list.apply(rows(s.query, s.folded), .Some(id.clone()), .Some(top), now)
-}
-
-priv fn State.toggle_side(mut s: State, now: u64) {
-    s.side = !s.side
-    s.slide.go(kit.panes.Widths { left: s.side_target() }, now)
 }
 
 /// Keeps what is being read in its place while the sections above it get their real heights.
@@ -198,7 +180,7 @@ fn State.notice(mut s: State, mut w: ui.Scene<Msg>) -> Option<Msg> {
         s.arriving = false
         return .Some(.ToList)
     }
-    let found = s.page.look(w, !s.slide.busy(w.now_ns) && !s.grip.is_held())
+    let found = s.page.look(w, s.chrome.is_still(w.now_ns))
     if found is .Some(_) { return move found }
     let at = section_id(s.page.sync.current)
     if w.rect_of(page_view()) is .Some(view) && w.rect_of(at) is .Some(r) { s.page.below = .Some(r.y - view.y) }

@@ -1,7 +1,9 @@
 /// What the window holds and what can happen to it.
 namespace pixelbook
 
-const SIDE_WIDTH: f32 = 256.0
+/// The sidebar has room for the longest name of a section.
+priv const PANES: giftapfel.Panes = giftapfel.Panes { side: giftapfel.PaneSize { usual: 256.0, min: 200.0, max: 344.0 } }
+fn frame_of(side: bool) -> giftapfel.Chrome { giftapfel.Chrome.new(giftapfel.Panes { side_open: side, ..PANES }) }
 
 enum Msg {
     Start
@@ -15,7 +17,7 @@ enum Msg {
     Show(u64)
     /// The keyboard goes to the list.
     ToList
-    ToggleSide, Grip(kit.panes.DividerMsg)
+    Chrome(giftapfel.ChromeMsg)
     /// The other look.
     Turn
     /// What a frame showed.
@@ -28,10 +30,7 @@ struct State {
     /// Follows the Mac unless told otherwise.
     look: ui.Appearance = .System
     wide: f32 = 1240.0
-    side: bool = true
-    side_width: f32 = SIDE_WIDTH
-    slide: kit.panes.Slide = kit.panes.Slide.at_rest(kit.panes.Widths { left: SIDE_WIDTH })
-    grip: kit.panes.Divider = kit.panes.Divider.new()
+    chrome: giftapfel.Chrome = frame_of(true)
     list: kit.navigation.State = kit.navigation.State.new("Sections", top: kit.navigation.UNDER_SEARCH)
     query: str = ""
     /// The packages whose sections the list hides.

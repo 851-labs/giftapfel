@@ -99,9 +99,18 @@ fn words<Msg>(mut v: ui.View<Msg>, key: str, text: str, p: kit.Palette) {
 
 /// The card of a section. Its lines are its own color, between the groups and around them. The groups cover the rest
 /// of it. The clear border only keeps them off the edge: with a color it would lie on the card's and look stronger.
-fn card<Msg>(mut v: ui.View<Msg>, w: f32, p: kit.Palette) -> ui.Group {
+/// A `clear` card has only its edge, and its groups put a `rule` between them.
+fn card<Msg>(mut v: ui.View<Msg>, w: f32, clear: bool, p: kit.Palette) -> ui.Group {
+    if clear {
+        let edge = v.style(ui.Style { radius: 12.0, border_w: 1.0, border: .Some(p.separator), clip_children: true })
+        return v.open_col("card", ui.Box { w: .Fixed(w), style: edge })
+    }
     let edge = v.style(ui.Style {
         radius: 12.0, border_w: 1.0, border: .Some(ui.Color.clear()), bg: .Some(p.separator), clip_children: true
     })
     v.open_col("card", ui.Box { w: .Fixed(w), gap: 1.0, style: edge })
+}
+/// The line between two groups of a clear card.
+fn rule<Msg>(mut v: ui.View<Msg>, key: str, p: kit.Palette) {
+    v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
 }

@@ -1,0 +1,104 @@
+/// What macOS opens over the window: menus, alerts and the dialogs for files.
+namespace pixelbook.asks
+
+pub enum Msg { Menu, Context, Alert(u64), OpenFile, OpenFolder, SaveFile, Chose, Said(str), Wrap }
+pub struct State { said: str = "Nothing is opened, saved or deleted here", wraps: bool = true }
+
+priv const ALERTS: [str; 4] = ["One Button…", "A Question…", "Something Dangerous…", "Three Buttons…"]
+
+pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
+    let room = r.shelf()
+    pixelbook.group(mut v, "Menus", s.said, 24.0, r, p) { mut v =>
+        v.row("menus", ui.Box { gap: 16.0, align: .Center }) { mut v =>
+            kit.button(mut v, "menu", "Menu", kit.Button { symbol: .ChevronDown, symbol_after: true }, p, .Menu)
+            let bg = v.style(ui.Style { bg: .Some(p.ink(0.05)), radius: 8.0 })
+            v.row("area", ui.Box { w: .Fixed(220.0), h: .Fixed(48.0), align: .Center, justify: .Center, style: bg }) { mut v =>
+                pixelbook.say(mut v, "words", "Right-click here", 0.0, p.font(.Body), p.secondary)
+            }
+            v.on_menu(.Context)
+            v.describe_role(.Group)
+            v.describe_name("A menu for a right click")
+            v.skip_tab()
+        }
+    }
+    pixelbook.group(mut v, "Alerts", "They slide out of the window", 24.0, r, p) { mut v =>
+        let f = pixelbook.Flow { w: room, h: 24.0, gap: 10.0 }
+        for i in 0..ALERTS.len {
+            let w = kit.button_width(mut v, ALERTS[i], kit.Button {}, p.m)
+            f.slot(mut v, w) { mut v => kit.button(mut v, "alert", ALERTS[i], kit.Button {}, p, .Alert(i)) }
+        }
+    }
+    pixelbook.group(mut v, "Files", "", 24.0, r, p) { mut v =>
+        v.row("files", ui.Box { gap: 10.0 }) { mut v =>
+            v.native_button("open", "Open…", .Gray, ui.ControlLook {}) { .OpenFile }
+            v.native_button("folder", "Choose Folder…", .Gray, ui.ControlLook {}) { .OpenFolder }
+            v.native_button("save", "Save As…", .Gray, ui.ControlLook {}) { .SaveFile }
+        }
+    }
+}
+
+priv fn menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.header("Basket")
+    m.item("New", .Said("New"))
+    m.symbol("plus")
+    m.item("Duplicate", .Said("Duplicate"))
+    m.symbol("plus.square.on.square")
+    m.item("Unavailable", .Said(""))
+    m.enabled(false)
+    m.line()
+    m.menu_with("Move To", "folder") { mut m =>
+        m.item("Orchard", .Said("Moved to Orchard"))
+        m.item("Cellar", .Said("Moved to Cellar"))
+    }
+    m.item("Wrap Lines", .Wrap)
+    m.checked(s.wraps)
+    m.line()
+    m.item("Delete", .Said("Delete"))
+    m.symbol("trash")
+    m.destructive()
+    move m
+}
+priv fn alert(i: u64) -> ui.Alert<Msg> {
+    match i {
+        0 => {
+            let a = ui.Alert.new<Msg>("The basket is full.", "Take something out before you add more.")
+            a.button("OK", .Normal, .Said("OK"))
+            a
+        }
+        1 => {
+            let a = ui.Alert.new<Msg>("Rename all 12 apples?", "Their old names stay in the history.")
+            a.button("Rename", .Normal, .Said("Rename"))
+            a.cancel("Cancel")
+            a
+        }
+        2 => {
+            let a = ui.Alert.new<Msg>("Delete the basket “Harvest”?", "You can’t undo this.")
+            a.critical = true
+            a.button("Delete", .Destructive, .Said("Delete"))
+            a.cancel("Cancel")
+            a
+        }
+        _ => {
+            let a = ui.Alert.new<Msg>("Save the changes to “Harvest”?", "They are lost if you don’t save them.")
+            a.button("Save", .Normal, .Said("Save"))
+            a.button("Don’t Save", .Destructive, .Said("Don’t Save"))
+            a.cancel("Cancel")
+            a
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Menu => cmds.pull_down(menu(s))
+        .Context => cmds.context_menu(menu(s))
+        .Alert(i) => cmds.alert(alert(i))
+        .OpenFile => cmds.open_files(ui.FilePanel { message: "Nothing in it is read.", many: true }, .Chose)
+        .OpenFolder => cmds.open_files(ui.FilePanel { prompt: "Choose", files: false, folders: true }, .Chose)
+        .SaveFile => cmds.save_file(ui.FilePanel { name: "Harvest.txt", types: ["txt"] }, .Chose)
+        .Chose => s.said = if cmds.paths().is_empty() { "Cancel" } else { std.path.file_name(cmds.paths()[0]) ?? "nothing" }
+        .Said(what) => s.said = move what
+        .Wrap => s.wraps = !s.wraps
+    }
+}

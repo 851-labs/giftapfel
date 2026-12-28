@@ -5,6 +5,26 @@
 
 // One after the other, each with a 0 after it.
 static const unsigned char all[] = {
+#embed "../sections/native/frames.blood"
+, 0,
+#embed "../sections/native/headers.blood"
+, 0,
+#embed "../sections/native/pushes.blood"
+, 0,
+#embed "../sections/native/segments.blood"
+, 0,
+#embed "../sections/native/switches.blood"
+, 0,
+#embed "../sections/native/levels.blood"
+, 0,
+#embed "../sections/native/popups.blood"
+, 0,
+#embed "../sections/native/asks.blood"
+, 0,
+#embed "../sections/native/liquid.blood"
+, 0,
+#embed "../sections/native/matter.blood"
+, 0,
 #embed "../sections/kit/display/avatars.blood"
 , 0,
 #embed "../sections/kit/display/badges.blood"

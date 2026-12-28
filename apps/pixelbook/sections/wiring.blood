@@ -1,6 +1,6 @@
-/// The sections of the page, in order: first those of the kit in their groups, then one package after the other. A
-/// section is one file, with a `State`, a `Msg`, `draw` and `on`. Those of the kit are in `kit`, in the folder of
-/// their group, and the others are beside this file. A new one needs four places here: `catalog`, `Live`, `LiveMsg`
+/// The sections of the page, in order: what macOS draws for us, then the kit in its groups. A section is one file, with
+/// a `State`, a `Msg`, `draw` and `on`. Those of the kit are in `kit`, in the folder of their group, and the others are
+/// in `native`. A new one needs a line in `parts/sources.c` and four places here: `catalog`, `Live`, `LiveMsg`
 /// and `Live.on`, and a line in `Live.draw_over` if it draws over the window. Blood has no trait objects that could
 /// hold any state with its messages, so the last three stay apart. The compiler asks for the one in `Live.on`.
 namespace pixelbook
@@ -15,12 +15,84 @@ struct Section {
     id: str, title: str, symbol: kit.Symbol, words: str = ""
     /// Draws the groups of the section.
     draw: fn(Live, Room, kit.Palette, mut ui.View<LiveMsg>) -> ()
+    /// Has materials of macOS, which lie under all that Metal draws. So nothing opaque lies under its groups.
+    clear: bool = false
     /// The end of its namespace, where that isn't `id`.
     file: str = ""
 }
 
 fn catalog() -> Vec<Section> {
     [
+        Section {
+            package: "pkg/giftapfel", id: "frames", clear: true, title: "Window with Panes", symbol: .Macwindow
+            words: "sidebar inspector divider resize toolbar frame"
+            draw: { l, r, p, mut v =>
+                part(mut v, "frames", LiveMsg.Frames) { mut v => frames.draw(l.frames, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/giftapfel", id: "headers", title: "Toolbars", symbol: .RectangleSplit2x1
+            words: "title subtitle hover blur scroll edge glass"
+            draw: { l, r, p, mut v =>
+                part(mut v, "headers", LiveMsg.Headers) { mut v => headers.draw(l.headers, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "pushes", title: "Push Buttons", symbol: .ButtonHorizontal
+            words: "native appkit default danger glass"
+            draw: { l, r, p, mut v =>
+                part(mut v, "pushes", LiveMsg.Pushes) { mut v => pushes.draw(l.pushes, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "segments", title: "Segments", symbol: .RectangleSplit3x1
+            words: "native appkit tabs any momentary"
+            draw: { l, r, p, mut v =>
+                part(mut v, "segments", LiveMsg.Segments) { mut v => segments.draw(l.segments, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "switches", title: "Switches, Checkboxes and Radios", symbol: .Switch2
+            words: "native appkit toggle"
+            draw: { l, r, p, mut v =>
+                part(mut v, "switches", LiveMsg.Switches) { mut v => switches.draw(l.switches, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "levels", title: "Sliders, Steppers and Progress", symbol: .SliderHorizontal3
+            words: "native appkit spinner bar"
+            draw: { l, r, p, mut v =>
+                part(mut v, "levels", LiveMsg.Levels) { mut v => levels.draw(l.levels, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "popups", title: "Pop-ups and Pull-downs", symbol: .ChevronUpChevronDown
+            words: "native appkit menu choice"
+            draw: { l, r, p, mut v =>
+                part(mut v, "popups", LiveMsg.Popups) { mut v => popups.draw(l.popups, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "asks", title: "Menus, Alerts and Dialogs", symbol: .ExclamationmarkBubble
+            words: "native appkit context open save question"
+            draw: { l, r, p, mut v =>
+                part(mut v, "asks", LiveMsg.Asks) { mut v => asks.draw(l.asks, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "liquid", title: "Liquid Glass", symbol: .Sparkles
+            words: "native clear tint group flow"
+            draw: { l, r, p, mut v =>
+                part(mut v, "liquid", LiveMsg.Liquid) { mut v => liquid.draw(l.liquid, r, p, mut v) }
+            }
+        }
+        Section {
+            package: "pkg/ui", id: "matter", clear: true, title: "Materials", symbol: .SquareStack3dUp
+            words: "native blur sidebar popover"
+            draw: { l, r, p, mut v =>
+                part(mut v, "matter", LiveMsg.Matter) { mut v => matter.draw(l.matter, r, p, mut v) }
+            }
+        }
         Section {
             group: "Controls", id: "buttons", title: "Buttons", symbol: .ButtonHorizontal
             words: "icon role primary destructive ghost glass link"
@@ -442,6 +514,16 @@ fn Section.file_name(c: Section) -> str { if c.file == "" { c.id.clone() } else 
 
 struct Live {
     codes: Codes = Codes {}
+    frames: frames.State = frames.State {}
+    headers: headers.State = headers.State {}
+    pushes: pushes.State = pushes.State {}
+    segments: segments.State = segments.State {}
+    switches: switches.State = switches.State {}
+    levels: levels.State = levels.State {}
+    popups: popups.State = popups.State {}
+    asks: asks.State = asks.State {}
+    liquid: liquid.State = liquid.State {}
+    matter: matter.State = matter.State {}
     buttons: buttons.State = buttons.State {}
     segmented: segmented.State = segmented.State {}
     choices: choices.State = choices.State {}
@@ -503,6 +585,16 @@ struct Live {
 
 enum LiveMsg {
     Source(CodeMsg)
+    Frames(frames.Msg)
+    Headers(headers.Msg)
+    Pushes(pushes.Msg)
+    Segments(segments.Msg)
+    Switches(switches.Msg)
+    Levels(levels.Msg)
+    Popups(popups.Msg)
+    Asks(asks.Msg)
+    Liquid(liquid.Msg)
+    Matter(matter.Msg)
     Buttons(buttons.Msg)
     Segmented(segmented.Msg)
     Choices(choices.Msg)
@@ -586,6 +678,16 @@ fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
 fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
     match move msg {
         .Source(m) => cmds.scope(LiveMsg.Source) { mut c => l.codes.on(move m, mut c) }
+        .Frames(m) => cmds.scope(LiveMsg.Frames) { mut c => frames.on(mut l.frames, move m, mut c) }
+        .Headers(m) => cmds.scope(LiveMsg.Headers) { mut c => headers.on(mut l.headers, move m, mut c) }
+        .Pushes(m) => cmds.scope(LiveMsg.Pushes) { mut c => pushes.on(mut l.pushes, move m, mut c) }
+        .Segments(m) => cmds.scope(LiveMsg.Segments) { mut c => segments.on(mut l.segments, move m, mut c) }
+        .Switches(m) => cmds.scope(LiveMsg.Switches) { mut c => switches.on(mut l.switches, move m, mut c) }
+        .Levels(m) => cmds.scope(LiveMsg.Levels) { mut c => levels.on(mut l.levels, move m, mut c) }
+        .Popups(m) => cmds.scope(LiveMsg.Popups) { mut c => popups.on(mut l.popups, move m, mut c) }
+        .Asks(m) => cmds.scope(LiveMsg.Asks) { mut c => asks.on(mut l.asks, move m, mut c) }
+        .Liquid(m) => cmds.scope(LiveMsg.Liquid) { mut c => liquid.on(mut l.liquid, move m, mut c) }
+        .Matter(m) => cmds.scope(LiveMsg.Matter) { mut c => matter.on(mut l.matter, move m, mut c) }
         .Buttons(m) => cmds.scope(LiveMsg.Buttons) { mut c => buttons.on(mut l.buttons, move m, mut c) }
         .Segmented(m) => cmds.scope(LiveMsg.Segmented) { mut c => segmented.on(mut l.segmented, move m, mut c) }
         .Choices(m) => cmds.scope(LiveMsg.Choices) { mut c => choices.on(mut l.choices, move m, mut c) }
