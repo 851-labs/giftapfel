@@ -140,12 +140,21 @@ static UiNativePane *make_native_pane(uint32_t slot, NSRect frame) {
     } else if (kind == UI_PANE_BAR) {
         pane.material = make_blur(inside, NSVisualEffectMaterialHeaderView, NSVisualEffectBlendingModeWithinWindow);
     } else if (kind == UI_PANE_SIDEBAR || kind == UI_PANE_INSPECTOR || kind == UI_PANE_MATERIAL) {
-        if (kind == UI_PANE_MATERIAL) kind = which == 0u ? UI_PANE_SIDEBAR : UI_PANE_INSPECTOR;
+        bool rounded = kind == UI_PANE_MATERIAL;
+        if (rounded) kind = which == 0u ? UI_PANE_SIDEBAR : UI_PANE_INSPECTOR;
         if (glass_fallback_forced()) {
             pane.material = make_blur(inside, NSVisualEffectMaterialSidebar, NSVisualEffectBlendingModeBehindWindow);
         } else {
             pane.split = make_split_material(kind, inside);
             pane.material = pane.split.view;
+            if (rounded) {
+                // An inspector takes the corners off its own layer again, so a view around it has them.
+                NSView *around = [[NSView alloc] initWithFrame:inside];
+                around.wantsLayer = YES;
+                pane.split.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+                [around addSubview:pane.split.view];
+                pane.material = around;
+            }
         }
     } else {
         if (!glass_fallback_forced()) {
