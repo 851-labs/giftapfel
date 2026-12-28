@@ -1,0 +1,27 @@
+/// The emoji button.
+namespace messages
+
+/// The grin of the emoji button is no SF Symbol, so it is drawn on a round piece of macOS's glass.
+fn emoji_button(mut v: ui.View<Msg>, r: ui.Rect) {
+    let look = v.look()
+    let ink = giftapfel.glass_ink(look)
+    kit.place(mut v, "emoji", r) { mut v =>
+        let id = v.scope_id().child("on")
+        let (over, held) = (v.is_hovered(id), v.is_pressed(id))
+        v.native_glass("glass", ui.NativeGlass { radius: r.h / 2.0 }, .Fill, .Fill)
+        let light = if over || held { ink.with_alpha(if held { 0.1 } else { 0.05 }) } else { ui.Color.clear() }
+        let over_glass = v.style(ui.Style { overlay: true, blocks_input: false })
+        let g = v.open_col("sign", ui.Box { h: .Fill, align: .Center, justify: .Center, style: over_glass })
+        grin(mut v, ink, if look.dark { ui.Color.from_rgb(0x343434, 1.0) } else { ui.Color.from_rgb(0xFCFCFC, 1.0) })
+        v.decorative()
+        v.end(move g)
+        // Over the sign, because a drawn one takes the clicks on it.
+        let on = ui.Style { overlay: true, blocks_input: false, corners: .Circle, bg: .Some(light), focus_for: id }
+        v.end(v.open_col("on", ui.Box { h: .Fill, style: v.style(on) }))
+        v.on_click(.Emoji)
+        v.opens_menu(.PullDown, .Emoji)
+        v.describe_role(.Button)
+        v.describe_name("Emoji")
+        v.keep_focus()
+    }
+}
