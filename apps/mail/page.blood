@@ -146,12 +146,12 @@ priv fn quoted(s: State, m: Letter, mut v: ui.View<Msg>) {
 }
 priv fn quote(s: State, id: u64, deep: u64, mut v: ui.View<Msg>) {
     let c = v.look().colors
-    let ink = if deep % 2 == 0 { c.blue } else { ui.Color.from_rgb(0xAF52DE, 1.0) }
+    let ink = if deep % 2 == 0 { c.blue } else { ui.Color.from_rgb(if v.look().dark { 0xBF5AF2 } else { 0xAF52DE }, 1.0) }
     for m in s.all {
         if m.id != id { continue }
         let who = s.people[m.from]
         v.row("quote $id", ui.Box { gap: 10.0 }) { mut v =>
-            let g = v.open_col("text", ui.Box { gap: 14.0, pad: ui.Insets { left: 12.0 } })
+            let g = v.open_col("text", ui.Box { gap: 14.0, pad: ui.Insets { left: 12.0 }, style: v.style(ui.Style { clip_children: true }) })
             let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, 2.0, 100000.0), fill: ink, radius: 1.0 })
             v.text_box("head", "On ${m.at.date()}, at ${m.at.clock()}, ${who.name} <${who.address}> wrote:", .Fill, .Hug, words(mut v, 13.0, ui.FACE_REGULAR, ink))
             let parts: Vec<str> = [one.clone() for one in m.body.split("\n\n")]

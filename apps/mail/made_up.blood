@@ -37,7 +37,7 @@ priv fn this_week() -> Vec<Letter> {
     [
         Letter {
             id: 1, thread: 1, from: 1, to: [0], at: at(1, 16, 12), subject: "Orchard plans for spring"
-            body: "Hi Robin,\n\nhere is the list we talked about. The first forty trees come on Monday, the others a week later if it stays dry. I drew a small map, so that nobody plants a pear in the apple rows again.\n\nCould you ask Theo about the ladders?\n\nClara"
+            body: "Hi Robin,\n\nHere is the list we talked about. The first forty trees come on Monday, the others a week later if it stays dry. I drew a small map, so that nobody plants a pear in the apple rows again.\n\nCould you ask Theo about the ladders?\n\nClara"
             files: [File { name: "Orchard map.pdf", symbol: "doc.richtext", size: "1.2 MB" }, File { name: "Trees.numbers", symbol: "tablecells", size: "86 KB" }], flag: 2, vip: true
         }
         Letter {
@@ -57,7 +57,7 @@ priv fn this_week() -> Vec<Letter> {
         }
         Letter {
             id: 5, thread: 2, from: 3, to: [0], at: at(0, 9, 14), subject: "Tasting on Thursday"
-            body: "Hello Robin,\n\nwe open six barrels on Thursday at four and I would like your nose for it. Bring somebody who doesn’t like cider, they are the honest ones.\n\nMirela"
+            body: "Hello Robin,\n\nWe open six barrels on Thursday at four and I would like your nose for it. Bring somebody who doesn’t like cider, they are the honest ones.\n\nMirela"
             unread: true, vip: true
         }
         Letter {
@@ -72,7 +72,7 @@ priv fn this_week() -> Vec<Letter> {
         }
         Letter {
             id: 8, thread: 5, from: 4, to: [0, 5], at: at(1, 14, 20), subject: "Fence on the north side"
-            body: "Robin, Priya,\n\ntwo posts are down behind the pears. I can mend it on Saturday if one of you holds the other end.\n\nJonas"
+            body: "Robin, Priya,\n\nTwo posts are down behind the pears. I can mend it on Saturday if one of you holds the other end.\n\nJonas"
         }
         Letter {
             id: 9, thread: 5, from: 5, to: [0, 4], at: at(1, 15, 2), subject: "Re: Fence on the north side"
@@ -91,7 +91,7 @@ priv fn this_week() -> Vec<Letter> {
         }
         Letter {
             id: 12, thread: 8, from: 6, to: [0], at: at(2, 17, 45), subject: "Invoice 0107"
-            body: "Dear customer,\n\nplease find the invoice for seven lanterns and one long rope attached. It is due within thirty days.\n\nWith kind regards from below,\nSeven & Sons"
+            body: "Dear customer,\n\nPlease find the invoice for seven lanterns and one long rope attached. It is due within thirty days.\n\nWith kind regards from below,\nSeven & Sons"
             kind: .Transactions, files: [File { name: "Invoice 0107.pdf", symbol: "doc.richtext", size: "92 KB" }], flag: 3, account: 1
         }
         Letter {

@@ -48,7 +48,7 @@ priv fn orchard(w: f32, mut v: ui.View<Msg>) {
 
 priv fn night(w: f32, mut v: ui.View<Msg>) {
     for i in 0..42 {
-        let (x, y) = ((i * 73 % 97).to_f32() / 97.0, (i * 41 % 53).to_f32() / 53.0 * 0.36 + 0.01)
+        let (x, y) = ((i * i * 31 % 97).to_f32() / 97.0, (i * i * 17 % 53 + i % 3).to_f32() / 55.0 * 0.36 + 0.01)
         ball(mut v, "star $i", w, x + 0.004, y, if i % 5 == 0 { 0.0028 } else { 0.0016 }, 0xFFFFFF, if i % 3 == 0 { 0.9 } else { 0.55 })
     }
     ball(mut v, "halo", w, 0.24, 0.14, 0.085, 0xFFFFFF, 0.07)
