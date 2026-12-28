@@ -7,7 +7,7 @@ struct Room { w: f32, id: str, codes: view Codes }
 priv const PAD: f32 = 24.0
 /// The column of the names, and the room for the code button at the end of a group.
 priv const NAMES: f32 = 132.0
-priv const END: f32 = 36.0
+priv const END: f32 = 44.0
 /// A narrower card has the names over the examples.
 priv const NARROW: f32 = 640.0
 /// The title of a group is as tall as its button.
@@ -50,7 +50,7 @@ priv struct Around { group: ui.Group, row: ui.Group, shelf: ui.Group }
 priv fn enter<Msg>(mut v: ui.View<Part<Msg>>, o: Shown, r: Room, p: kit.Palette) -> Around {
     let ground = v.style(ui.Style { bg: .Some(p.ground ?? p.content) })
     let group = v.open_col(o.name, ui.Box { w: .Fixed(r.w), style: ground })
-    let inside = ui.Insets { left: PAD, right: if o.under { PAD } else { 10.0 }, top: 20.0, bottom: 22.0 }
+    let inside = ui.Insets { left: PAD, right: if o.under { PAD } else { 12.0 }, top: 20.0, bottom: 22.0 }
     // An example that is lower than the button stands in the middle of it.
     let lift = std.f32.max(0.0, ((TITLE - o.h) / 2.0).floor())
     if o.under {
@@ -73,7 +73,7 @@ priv fn finish<Msg>(mut v: ui.View<Part<Msg>>, o: Shown, r: Room, p: kit.Palette
     v.end(move shelf)
     if !o.under {
         let top = std.f32.max(0.0, ((o.h - TITLE) / 2.0).floor())
-        v.col("end", ui.Box { w: .Hug, pad: ui.Insets { left: END - TITLE, top } }) { mut v =>
+        v.col("end", ui.Box { w: .Hug, pad: ui.Insets { left: 12.0, top } }) { mut v =>
             v.scope("code button", { (move m: CodeMsg) -> Part<Msg> => .Code(move m) }) { mut v =>
                 code_button(mut v, r, o.name, p)
             }

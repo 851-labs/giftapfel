@@ -201,18 +201,7 @@ fn panel<Msg>(l: FrameLog, mut v: ui.View<Msg>) {
                 v.text("rate", fps, strong)
                 v.text("drops", "${dropped} dropped", if dropped > 0 { strong } else { quiet })
             }
-            let bars = [kit.charts.StripBar {
-                total: if s.gap > 0.0 { s.gap } else { s.cpu() }, part: s.cpu()
-                ink: if s.dropped > 1 { ui.Color.from_rgb(0xFF453A, 1.0) } else if s.dropped == 1 {
-                    ui.Color.from_rgb(0xFF9F0A, 1.0)
-                } else { white(0.28) }
-            } for s in shown]
-            let look = kit.charts.Strip {
-                size: ui.Size { w: HUD_W, h: GRAPH_H }, slots: HUD_FRAMES, full: GRAPH_MS
-                guides: [l.refresh_ms, l.refresh_ms * 2.0]
-                part_ink: ui.Color.from_rgb(0x30D158, 1.0), guide_ink: white(0.35)
-            }
-            kit.charts.strip(mut v, "graph", bars, look)
+            graph(mut v, shown, l.refresh_ms)
             row("head", "ms", "p50", "p95", "p99", quiet, mut v)
             figures("frame", gaps, strong, mut v)
             figures("CPU", cpu, quiet, mut v)
@@ -221,3 +210,26 @@ fn panel<Msg>(l: FrameLog, mut v: ui.View<Msg>) {
         }
     }
 }
+
+/// A bar for each frame, the newest at the right: how long it was on screen, and in green what the CPU took. The lines
+/// are one and two refreshes of the display.
+priv fn graph<Msg>(mut v: ui.View<Msg>, shown: [FrameSample], refresh: f64) {
+    v.stack("graph", ui.Box { w: .Fixed(HUD_W), h: .Fixed(GRAPH_H) }) { mut v =>
+        let step = HUD_W / HUD_FRAMES.to_f32()
+        let x = HUD_W - shown.len().to_f32() * step
+        for s in shown {
+            let ink = if s.dropped > 1 { ui.Color.from_rgb(0xFF453A, 1.0) } else if s.dropped == 1 {
+                ui.Color.from_rgb(0xFF9F0A, 1.0)
+            } else { white(0.28) }
+            for (ms, ink) in [(if s.gap > 0.0 { s.gap } else { s.cpu() }, ink), (s.cpu(), ui.Color.from_rgb(0x30D158, 1.0))] {
+                let h = tall(ms)
+                kit.fill(mut v, ui.Rect.new(x, GRAPH_H - h, step - 0.5, h), ink, 0.0)
+            }
+            x += step
+        }
+        for ms in [refresh, refresh * 2.0] {
+            kit.fill(mut v, ui.Rect.new(0.0, GRAPH_H - tall(ms), HUD_W, 0.5), white(0.35), 0.0)
+        }
+    }
+}
+priv fn tall(ms: f64) -> f32 { ui.clamp01((ms / GRAPH_MS).to_f32()) * GRAPH_H }

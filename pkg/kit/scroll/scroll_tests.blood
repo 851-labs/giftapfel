@@ -18,7 +18,7 @@ const MS: u64 = 1_000_000
 impl ui.App<Msg> for App {
     fn draw(a: App, mut v: ui.View<Msg>) {
         v.stack("root", ui.Box { h: .Fill }) { mut v =>
-            let spec = kit.scroll.Spec { axes: a.axes, over_top: a.over, edge: .Opaque }
+            let spec = kit.scroll.Spec { axes: a.axes, over_top: a.over }
             let p = kit.palette(true)
             kit.scroll.area(mut v, "page", p, ui.Box { w: .Fixed(400.0), h: .Fixed(300.0) }, spec) { mut v =>
                 if a.nested {
@@ -393,21 +393,6 @@ test "Tab and Cmds.scroll bring a control into view, clear of the bar over it" {
     assert ui.engine.scroll_to(mut r.scene, page_id(), .End, false)
     assert ui.engine.scroll_to(mut r.scene, last, .Reveal, false) == false
     assert ui.engine.reveal_offset(500.0, 520.0, 20.0, 300.0, 52.0, 0.0, 2000.0) == 468.0
-}
-
-test "the edge under a bar shows only once there is content under it" {
-    let r = rig(App { over: 52.0 })
-    let edge = ui.key("root").child("page").child(ui.engine.EDGE_TOP_KEY)
-    let i = (r.scene.slab.v.decl.find(edge) ?? 0).to_u64()
-    assert r.scene.slab.shown.alpha[i + 1] == 0.0
-    pad(mut r, 100.0, 100.0, 0.0, 0.0 - 40.0, .Began, .None)
-    assert r.scene.slab.shown.alpha[i + 1] == 1.0
-    // The scroller starts below the bar.
-    let (k, _) = knob(r)
-    assert k.y >= 55.0
-    // The blur is as tall as the bar and its hairline lies just past it.
-    let (blur, line) = (r.scene.slab.shown.presented[i + 1], r.scene.slab.shown.presented[i + 2])
-    assert blur.h == 52.0 && line.y == 52.0 && line.h == 0.5
 }
 
 test "a mouse wheel eases and stays with the view it started on" {

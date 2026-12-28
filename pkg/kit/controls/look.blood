@@ -125,24 +125,14 @@ fn pinned_ring<Msg>(mut v: ui.View<Msg>, f: Feel, at: ui.Rect, radius: f32, p: P
     if f.ring { stroke(mut v, at.inset(-w), std.num.min(radius, at.h / 2.0) + w, w, p.focus) }
 }
 
-/// Paints one line of text, centered on the open group's height.
-fn line<Msg>(mut v: ui.View<Msg>, text: str, x: f32, w: f32, font: ui.Font, color: ui.Color) {
-    let _ = v.paint_text(
-        text, ui.PaintText { at: ui.Rect.new(x, 0.0, w, font.size_pt * 16.0 / 13.0), color, font, pin_y: .Center }
-    )
-}
-
-/// The part of a control that owns its name, its clicks and its focus. It draws nothing. With a `tip_text` as
-/// its `label` the name is only what it does, and VoiceOver says the shortcut as help.
+/// The part of a control that owns its name, its clicks and its focus. It draws nothing.
 fn touch<Msg>(mut v: ui.View<Msg>, label: str, u: Use, move msg: Msg) {
     let st = v.style(ui.Style {
         bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: HIDDEN, pad: ui.Insets.zero()
     })
     // It comes first, so that what the control says next goes to the button.
     if !u.enabled { rest(mut v) }
-    let (name, keys) = tip_parts(label)
-    v.button_box("touch", name, .Fill, .Fill, st, move msg)
-    if !keys.is_empty() { v.describe_help(name, keys) }
+    v.button_box("touch", label, .Fill, .Fill, st, move msg)
     // As on the Mac, a click on a control leaves the caret in the text field it was in.
     v.keep_focus()
     if !u.tab { v.skip_tab() }
@@ -167,15 +157,6 @@ const REST: str = "rest"
 
 /// How far a pointer can slip and still click.
 const SLOP: f32 = 6.0
-
-/// Something drawn on a control at `r`, such as a thumb. VoiceOver doesn't hear of it.
-@inline
-pub fn ornament<Msg>(mut v: ui.View<Msg>, key: str, r: ui.Rect, st: ui.Style, body: (mut ui.View<Msg>) -> ()) {
-    let g = open_place(mut v, key, r, v.style(st))
-    body(mut v)
-    close_place(mut v, move g)
-    v.decorative()
-}
 
 /// Two strokes that meet at `tip`. A clear ink would show twice where they overlap, so the second
 /// starts a little later.

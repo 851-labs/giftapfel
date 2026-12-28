@@ -8,19 +8,17 @@ impl ui.App<LiveMsg> for Single {
     fn draw(s: Single, mut v: ui.View<LiveMsg>) {
         let p = kit.palette_of(v.look())
         let all = catalog()
-    let c: view Section = all[s.at]
+        let c: view Section = all[s.at]
         let draw = c.draw
         let r = c.room(COLUMN, s.live)
         v.col("section", ui.Box { w: .Fixed(COLUMN) }) { mut v => draw(s.live, r, p, mut v) }
-        s.live.draw_over(p, mut v)
     }
     fn on(mut s: Single, msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) { s.live.on(msg.clone(), mut cmds) }
 }
 
-priv fn stands(mut t: std.Tape, group: str) -> bool {
+priv fn stands(mut t: std.Tape) -> bool {
     let all = catalog()
-    let places = [i for i in 0..all.len() if all[i].group == group]
-    let at = places[t.pick(places.len())]
+    let at = t.pick(all.len())
     t.show("section", all[at].id)
     let d = kit.testing.Desk.open(COLUMN, 700.0, Single { at })
     d.wait(4000)
@@ -69,21 +67,6 @@ priv fn stands(mut t: std.Tape, group: str) -> bool {
     d.wait(6000)
     !rests || !d.scene.wants_frame()
 }
-test "nothing pressed or typed in a section stops the app: Controls" {
-    verify.property(seed: 981, trials: 40) { mut t => stands(mut t, "Controls") }
-}
-test "nothing pressed or typed in a section stops the app: Display" {
-    verify.property(seed: 982, trials: 40) { mut t => stands(mut t, "Display") }
-}
-test "nothing pressed or typed in a section stops the app: Overlays" {
-    verify.property(seed: 983, trials: 40) { mut t => stands(mut t, "Overlays") }
-}
-test "nothing pressed or typed in a section stops the app: Window" {
-    verify.property(seed: 984, trials: 40) { mut t => stands(mut t, "Window") }
-}
-test "nothing pressed or typed in a section stops the app: Content" {
-    verify.property(seed: 985, trials: 40) { mut t => stands(mut t, "Content") }
-}
-test "nothing pressed or typed in a section stops the app: Foundations" {
-    verify.property(seed: 987, trials: 40) { mut t => stands(mut t, "Foundations") }
+test "nothing pressed or typed in a section stops the app" {
+    verify.property(seed: 981, trials: 160) { mut t => stands(mut t) }
 }

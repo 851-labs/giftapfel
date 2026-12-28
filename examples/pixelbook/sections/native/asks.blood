@@ -10,7 +10,7 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
     let room = r.shelf()
     pixelbook.group(mut v, "Menus", s.said, 24.0, r, p) { mut v =>
         v.row("menus", ui.Box { gap: 16.0, align: .Center }) { mut v =>
-            kit.button(mut v, "menu", "Menu", kit.Button { symbol: .ChevronDown, symbol_after: true }, p, .Menu)
+            v.native_button("menu", "Menu", .Gray, ui.ControlLook {}) { .Menu }
             let bg = v.style(ui.Style { bg: .Some(p.ink(0.05)), radius: 8.0 })
             v.row("area", ui.Box { w: .Fixed(220.0), h: .Fixed(48.0), align: .Center, justify: .Center, style: bg }) { mut v =>
                 pixelbook.say(mut v, "words", "Right-click here", 0.0, p.font(.Body), p.secondary)
@@ -24,8 +24,9 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
     pixelbook.group(mut v, "Alerts", "They slide out of the window", 24.0, r, p) { mut v =>
         let f = pixelbook.Flow { w: room, h: 24.0, gap: 10.0 }
         for i in 0..ALERTS.len {
-            let w = kit.button_width(mut v, ALERTS[i], kit.Button {}, p.m)
-            f.slot(mut v, w) { mut v => kit.button(mut v, "alert", ALERTS[i], kit.Button {}, p, .Alert(i)) }
+            f.slot(mut v, 160.0) { mut v =>
+                v.native_button("alert", ALERTS[i], .Gray, ui.ControlLook { w: .Some(160.0) }) { .Alert(i) }
+            }
         }
     }
     pixelbook.group(mut v, "Files", "", 24.0, r, p) { mut v =>

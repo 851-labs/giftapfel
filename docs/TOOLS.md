@@ -3,8 +3,8 @@
 ```sh
 ./b pixelbook [SECTION]                  # open the gallery, at a section
 ./b pixelbook --list                     # the sections
-./b pixelbook buttons --headless --dark --shot buttons-dark   # build/shots/buttons-dark.png, without a window
-./b drive start pixelbook buttons        # run it without a window and use it from here, see ./b drive help
+./b pixelbook markdown --headless --dark --shot markdown-dark   # build/shots/markdown-dark.png, without a window
+./b drive start pixelbook fields         # run it without a window and use it from here, see ./b drive help
 ./b hot                                  # open Pixelbook and load every saved change into it
 ```
 
@@ -28,7 +28,7 @@ Every app that uses `pkg/replay` has these.
 
 `--shot`, `--script` and `--bench` without `--headless` open the window behind the others and leave the keyboard alone (`GIFTAPFEL_BACKGROUND=1`). Such captures show what macOS draws too, and need the Screen Recording permission for the terminal.
 
-What `--headless` can’t show is what macOS draws itself: its materials behind a sidebar, native panes, menus and the title bar.
+What `--headless` can’t show is what macOS draws itself: its materials, glass, AppKit’s controls, menus and the title bar.
 
 ## Drive
 

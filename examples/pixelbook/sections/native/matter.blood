@@ -17,7 +17,7 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
     pixelbook.group(mut v, "Within the window", "What macOS draws under it shows through", 24.0, r, p) { mut v => tiles(s, mut v, WITHIN, room, p) }
     pixelbook.rule(mut v, "line 3", p)
     pixelbook.group(mut v, "Corners", "macOS cuts them", 20.0, r, p) { mut v =>
-        kit.slider(mut v, "round", "Corners of the materials", s.round, kit.Slider { w: 240.0 }, p, { (x) -> Msg => .Round(x) })
+        v.native_slider("round", "Corners of the materials", s.round, 0.0, 1.0, ui.ControlLook { w: .Some(240.0) }) { x => .Round(x) }
     }
 }
 

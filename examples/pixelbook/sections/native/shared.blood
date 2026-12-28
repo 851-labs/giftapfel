@@ -1,9 +1,8 @@
 /// What the sections about native parts share: the sizes of AppKit, and a colorful place with glass on it.
 namespace pixelbook.native
 
-pub const SIZES: [(str, ui.ControlSize, kit.Size); 5] = [
-    ("Mini", .Mini, .Mini), ("Small", .Small, .Small), ("Regular", .Regular, .Regular), ("Large", .Large, .Large)
-    ("Extra large", .ExtraLarge, .ExtraLarge)
+pub const SIZES: [(str, ui.ControlSize); 5] = [
+    ("Mini", .Mini), ("Small", .Small), ("Regular", .Regular), ("Large", .Large), ("Extra large", .ExtraLarge)
 ]
 /// One row for each size, none lower than `least`.
 pub fn rows(least: f32 = 0.0) -> Vec<(str, f32)> {

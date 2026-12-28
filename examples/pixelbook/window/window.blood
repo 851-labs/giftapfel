@@ -7,13 +7,16 @@ priv const LEAST: f32 = 542.0
 priv fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let (w, h) = (v.width(), v.height())
     if s.wide != w || s.dark != p.dark { v.tell(.Size(w, p.dark)) }
-    s.strokes.bind(mut v, s.map, []) { m => .Key(m) }
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Char { ch: 'f' }, cmd, .Find)
+    v.key(.Char { ch: '[' }, cmd, .Step(-1))
+    v.key(.Char { ch: ']' }, cmd, .Step(1))
+    v.key(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true }, .Chrome(.ToggleSide))
     // The page brings its own ground, with holes where macOS draws a material.
     let frame = giftapfel.Frame { scroll: page_view(), least: LEAST, calm: s.tools.calm, ground: .Some(ui.Color.clear()) }
     giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
         { mut v, w => sidebar(s, w, h, p, mut v) }, { mut v, w => draw_page(s, w, h, p, mut v) }
         { mut v, left, right => toolbar(s, left, right, p, mut v) }, { mut v, _ => {} })
-    v.scope("live", { (move m: LiveMsg) -> Msg => .Live(move m) }) { mut v => s.live.draw_over(p, mut v) }
 }
 
 /// The name of the section being read with its package, and the buttons for the sidebar and the look.

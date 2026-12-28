@@ -1,4 +1,4 @@
-/// Every control of the UI kit on one page that scrolls.
+/// What macOS draws for an app and what Metal does, on one page that scrolls.
 Package {
     name: "pixelbook"
     entry: "pixelbook.main"
@@ -6,7 +6,7 @@ Package {
     deps: [
         Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "kit", allow_ffi: true }
         Dep { name: "giftapfel", allow_ffi: true }
-        Dep { name: "replay", allow_ffi: true }, Dep { name: "terminal" }, Dep { name: "text" }
+        Dep { name: "replay", allow_ffi: true }
         Dep { name: "motion", source: .Blood }
     ]
     ffi: Ffi {

@@ -24,7 +24,7 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
         }
     }
     pixelbook.group(mut v, "Corners", "Of the pieces above", 20.0, r, p) { mut v =>
-        kit.slider(mut v, "round", "Corners of the glass", s.round, kit.Slider { w: 240.0 }, p, { (x) -> Msg => .Round(x) })
+        v.native_slider("round", "Corners of the glass", s.round, 0.0, 1.0, ui.ControlLook { w: .Some(240.0) }) { x => .Round(x) }
     }
     pixelbook.large(mut v, "Flow together", "Pieces of one group melt into each other when they come near", r, p) { mut v =>
         v.col("flow", ui.Box { gap: 14.0 }) { mut v =>
@@ -38,22 +38,10 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
                     }
                 }
             }
-            kit.slider(mut v, "near", "Distance of the pieces", s.near, kit.Slider { w: 240.0 }, p, { (x) -> Msg => .Near(x) })
+            v.native_slider("near", "Distance of the pieces", s.near, 0.0, 1.0, ui.ControlLook { w: .Some(240.0) }) { x => .Near(x) }
         }
     }
     pixelbook.large(mut v, "Over a page", "Scroll the colors under the glass", r, p) { mut v => page(s, mut v, wide, p) }
-    pixelbook.large(mut v, "Native and drawn", "macOS’s on the left, Metal’s on the right", r, p) { mut v =>
-        v.stack("scene", ui.Box { w: .Fixed(wide), h: .Fixed(116.0) }) { mut v =>
-            pixelbook.native.stripes(mut v, wide, 116.0, p)
-            let w = std.f32.min(220.0, (wide - 60.0) / 2.0)
-            kit.place(mut v, "native", ui.Rect.new(wide / 2.0 - w - 10.0, 20.0, w, TALL)) { mut v =>
-                v.native_glass_box("box", ui.NativeGlass { radius: 24.0 }, ui.Box { h: .Fill }) { mut v => name(mut v, "Native", p) }
-            }
-            kit.place(mut v, "drawn", ui.Rect.new(wide / 2.0 + 10.0, 20.0, w, TALL)) { mut v =>
-                v.glass_panel("box", ui.Box { h: .Fill }, 24.0) { mut v => name(mut v, "Drawn", p) }
-            }
-        }
-    }
 }
 
 priv fn tile(mut v: ui.View<Msg>, i: u64, round: f32, p: kit.Palette) {

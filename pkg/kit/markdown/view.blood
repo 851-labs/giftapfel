@@ -25,7 +25,6 @@ pub struct State {
     priv side: Option<(u64, ui.engine.Bar)> = .None
     /// The code that was just copied.
     priv copied: Option<u64> = .None
-    priv tips: kit.Tips = kit.Tips.new()
     /// When its words came, while it is being written.
     priv births: Vec<Birth> = []
 }
@@ -140,7 +139,6 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             cmds.after(std.time.millis(1000), .Copied(button))
         }
         .Act(.Follow { to, me }) => return s.follow(to, me, mut cmds)
-        .Act(.Tip(m)) => s.tips.on(move m, mut cmds) { move m => .Act(.Tip(move m)) }
         .Menu { at, link } => {
             // A right click outside the selection takes the word under it.
             let kept = s.selection is .Some(chosen) && chosen.has(Pos { row: 0, at })
@@ -248,7 +246,7 @@ pub fn State.draw_seen(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str,
         doc: s.doc, laid, x: 0.0, y: 0.0, low, high, w, p, now: v.now_ns, full: comes
         picked: match s.selection { .Some(chosen) => chosen.bytes(0), .None => .None }
         select: p.selected_text(s.focused), hover: if s.hover is .Link(i) { .Some(i) } else { .None }
-        births: s.births, copied: s.copied, side: s.side, tips: s.tips
+        births: s.births, copied: s.copied, side: s.side
     }
     let box = v.open_stack("text", ui.Box { w: .Fixed(w), h: .Fixed(h) })
     v.describe_name(name)
@@ -258,7 +256,6 @@ pub fn State.draw_seen(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str,
     if a.has_parts() {
         root = v.scope_id()
         a.parts(mut v)
-        for panel in laid.panels { name_panel(mut v, a, panel) }
     }
     v.end(move box)
     let (on, keys) = s.asked(mut v, laid, h)
@@ -274,24 +271,6 @@ pub fn State.draw_seen(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str,
 }
 /// A very long text is cut for the screen reader.
 priv const SPOKEN: u64 = 4000
-
-/// The name of a file that is cut short says all of itself in a tip.
-priv fn name_panel(mut v: ui.View<Msg>, a: Art, panel: Panel) {
-    let .Code { title, .. } = a.doc.blocks[panel.block].kind else { return }
-    if title.is_empty() { return }
-    let at = a.title_at(panel)
-    kit.place_at(mut v, "title${panel.block}", at.x, at.y) { mut v =>
-        v.stack("name", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h) }) { mut _v => }
-        v.on_input { move _e => .Pass }
-        v.skip_tab()
-        let me = v.scope_id().child("name")
-        kit.tip_for(mut v, me, a.tips, title) { move m => .Act(.Tip(move m)) }
-    }
-}
-/// Draws the tooltip that is due. Call it at the end of the window's root, where nothing cuts it off.
-pub fn State.draw_tips(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
-    kit.tip_layer(mut v, s.tips, p) { move m => .Act(.Tip(move m)) }
-}
 
 /// What is at the pointer of an input, and what a key makes of the selection.
 priv fn State.asked(s: State, mut v: ui.View<Msg>, laid: Laid, h: f32) -> (Option<Touch>, Option<Selection>) {

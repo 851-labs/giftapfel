@@ -1,0 +1,11 @@
+/// Initials of names.
+namespace kit
+
+test "initials come from the first and the last word" {
+    let cases: [(str, str); 11] = [
+        ("Ada Lovelace", "AL"), ("Ada King Lovelace", "AL"), ("ada", "A"), ("  grace   hopper ", "GH")
+        ("élodie durand", "ÉD"), ("Ops (Night)", "O"), ("山田 太郎", "山太"), ("👩‍🚀 Crew", "👩‍🚀C")
+        ("ada.lovelace@example.com", "AL"), ("", ""), (" – ", "")
+    ]
+    for (name, want) in cases { assert kit.initials(name) == want }
+}

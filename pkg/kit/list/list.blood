@@ -45,9 +45,10 @@ pub struct State {
     priv name: str
     priv empty: str
     priv opens: Opens
+    priv pins: bool
 }
 
-pub enum Msg { Rows(Act), Land(u64) }
+pub enum Msg { Rows(Act) }
 
 /// What the owner should know. Items are named by their `id`.
 pub enum Out {
@@ -57,11 +58,6 @@ pub enum Out {
     Opened(str)
     /// Answer with `cmds.context_menu`. Without a row it is the list's own menu. The row is chosen by then.
     Menu(Option<str>)
-    /// For the window's `kit.reorder.Carry`.
-    Carry(kit.reorder.CarryMsg)
-    /// What the hand held was dropped before this item, or at the end. `Carry.take` says what it was, and if it
-    /// came from here, `chosen` goes with it.
-    Dropped { before: Option<str> }
 }
 
 pub struct Options {
@@ -69,16 +65,16 @@ pub struct Options {
     pub many: bool = false
     /// What the list says when there is nothing in it.
     pub empty: str = "No Items"
-    /// Items can be dragged: to another place here with `draw_drops`, and to other places of the window.
-    pub drags: bool = false
     pub opens: Opens = .Twice
+    /// The header of the first row in sight stays at the top, on the color of content.
+    pub pins: bool = true
 }
 /// How many clicks open an item.
 @derive(Copy, Eq) pub enum Opens { Once, Twice }
 pub fn State.new(name: str, o: Options = Options {}) -> State {
     State {
-        rows: Rows.new(many: o.many, drags: o.drags, pad: INSET), name: name.clone(), empty: o.empty.clone()
-        opens: o.opens
+        rows: Rows.new(many: o.many, pad: INSET), name: name.clone(), empty: o.empty.clone()
+        opens: o.opens, pins: o.pins
     }
 }
 
@@ -115,13 +111,7 @@ priv fn about(items: [Item], i: u64) -> Row {
 
 /// What is chosen has changed already when this says so.
 pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out> {
-    let act = match move m {
-        .Rows(a) => move a
-        .Land(i) => {
-            let before: Option<str> = if i < s.items.len() { .Some(s.items[i].id.clone()) } else { .None }
-            return .Some(.Dropped { before })
-        }
-    }
+    let .Rows(act) = move m
     let items = s.items.view_of()
     let e = s.rows.on(move act, mut cmds, { i => about(items, i) }, { i, letters => begins(items[i].title, letters) })
     let .Some(what) = move e else { return .None }
@@ -135,9 +125,6 @@ pub fn State.on(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Out
             let named = row is .Some(i) && s.items[i].kind is .Item
             .Some(.Menu(if named { .Some(s.items[row ?? 0].id.clone()) } else { .None }))
         }
-        .Lifted { row, how } => .Some(.Carry(how.carry(s.items[row].id)))
-        .Carried(m) => .Some(.Carry(move m))
-        .Key { .. } => .None
     }
 }
 
@@ -156,21 +143,7 @@ pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32)
             }))
         }
     }
-    s.draw_pinned(mut v, p, w)
-}
-
-/// Lets things be dropped between the rows. Call it right after `draw`, with the same size.
-pub fn State.draw_drops(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<Msg>, w: f32) {
-    let y = s.rows.hand(mut v, c, { (move a: Act) -> Msg => .Rows(move a) }) ?? return
-    let (row, line) = s.rows.gap(y, v.now_ns)
-    landing_line(mut v, p, INSET, line, w - INSET * 2.0)
-    c.land(mut v, .Land(row))
-}
-/// The items under the hand, over everything in the window.
-pub fn State.draw_carried(s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<Msg>) {
-    let .Some(h) = c.held() else { return }
-    let .Some(item) = s.items.find({ i => i.id == h.id }) else { return }
-    draw_hand(mut v, p, c, item.title, item.symbol.clone(), s.chosen().len())
+    if s.pins { s.draw_pinned(mut v, p, w) }
 }
 
 /// The header of the first row in sight stays at the top. The next one pushes it out.
@@ -178,8 +151,7 @@ priv fn State.draw_pinned(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32)
     if s.headers.is_empty() || s.items.is_empty() { return }
     let now = v.now_ns
     let at: Option<u64> = .None
-    let tall = HEADER + s.rows.more()
-    let next = tall
+    let next = HEADER
     for i in s.headers {
         let y = s.rows.top(i, now)
         if y < 0.0 {
@@ -190,17 +162,17 @@ priv fn State.draw_pinned(s: State, mut v: ui.View<Msg>, p: kit.Palette, w: f32)
         }
     }
     let .Some(i) = at else { return }
-    let y = std.num.min(0.0, next - tall)
+    let y = std.num.min(0.0, next - HEADER)
     let room = v.open_stack(
         "pinned", ui.Box {
-            w: .Fixed(w), h: .Fixed(tall + y)
+            w: .Fixed(w), h: .Fixed(HEADER + y)
             style: v.style(ui.Style { clip_children: true, bg: .Some(p.content) })
         }
     )
     // The words sit at the bottom, so they leave through the top.
     let title = kit.shorten(mut v, s.items[i].title, header_font(p), w - (INSET + PAD) * 2.0, .End)
     let _ = v.paint_text(title, ui.PaintText {
-        at: ui.Rect.new(INSET + PAD, y, w, tall), color: p.secondary, font: header_font(p), pin_y: .Center
+        at: ui.Rect.new(INSET + PAD, y, w, HEADER), color: p.secondary, font: header_font(p), pin_y: .Center
     })
     v.end(move room)
     v.decorative()

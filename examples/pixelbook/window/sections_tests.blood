@@ -2,7 +2,7 @@
 namespace pixelbook
 
 /// A control as a screen reader and a pointer find it, in the window's own points.
-struct Control { role: u8, name: str, at: ui.Rect }
+struct Control { role: u8, name: str, at: ui.Rect, native: Option<kit.testing.Native> = .None }
 
 /// What assistive technology finds inside section `i`.
 fn Desk.controls(d: Desk, i: u64) -> Vec<Control> {
@@ -28,6 +28,12 @@ fn Desk.controls(d: Desk, i: u64) -> Vec<Control> {
         let name = std.text.from_utf8_lossy(bytes.view_of()[from..from + n.label_len.to_u64()])
         out.push(Control { role: n.role, name, at })
     }
+    for n in kit.testing.natives(d.scene) {
+        let at = n.at
+        let y = at.y + at.h / 2.0
+        if at.x < area.x || y < area.y || y >= area.y + area.h || !n.enabled { continue }
+        out.push(Control { role: ui.engine.Role.Button.raw(), name: n.name.clone(), at, native: .Some(n.clone()) })
+    }
     out
 }
 /// Whether a person can press what has this role.
@@ -47,6 +53,7 @@ priv fn Desk.told(d: Desk) -> str {
     let all: Vec<str> = ["${d.scene.focused()}"]
     for n in nodes { all.push("${n.id} ${n.flags} ${n.w} ${n.h}") }
     all.push(std.text.from_utf8_lossy(bytes.view_of()))
+    for n in kit.testing.natives(d.scene) { all.push(n.words.clone()) }
     std.text.join(all, "\n")
 }
 /// Waits until what the window says stays the same, and returns it.
@@ -60,11 +67,6 @@ priv fn Desk.settled(mut d: Desk) -> str {
     }
     last
 }
-priv fn Desk.named(d: Desk, i: u64, name: str) -> ui.Rect {
-    for c in d.controls(i) { if c.name.starts_with(name) { return c.at } }
-    ui.Rect.zero()
-}
-
 /// Sections that only show something.
 priv fn only_shows(id: str) -> bool {
     match id { "symbols" | "typography" | "colors" => true, _ => false }
@@ -89,16 +91,14 @@ test "every section has controls, and all of them have names" {
     assert std.text.join(nameless, " ") == ""
     assert std.text.join(empty, " ") == ""
 }
-/// The groups of the catalog, and "" for what is outside the kit. Each has a test of its own below, so that they run beside each other.
-priv const GROUPS: [str; 7] = ["", "Controls", "Display", "Overlays", "Window", "Content", "Foundations"]
-
-/// The sections of a group where a click on a control changes nothing.
-priv fn dead_in(group: str) -> str {
+/// Sections that answer elsewhere: macOS opens its menus and dialogs, and a scroll view moves without a word.
+priv fn answers_elsewhere(id: str) -> bool { id == "asks" || id == "scrolling" }
+/// The sections of a package where a click on a control changes nothing.
+priv fn dead_in(package: str) -> str {
     let dead: Vec<str> = []
     let all = catalog()
     for i in 0..all.len() {
-        // Names that wait for a resting pointer have a test of their own.
-        if all[i].group != group || only_shows(all[i].id) || all[i].id == "tips" { continue }
+        if all[i].package != package || only_shows(all[i].id) || answers_elsewhere(all[i].id) { continue }
         let d = Desk.make(i)
         let before = d.settled()
         let changed = false
@@ -106,10 +106,14 @@ priv fn dead_in(group: str) -> str {
         for c in d.controls(i) {
             if changed { break }
             if !pressable(c.role) || c.at.y + c.at.h > 800.0 { continue }
-            let x = c.at.x + c.at.w / 2.0
-            let y = c.at.y + c.at.h / 2.0
-            d.send(.Down { x, y })
-            d.send(.Up { x, y })
+            // The code under a group is the same in every section.
+            if c.name.starts_with(SHOW) { continue }
+            if c.native is .Some(n) { d.send(.Control { slot: n.slot, value: n.other() }) } else {
+                let x = c.at.x + c.at.w / 2.0
+                let y = c.at.y + c.at.h / 2.0
+                d.send(.Down { x, y })
+                d.send(.Up { x, y })
+            }
             d.wait(4)
             changed = d.told() != before
         }
@@ -117,29 +121,6 @@ priv fn dead_in(group: str) -> str {
     }
     std.text.join(dead, " ")
 }
-test "every section is in a group whose controls are clicked" {
-    let all = catalog()
-    let counted: u64 = 0
-    for g in GROUPS {
-        let own = all.count({ c => c.group == g })
-        assert own > 0
-        counted += own
-    }
-    assert counted == all.len()
-}
-test "a click on a control changes something in every section outside the kit" { assert dead_in(GROUPS[0]) == "" }
-test "a click on a control changes something in every section of Controls" { assert dead_in(GROUPS[1]) == "" }
-test "a click on a control changes something in every section of Display" { assert dead_in(GROUPS[2]) == "" }
-test "a click on a control changes something in every section of Overlays" { assert dead_in(GROUPS[3]) == "" }
-test "a click on a control changes something in every section of Window" { assert dead_in(GROUPS[4]) == "" }
-test "a click on a control changes something in every section of Content" { assert dead_in(GROUPS[5]) == "" }
-test "a click on a control changes something in every section of Foundations" { assert dead_in(GROUPS[6]) == "" }
-test "a resting pointer brings up the name of a control" {
-    let i = section_called("tips") ?? 0
-    let d = Desk.make(i)
-    let _ = d.settled()
-    let at = d.named(i, "New Thread")
-    d.send(.Move { x: at.x + at.w / 2.0, y: at.y + at.h / 2.0 })
-    d.wait(200)
-    assert d.s.live.tips.tips.shown() == "New Thread  ⌘N"
-}
+test "a click on a control changes something in every section of the window" { assert dead_in("pkg/giftapfel") == "" }
+test "a click on a control changes something in every section of the native parts" { assert dead_in("pkg/ui") == "" }
+test "a click on a control changes something in every section of the kit" { assert dead_in(KIT) == "" }

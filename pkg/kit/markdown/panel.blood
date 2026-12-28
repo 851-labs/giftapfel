@@ -7,7 +7,6 @@ pub enum Act {
     Copy { block: u64, button: u64 }
     /// `me` is the control that had the click, for the keyboard to come back to.
     Follow { to: str, me: ui.Id }
-    Tip(kit.TipMsg)
 }
 
 /// The bar over a panel of code: its file, and what can be done with it.
@@ -58,8 +57,7 @@ priv fn draw_panel_bar(mut v: ui.View<Msg>, a: Art, panel: Panel) {
     v.end(move tools)
     v.end(move at)
 }
-/// Where the name over a panel of code is, beside the symbol and clear of the buttons. The owner
-/// makes it something the pointer can rest on, since only that knows what the wheel does there.
-pub fn Art.title_at(a: Art, panel: Panel) -> ui.Rect {
+/// Where the name over a panel of code is, beside the symbol and clear of the buttons.
+fn Art.title_at(a: Art, panel: Panel) -> ui.Rect {
     ui.Rect.new(a.x + 48.0, a.y + panel.y + 10.0, a.w - 190.0, 20.0)
 }

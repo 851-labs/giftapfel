@@ -157,66 +157,6 @@ test "of 50,000 rows only those in sight are drawn, and what is chosen survives 
     assert d.page.list.chosen() == ["49999"] && d.shows("Row 49999")
 }
 
-priv enum HandMsg { List(Msg), Carry(kit.reorder.CarryMsg) }
-priv struct Shelf { list: State, carry: kit.reorder.Carry = kit.reorder.Carry.new(), before: Vec<str> = [] }
-impl ui.App<HandMsg> for Shelf {
-    fn draw(s: Shelf, mut v: ui.View<HandMsg>) {
-        v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.scope("list", { (move m: Msg) -> HandMsg => .List(move m) }) { mut v =>
-                s.list.draw(kit.palette(false), mut v, W, H)
-                s.list.draw_drops(s.carry, kit.palette(false), mut v, W)
-                s.list.draw_carried(s.carry, kit.palette(false), mut v)
-            }
-            s.carry.finish(mut v, .Carry(.Cancel)) { move m => .Carry(move m) }
-        }
-    }
-    fn on(mut s: Shelf, msg: HandMsg, mut c: ui.Cmds<HandMsg>) {
-        match msg.clone() {
-            .Carry(m) => s.carry.on(m.clone(), mut c)
-            .List(m) => {
-                let out = c.scope({ (move m: Msg) -> HandMsg => .List(move m) }) { mut c =>
-                    s.list.on(m.clone(), mut c)
-                }
-                match out {
-                    .Some(.Carry(m)) => s.carry.on(m.clone(), mut c)
-                    .Some(.Dropped { before }) => {
-                        let _ = s.carry.take()
-                        s.before.push(before ?? "the end")
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-}
-
-test "chosen rows are dragged together, the list scrolls near its end, and Escape puts them back" {
-    let s = State.new("Numbers", many: true, drags: true)
-    s.show([Item.new("$i", "Row $i") for i in 0..1000])
-    let d = kit.testing.Desk.open(W, H, Shelf { list: move s })
-    d.click("Row 1")
-    d.send(.Move { x: 50.0, y: 40.0 })
-    d.send(.Down { x: 50.0, y: 40.0 })
-    d.send(.Move { x: 50.0, y: 110.0 })
-    d.frames(3)
-    assert d.page.carry.held() is .Some(h) && h.id == "1" && d.shows("Row 3")
-    d.send(.Up { x: 50.0, y: 110.0 })
-    d.frames(3)
-    // Rows start 6 points down and are 24 tall: 110 is in the upper half of the fifth.
-    assert d.page.before == ["4"] && d.page.carry.held() is .None && d.page.list.chosen() == ["1"]
-
-    d.send(.Down { x: 50.0, y: 40.0 })
-    d.send(.Move { x: 50.0, y: H - 2.0 })
-    d.wait(1000)
-    let went = d.page.list.rows.held.at(d.scene.now_ns)
-    // The row it began on is far out of sight, and still holds the pointer.
-    assert went > 300.0 && d.page.carry.held() is .Some(_)
-    d.key(.Escape)
-    d.send(.Up { x: 50.0, y: H - 2.0 })
-    d.frames(3)
-    assert d.page.carry.held() is .None && d.page.before.len() == 1
-}
-
 priv fn named(ids: [str]) -> Vec<Item> { [Item.new(i, "Row $i") for i in ids] }
 
 test "what is chosen keeps its rows when the row of the keyboard goes away" {
@@ -229,27 +169,6 @@ test "what is chosen keeps its rows when the row of the keyboard goes away" {
     assert s.chosen() == ["a", "b"]
     s.show([])
     assert s.chosen() == []
-}
-
-test "a dragged row keeps the pointer when rows come before it, and is let go when it is gone" {
-    let s = State.new("Letters", drags: true)
-    s.show(named(["a", "b", "c"]))
-    let d = kit.testing.Desk.open(W, H, Shelf { list: move s })
-    d.send(.Move { x: 50.0, y: 40.0 })
-    d.send(.Down { x: 50.0, y: 40.0 })
-    d.send(.Move { x: 50.0, y: 60.0 })
-    assert d.page.carry.holds("b")
-    d.page.list.show(named(["new", "a", "b", "c"]))
-    d.redraw()
-    d.send(.Move { x: 50.0, y: 100.0 })
-    assert d.page.carry.held() is .Some(h) && h.y == 100.0
-    d.page.list.show(named(["new", "a", "c"]))
-    d.redraw()
-    d.frames(2)
-    assert d.page.carry.held() is .None && d.page.list.rows.grab is .None
-    d.send(.Up { x: 50.0, y: 100.0 })
-    d.frames(2)
-    assert d.page.before == []
 }
 
 test "Command-A leaves the keyboard on a row that can be chosen" {
@@ -265,7 +184,7 @@ test "Command-A leaves the keyboard on a row that can be chosen" {
 test "fingers over a row scroll the list" {
     let s = State.new("Numbers")
     s.show([Item.new("$i", "Row $i") for i in 0..1000])
-    let d = kit.testing.Desk.open(W, H, Shelf { list: move s })
+    let d = kit.testing.Desk.open(W, H, Page { list: move s })
     d.send(.Wheel { x: 50.0, y: 40.0, dy: 2400.0, precise: true })
     d.frames(2)
     assert d.shows("Row 101") && !d.shows("Row 1")
@@ -291,23 +210,6 @@ test "events of a fast scroll that come before the next frame don't move the pag
     for _ in 0..4 { d.scene.input(mut d.page, .Wheel { x: 50.0, y: 40.0, dy: 600.0, precise: true }) }
     d.frames(2)
     assert d.shows("Row 101") && d.place("Row 100").y == at
-}
-
-priv fn sized(more: f32) -> Act { .Sized { box: ui.Id.none(), h: 240.0, calm: true, more } }
-test "a theme's rows grow under a list that is scrolled, and shrink back" {
-    let r = Rows.new(Habits {})
-    r.lay(.Same { h: 24.0, count: 100 }, { i => .Some(i) })
-    let cmds = ui.Cmds.new<Act>()
-    let _ = r.on(sized(0.0), mut cmds, { i => Row { key: i } }, { _, _ => false })
-    r.held.put(1200.0)
-    let _ = r.on(sized(4.0), mut cmds, { i => Row { key: i } }, { _, _ => false })
-    assert r.held.all == 2800.0 && r.top(50, 0) == 0.0
-    // The owner still counts in its own heights.
-    r.lay(.Same { h: 24.0, count: 50 }, { i => .Some(i) })
-    assert r.held.all == 1400.0
-    let _ = r.on(sized(0.0), mut cmds, { i => Row { key: i } }, { _, _ => false })
-    assert r.held.all == 1200.0
-    assert Heights.of([28.0, 24.0]).grown(4.0).top(2) == 60.0
 }
 
 test "a mouse wheel goes on with the page once the list has been at its end for a moment" {

@@ -2,7 +2,7 @@
 
 A UI library for native Mac apps, written in [Blood](https://github.com/anomalyco/blood).
 
-Metal draws the content, so long lists and moving things stay fast. macOS draws what only macOS can: the blur of sidebars, inspectors and toolbars, Liquid Glass, menus, alerts and small controls.
+Metal draws the content, so long lists and moving things stay fast. macOS draws what only macOS can: the blur of sidebars, inspectors and toolbars, Liquid Glass, menus, alerts and controls.
 
 *Giftapfel* is German for “poison apple”. *Gift* is English for “present”.
 
@@ -14,7 +14,7 @@ You need Apple silicon, macOS 26 or newer and Xcode’s command line tools.
 
 ```sh
 ./b check     # installs the pinned compiler into .toolchain, then checks everything
-./b pixelbook # opens the gallery of the kit
+./b pixelbook # opens the gallery of all parts
 ./b help      # lists the examples and the rest
 ```
 
@@ -25,15 +25,15 @@ An example’s app is called after this repository, such as “Giftapfel Finder�
 | Folder | What it is |
 |---|---|
 | `pkg/ui` | The engine: layout, text, input, motion, accessibility and the Metal renderer. It is a changed copy of Blood’s own `ui`, by way of [Miso](https://github.com/851-labs/miso) |
+| `pkg/giftapfel` | The window of an app: its sidebar, inspector and toolbar, and pieces of glass |
 | `pkg/abi` | How C and Blood share types |
-| `pkg/kit` | Controls and tokens, drawn by Metal to look like the Mac’s |
+| `pkg/kit` | What Metal draws for an app: text, text fields, lists, scrolling, transcripts, Markdown and code, in the Mac’s colors, type and motion |
 | `pkg/replay` | What every app starts with: options, captures without a window, replays and the frame HUD |
 | `pkg/text` | Markdown and source highlighting, without drawing |
-| `pkg/terminal` | What command-line programs write and the screen of a terminal, without drawing |
 | `pkg/appkit` | AppKit’s own colors and fonts, to hold the kit’s against in tests |
 | `examples/finder` | A copy of the Finder’s window on made-up files, with its four views. It never touches the disk |
 | `examples/messages` | A copy of the Mac’s Messages window on made-up chats. It sends nothing |
-| `examples/pixelbook` | Every control of the kit on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
+| `examples/pixelbook` | The window, AppKit’s controls, glass and what the kit draws, on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
 | `examples/mail` | A copy of Mail’s window on made-up letters: mailboxes, a list and threads. It never sends or reads mail |
 | `examples/music` | A copy of Apple Music’s window on made-up artists, with covers drawn in code. It plays no sound |
 

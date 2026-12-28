@@ -43,7 +43,7 @@ fn Desk.wheel(mut d: Desk, dy: f32) {
 }
 fn Desk.top(d: Desk, i: u64) -> f32 { (d.scene.rect_of(section_id(i)) ?? ui.Rect.new(0.0, -9999.0, 0.0, 0.0)).y }
 fn Desk.offset(d: Desk) -> f32 { d.scene.scroll_of(page_view()) }
-fn Desk.selected(d: Desk) -> str { (d.s.list.selected() ?? "").to_owned() }
+fn Desk.selected(d: Desk) -> str { std.text.join(d.s.list.chosen(), " ") }
 fn Desk.id(i: u64) -> str { catalog()[i].id.clone() }
 
 const LINE: f32 = kit.TOOLBAR_HEIGHT + INSET
@@ -97,8 +97,7 @@ test "the selection follows the wheel to the last section and back" {
     assert d.selected() == Desk.id(0)
 }
 test "the arrow keys go from section to section" {
-    // Between two packages there is a row for the second one, so the walk stays in one.
-    let first = section_called("buttons") ?? 0
+    let first = section_called("pushes") ?? 0
     let d = Desk.make(first)
     for i in first + 1..first + 5 {
         d.press(.Down)

@@ -5,7 +5,6 @@ struct Page { view: State, asked: Option<Ask> = .None }
 impl ui.App<Msg> for Page {
     fn draw(a: Page, mut v: ui.View<Msg>) {
         let _ = a.view.draw(kit.palette(false), mut v, "Notes", 600.0)
-        a.view.draw_tips(kit.palette(false), mut v)
     }
     fn on(mut a: Page, m: Msg, mut c: ui.Cmds<Msg>) {
         if a.view.on(m.clone(), mut c) is .Some(ask) { a.asked = .Some(ask) }
@@ -53,16 +52,12 @@ test "a text that is pressed, dragged and copied gives its words" {
 test "code in a text copies from its button, and its long lines move sideways or wrap" {
     let long = std.text.repeat("word ", 60)
     let d = desk_of(State.new("Before\n\n```\n$long\n```"))
-    // AppKit has the buttons, so this is what they send.
-    let code = mix(0, 1)
-    d.say(.Act(.Copy { block: 1, button: code }))
-    d.redraw()
+    d.use("Copy")
     assert d.scene.clipboard == long
     let one = d.page.view.height(mut d.scene.slab.v, 600.0, kit.Metrics {})
     d.send(.Wheel { x: 100.0, y: 110.0, dx: 90.0, dy: 0.0, precise: true })
     assert d.page.view.slid.values().any({ x => x == 90.0 })
-    d.say(.Act(.Wrap(code)))
-    d.redraw()
+    d.use("Wrap")
     assert d.page.view.slid.is_empty() && d.page.view.height(mut d.scene.slab.v, 600.0, kit.Metrics {}) > one
 }
 
@@ -80,7 +75,7 @@ test "a table that is too wide moves sideways under the wheel, and one that fits
     assert small.page.view.slid.is_empty()
 }
 
-test "the number of a note leads to it, and shows it in a tip" {
+test "the number of a note leads to it" {
     let d = desk_of(State.new("Said[^a].\n\nMore\n\n[^a]: Because of *this*"))
     assert d.page.view.selected() == "" && d.scene.place_named("Note 1") is .Some(_)
     d.click("Note 1")
@@ -156,16 +151,6 @@ test "an answer draws, selects and copies after every letter of it" {
     }
     // The last copy has the first and the last thing in it.
     assert d.scene.clipboard.contains("`b`") && d.scene.clipboard.contains("C")
-}
-
-test "a text is set in the theme's type, and Mac type is left as the document has it" {
-    let d = desk_of(State.new("One line\n\n```\nlet a = 1\n```"))
-    let mac = d.page.view.height(mut d.scene.slab.v, 600.0, kit.MAC.metrics)
-    let small = d.page.view.height(mut d.scene.slab.v, 600.0, kit.testing.COMPACT.metrics)
-    assert small < mac
-    let spans: Vec<ui.RichSpan> = [ui.RichSpan { end: 8, font: plain_font() }]
-    assert Print.of(kit.MAC.metrics).spans(spans).is_empty()
-    assert Print.of(kit.testing.COMPACT.metrics).spans(spans)[0].font == kit.testing.COMPACT.metrics.font(.Body)
 }
 
 test "an answer has its headings in capitals, and gives them back as they were written" {

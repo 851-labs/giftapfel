@@ -1,4 +1,4 @@
-/// Pixelbook: every control of the kit, live, on one long page. ./b pixelbook [section] [--light | --dark]
+/// Pixelbook: the window, AppKit's controls and what the kit draws, live, on one long page. ./b pixelbook [section] [--light | --dark]
 /// See docs/TOOLS.md for --shot, --script and --bench.
 namespace pixelbook
 
@@ -9,7 +9,7 @@ priv const USAGE: str = """
 Usage: pixelbook [section]
        pixelbook --list
 
-Every control of the UI kit on one page. Use ⌘F to find a section and ⌘[ and ⌘] to step through them.
+Everything Giftapfel has on one page. Use ⌘F to find a section and ⌘[ and ⌘] to step through them.
 --list shows the available sections.
 --light, --dark, --hud, --shot, --script and --bench are explained in docs/TOOLS.md.
 """
@@ -38,15 +38,8 @@ pub fn main() -> u8 {
             replay.window.open("Giftapfel Pixelbook", wanted, s.look)
         }) else { return 2 }
         s.wide = size.w
-        for f in kit.code_faces() { let _ = sh.font(f.face, f.spec, f.weight) }
         s.look_set = s.look
         s.live.codes.files = provide { Sources } { read_sources() }
-        // Pictures have the same day and the same country everywhere.
-        if !s.tools.album.on {
-            let calendar = provide { kit.MacCalendar } { kit.mac_calendar() }
-            s.live.times.calendar = calendar.clone()
-            s.live.dates.calendar = calendar
-        }
         let scene = ui.Scene.new<Msg>(size.w, size.h)
         ui.dispatch_with(mut scene, mut s, .Start, framed, on)
         sh.run_probed(mut scene, mut s, framed, on) { mut s, mut sh, mut w, move t => after(mut s, mut sh, mut w, t) }

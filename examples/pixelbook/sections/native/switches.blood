@@ -1,4 +1,4 @@
-/// AppKit's switch, checkbox and radio button, in every size and beside the ones that Metal draws.
+/// AppKit's switch, checkbox and radio button, in every size.
 namespace pixelbook.switches
 
 pub enum Msg { Wifi(bool), Check(bool), Pick(u64) }
@@ -8,44 +8,27 @@ priv const HEADS: [str; 4] = ["On", "Off", "On, disabled", "Off, disabled"]
 
 pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
     let room = r.shelf()
-    pixelbook.group(mut v, "Live", "Each drawn one goes with the native one before it", 24.0, r, p) { mut v =>
+    pixelbook.group(mut v, "Live", "", 24.0, r, p) { mut v =>
         v.row("live", ui.Box { h: .Fixed(24.0), gap: 24.0, align: .Center }) { mut v =>
             v.native_switch("switch", "Wi-Fi", s.wifi, ui.ControlLook {}) { x => .Wifi(x) }
-            kit.switch(mut v, "drawn", "Wi-Fi", s.wifi, kit.Switch {}, p, { (x) -> Msg => .Wifi(x) })
             v.native_checkbox("check", "Updates", s.check, ui.ControlLook {}) { x => .Check(x) }
-            kit.checkbox(mut v, "drawn check", "Updates", if s.check { .On } else { .Off }, kit.Labeled {}, p, .Check(!s.check))
         }
     }
-    pixelbook.group(mut v, "Switch", "AppKit's has one size here", pixelbook.HEADS, r, p) { mut v =>
-        states(["Native", "Drawn"], 24.0).draw(mut v, room, p) { mut v, y, x =>
-            if y == 0 {
-                v.native_switch("switch", "Switch", x % 2 == 0, ui.ControlLook { enabled: x < 2 }) { x => .Wifi(x) }
-            } else {
-                let look = kit.Switch { use: kit.Use { enabled: x < 2 } }
-                kit.switch(mut v, "switch", "Switch, ${HEADS[x]}", x % 2 == 0, look, p, { (x) -> Msg => .Wifi(x) })
-            }
+    pixelbook.group(mut v, "Switch", "", pixelbook.HEADS, r, p) { mut v =>
+        states(pixelbook.native.rows(20.0)).draw(mut v, room, p) { mut v, y, x =>
+            let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled: x < 2 }
+            v.native_switch("switch", "Switch", x % 2 == 0, look) { x => .Wifi(x) }
         }
     }
     pixelbook.group(mut v, "Checkbox", "", pixelbook.HEADS, r, p) { mut v =>
-        with_drawn().draw(mut v, room, p) { mut v, y, x =>
-            if y < 5 { return mark(mut v, false, y, x) }
-            let look = kit.Labeled { use: kit.Use { enabled: x < 2 } }
-            kit.checkbox(mut v, "drawn", "Files", if x % 2 == 0 { .On } else { .Off }, look, p, .Check(!s.check))
-        }
+        states(pixelbook.native.rows(18.0)).draw(mut v, room, p) { mut v, y, x => mark(mut v, false, y, x) }
     }
     pixelbook.group(mut v, "Radio button", "", pixelbook.HEADS, r, p) { mut v =>
-        with_drawn().draw(mut v, room, p) { mut v, y, x =>
-            if y < 5 { return mark(mut v, true, y, x) }
-            let look = kit.Labeled { use: kit.Use { enabled: x < 2 } }
-            kit.radio(mut v, "drawn", "Files", x % 2 == 0, look, p, .Pick(0))
-        }
+        states(pixelbook.native.rows(18.0)).draw(mut v, room, p) { mut v, y, x => mark(mut v, true, y, x) }
     }
     pixelbook.group(mut v, "Radio group", "One at a time", 16.0, r, p) { mut v =>
-        v.row("groups", ui.Box { gap: 60.0 }) { mut v =>
-            v.col("native", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
-                for i in 0..TIMES.len { v.native_radio(TIMES[i], TIMES[i], s.pick == i, ui.ControlLook {}) { _ => .Pick(i) } }
-            }
-            kit.radios(mut v, "drawn", "Check for updates", TIMES, s.pick, kit.Labeled {}, p, { (i) -> Msg => .Pick(i) })
+        v.col("group", ui.Box { w: .Hug, gap: 8.0 }) { mut v =>
+            for i in 0..TIMES.len { v.native_radio(TIMES[i], TIMES[i], s.pick == i, ui.ControlLook {}) { _ => .Pick(i) } }
         }
     }
     pixelbook.large(mut v, "On glass", "", r, p) { mut v =>
@@ -60,15 +43,8 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
 }
 priv const TIMES: [str; 3] = ["Every hour", "Every day", "Never"]
 
-priv fn states(names: [str], h: f32) -> pixelbook.Matrix {
-    pixelbook.Matrix { rows: [(name.clone(), h) for name in names], cols: pixelbook.native.cols(HEADS, 110.0) }
-}
-/// AppKit's in every size, and Metal's in its own under them.
-priv fn with_drawn() -> pixelbook.Matrix {
-    let m = states([], 0.0)
-    for size in pixelbook.native.SIZES { m.rows.push((size.0.clone(), 18.0)) }
-    m.rows.push(("Drawn", 18.0))
-    move m
+priv fn states(move rows: Vec<(str, f32)>) -> pixelbook.Matrix {
+    pixelbook.Matrix { rows: move rows, cols: pixelbook.native.cols(HEADS, 110.0) }
 }
 priv fn mark(mut v: ui.View<Msg>, round: bool, y: u64, x: u64) {
     let look = ui.ControlLook { size: pixelbook.native.SIZES[y].1, enabled: x < 2 }

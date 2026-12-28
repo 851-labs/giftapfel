@@ -5,8 +5,8 @@ priv fn text_of(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(pa
 
 /// The file with its code.
 priv fn Section.path(c: Section) -> str {
-    let folder = if c.group == "" { "native/" } else { "kit/${std.text.lower(c.group)}/" }
-    "examples/pixelbook/sections/$folder${c.file_name()}.blood"
+    let folder = if c.package == KIT { "kit/" } else { "native/" }
+    "examples/pixelbook/sections/$folder${c.id}.blood"
 }
 
 /// The name in a `package.blood`, which is also the namespace of its code.
@@ -29,11 +29,10 @@ test "every section names a package that exists, that this app uses, and that it
             let lines = [l.clone() for l in text_of(c.path()).lines() if !l.trim().starts_with("//")]
             let code = std.text.join(lines, "\n")
             if !code.contains("$name.") { faults.push("${c.id}: ${c.path()} doesn't use $name") }
-            // One that uses another package besides the kit is about that one. The panes to dock are only filled with
-            // editors, and all of them are made with `ui`.
+            // One that uses another package besides the kit is about that one. All of them are made with `ui`.
             for other in catalog() {
                 let its = package_name(text_of("${other.package}/package.blood"))
-                if c.package == KIT && c.id != "docks" && other.package != KIT && other.package != "pkg/ui" && code.contains(" $its.") {
+                if c.package == KIT && other.package != KIT && other.package != "pkg/ui" && code.contains(" $its.") {
                     faults.push("${c.id}: it shows $its, and says ${c.package}")
                 }
             }
@@ -42,32 +41,20 @@ test "every section names a package that exists, that this app uses, and that it
         assert faults.is_empty()
     }
 }
-test "the sections of a package and of a group stand together, and only the kit has groups" {
+test "the sections of a package stand together" {
     let seen: Vec<str> = []
     let last = ""
     for c in catalog() {
-        assert (c.package == KIT) == (c.group != "")
-        let place = "${c.package} ${c.group}"
-        if place != last { assert !seen.contains(place) }
-        seen.push(place.clone())
-        last = move place
+        if c.package != last { assert !seen.contains(c.package) }
+        seen.push(c.package.clone())
+        last = c.package.clone()
     }
 }
-test "the sidebar has a row for each package, which folds" {
-    let d = Desk.make()
-    let packages: Vec<str> = []
-    for c in catalog() { if !packages.contains(c.package) { packages.push(c.package.clone()) } }
-    let open = [i.id.clone() for i in d.s.list.items() if i.role is .Group]
-    assert open == packages
-    let all = d.s.list.items().len()
-    d.say(.List(.Press(KIT)))
-    d.wait(60)
-    assert d.s.list.items().len() < all && [i.id.clone() for i in d.s.list.items() if i.role is .Group] == packages
-    // Searching looks into it, and so does going to one of its sections.
-    d.say(.Filter("buttons"))
-    assert d.s.list.items().any({ i => i.id == "buttons" })
-    d.say(.Filter(""))
-    assert !d.s.list.items().any({ i => i.id == "buttons" })
-    d.say(.Go(section_called("buttons") ?? 0))
-    assert d.s.list.items().len() == all
+test "the sidebar has a heading for each package that has a match" {
+    let heads = [i.id.clone() for i in rows("") if i.kind is .Header]
+    assert heads == ["pkg/giftapfel", "pkg/ui", "pkg/kit"]
+    assert rows("").len() == catalog_size() + 3
+    let found = rows("slider")
+    assert found.len() == 2 && found[0].id == "pkg/ui" && found[1].id == "levels"
+    assert rows("nothing like it").is_empty()
 }

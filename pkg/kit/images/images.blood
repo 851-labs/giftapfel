@@ -60,7 +60,9 @@ priv fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim
                 let fade = v.style(ui.Style { opacity: dim })
                 v.picture("picture", size, ui.Picture { name: i.source.clone() }, fade)
             }
-            .Loading => v.col("middle", middle) { mut v => kit.spinner(mut v, "spinner", "Loading", 16.0, p) }
+            .Loading => v.col("middle", middle) { mut v =>
+                v.native_spinner("spinner", "Loading", ui.ControlLook { size: .Small })
+            }
             .Missing => v.col("middle", middle) { mut v =>
                 let ink = ui.IconTint.Color { color: p.secondary }
                 v.system_symbol("photo", kit.Symbol.Photo.name(), 26.0, 14.5, ui.SYMBOL_REGULAR, ink)
@@ -75,33 +77,19 @@ priv fn face<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, radius: f32, dim
     v.decorative()
 }
 
-/// What a larger view shows for an image without pixels. It fills the open container, which is `size`.
-fn stand_in<Msg>(mut v: ui.View<Msg>, i: Image, size: ui.Size, p: kit.Palette) {
-    face(mut v, i, size, p.corner(THUMB_RADIUS), 1.0, p)
-}
-
 /// A rounded image of this size that opens. It dims under a press. One without pixels can't be pressed.
 pub fn thumbnail<Msg>(mut v: ui.View<Msg>, key: str, i: Image, size: ui.Size, p: kit.Palette, move open: Msg) {
-    thumbnail_with(mut v, key, Thumbnail { image: i, size, spoken: i.spoken() }, p, move open) { mut _v => }
-}
-
-/// An image and what VoiceOver calls it there.
-struct Thumbnail { image: view Image, size: ui.Size, spoken: str }
-/// The same with `more` for the part that has the focus, such as keys of its own.
-@inline
-fn thumbnail_with<Msg>(
-    mut v: ui.View<Msg>, key: str, t: Thumbnail, p: kit.Palette, move open: Msg, more: (mut ui.View<Msg>) -> (),
-) {
-    let id = kit.touch_id(v.scope_id().child(key))
-    let style = v.style(ui.Style { radius: p.corner(THUMB_RADIUS), focus_for: id })
-    v.stack(key, ui.Box { w: .Fixed(t.size.w), h: .Fixed(t.size.h), style }) { mut v =>
-        let live = t.image.look is .Ready
-        face(mut v, t.image, t.size, p.corner(THUMB_RADIUS), if live && v.is_pressed(id) { 0.65 } else { 1.0 }, p)
-        kit.touch(mut v, t.spoken, kit.Use { enabled: live }, move open)
-        more(mut v)
+    let id = button_id(v.scope_id().child(key))
+    let style = v.style(ui.Style { radius: THUMB_RADIUS, focus_for: id })
+    v.stack(key, ui.Box { w: .Fixed(size.w), h: .Fixed(size.h), style }) { mut v =>
+        let live = i.look is .Ready
+        face(mut v, i, size, THUMB_RADIUS, if live && v.is_pressed(id) { 0.65 } else { 1.0 }, p)
+        if live { kit.unseen_button(mut v, i.spoken(), size.w, size.h, move open) }
     }
 }
-const THUMB_RADIUS: f32 = 10.5
+/// What takes the clicks on a `thumbnail`, for `cmds.focus`. `at` is the thumbnail itself.
+pub fn button_id(at: ui.Id) -> ui.Id { at.child("button") }
+priv const THUMB_RADIUS: f32 = 10.5
 
 test "The samples match the ones in Swift" {
     let lakes = sample_landscapes()

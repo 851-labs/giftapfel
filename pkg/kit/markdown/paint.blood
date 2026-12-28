@@ -26,7 +26,6 @@ pub struct Art {
     /// The code that was just copied, by the key of its panel.
     pub copied: Option<u64> = .None
     pub side: Option<(u64, ui.engine.Bar)> = .None
-    pub tips: view kit.Tips
 }
 fn Art.sees(a: Art, top: f32, h: f32) -> bool { top < a.high && top + h > a.low }
 

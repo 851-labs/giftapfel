@@ -101,7 +101,7 @@ priv fn draw_image(mut v: ui.View<Msg>, a: Art, shown: Photo) {
         name: if said.is_empty() { image.name.clone() } else { said.to_owned() }, ..image.clone()
     }
     let at = kit.open_at(mut v, "image${shown.block}", a.x + shown.at.x, a.y + shown.at.y)
-    let me = kit.touch_id(v.scope_id().child("image"))
+    let me = kit.images.button_id(v.scope_id().child("image"))
     let open: Act = .Follow { to: block.image.clone(), me }
     kit.images.thumbnail(mut v, "image", named, ui.Size { w: shown.at.w, h: shown.at.h }, a.p, Msg.Act(move open))
     v.end(move at)

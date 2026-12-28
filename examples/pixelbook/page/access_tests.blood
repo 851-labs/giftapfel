@@ -23,7 +23,6 @@ priv fn alone(a: Alone, mut v: ui.View<LiveMsg>) {
     let draw = c.draw
     let r = c.room(COLUMN, a.live)
     v.col("section", ui.Box { w: .Fixed(COLUMN) }) { mut v => draw(a.live, r, p, mut v) }
-    a.live.draw_over(p, mut v)
 }
 priv fn alone_on(mut a: Alone, move msg: LiveMsg, move cmds: ui.Cmds<LiveMsg>) -> ui.Cmds<LiveMsg> {
     a.live.on(move msg, mut cmds)
@@ -46,40 +45,27 @@ priv fn ringless(at: u64, mut seen: Vec<ui.Id>) -> Vec<str> {
             turn.push(stop)
             if !stop.is_none() && !seen.contains(stop) { seen.push(stop) }
             if kit.testing.ring_fault(w) is .Some(f) && !faults.contains(f) {
-                let has_sign = CARET_ONLY.any({ r => f.starts_with(r) }) && w.eph.caret is .Some(_)
-                if !has_sign { faults.push(f.clone()) }
+                faults.push(f.clone())
             }
         }
     }
     faults
 }
-/// The search at the top of a list needs no ring: it has no box of its own, and its caret shows that it has the
-/// keyboard, as in Spotlight. The test asks for that caret.
-priv const CARET_ONLY: [str; 1] = ["Search branches"]
 /// More than any section has.
 priv const TAB_STOPS: u64 = 80
 
-/// The groups of the catalog, and "" for what is outside the kit, each with a test below. They run side by side.
-priv const PARTS: [str; 7] = ["", "Controls", "Display", "Overlays", "Window", "Content", "Foundations"]
-/// Whether Tab makes `least` stops or more in the sections of `group`, all with a ring.
-priv fn has_rings(group: str, least: u64) -> bool {
+/// Whether Tab makes `least` stops or more in the sections of a package, all with a ring.
+priv fn has_rings(package: str, least: u64) -> bool {
     let faults: Vec<str> = []
     let seen: Vec<ui.Id> = []
     let all = catalog()
-    for i in 0..all.len() { if all[i].group == group { faults.append_move(ringless(i, mut seen)) } }
-    for f in faults { dbg("$group: $f") }
+    for i in 0..all.len() { if all[i].package == package { faults.append_move(ringless(i, mut seen)) } }
+    for f in faults { dbg("$package: $f") }
     seen.len() >= least && faults.is_empty()
 }
-test "whatever Tab reaches outside the kit has a focus ring" { assert has_rings("", 20) }
-test "whatever Tab reaches in Controls has a focus ring" { assert has_rings("Controls", 90) }
-test "whatever Tab reaches in Display has a focus ring" { assert has_rings("Display", 1) }
-test "whatever Tab reaches in Overlays has a focus ring" { assert has_rings("Overlays", 15) }
-test "whatever Tab reaches in Window has a focus ring" { assert has_rings("Window", 15) }
-test "whatever Tab reaches in Content has a focus ring" { assert has_rings("Content", 30) }
-test "whatever Tab reaches in Foundations has a focus ring" { assert has_rings("Foundations", 15) }
-test "every section belongs to a group whose focus rings are tested" {
-    for c in catalog() { assert PARTS.any({ g => g == c.group }) }
-}
+test "whatever Tab reaches in the window's parts has a focus ring" { assert has_rings("pkg/giftapfel", 5) }
+test "whatever Tab reaches in the native parts has a focus ring" { assert has_rings("pkg/ui", 20) }
+test "whatever Tab reaches in the kit has a focus ring" { assert has_rings(KIT, 20) }
 
 test "whatever Tab reaches in the window has a focus ring, and the page brings it into sight" {
     let faults: Vec<str> = []

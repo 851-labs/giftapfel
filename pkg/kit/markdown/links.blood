@@ -38,12 +38,7 @@ pub fn draw_links(
             v.describe_role(.Link)
             if note > 0 {
                 v.describe_name("Note ${a.doc.notes[note - 1].number}")
-                let says = a.doc.piece_text(a.doc.pieces[a.doc.notes[note - 1].piece]).to_owned()
-                kit.tip_for(mut v, button, a.tips, says) { move m => Msg.Act(.Tip(move m)) }
-            } else {
-                v.describe_name(words)
-                kit.tip_for(mut v, button, a.tips, a.doc.links[link.to_u64()]) { move m => Msg.Act(.Tip(move m)) }
-            }
+            } else { v.describe_name(words) }
             v.end(move at)
         }
     }

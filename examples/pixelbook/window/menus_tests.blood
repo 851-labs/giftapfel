@@ -26,20 +26,23 @@ fn Desk.choose(mut d: Desk, title: str) {
     d.wait(30)
 }
 
-test "behind the preview of an image the menu bar's commands do nothing, and work again after it" {
+test "the menu bar goes from section to section and hides the sidebar" {
     let d = Desk.make()
     let start = d.selected()
     d.choose("Next Section")
-    let second = d.selected()
-    assert second != start
-    d.say(.Live(.Images(.Show(kit.images.sample_landscapes()[0].clone()))))
-    d.wait(30)
-    d.choose("Previous Section")
-    d.choose("Toggle Sidebar")
-    d.press(.Char { ch: '[' }, ui.Mods { cmd: true })
-    assert d.selected() == second && d.s.chrome.shows_side()
-    d.press(.Escape)
-    d.wait(30)
+    assert d.selected() != start
     d.choose("Previous Section")
     assert d.selected() == start
+    d.choose("Toggle Sidebar")
+    assert !d.s.chrome.shows_side()
+}
+test "the window has the keys of its menus" {
+    let d = Desk.make()
+    let start = d.selected()
+    d.press(.Char { ch: ']' }, ui.Mods { cmd: true })
+    d.wait(30)
+    assert d.selected() != start
+    d.press(.Char { ch: 's' }, ui.Mods { cmd: true, ctrl: true })
+    d.wait(30)
+    assert !d.s.chrome.shows_side()
 }
