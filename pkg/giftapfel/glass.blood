@@ -19,7 +19,7 @@ priv fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
 
 /// The ink of what is on glass.
 pub fn glass_ink(look: ui.Look, enabled: bool = true) -> ui.Color {
-    ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if enabled { if look.dark { 0.92 } else { 0.85 } } else { 0.27 })
+    ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if enabled { 1.0 } else { 0.27 })
 }
 
 /// A symbol in a piece of glass, and what a click on it sends. `label` is what VoiceOver and the tip say.
@@ -60,7 +60,7 @@ pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem
         shine(mut v, ui.Rect.new(0.0, if n == 1 { 0.0 } else { 2.0 }, side, if n == 1 { GLASS } else { GLASS - 4.0 }), enabled && v.is_hovered(id), enabled && v.is_pressed(id), look)
         let c = v.open_col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center })
         let ink = if lit { look.colors.accent } else { glass_ink(look, enabled) }
-        v.system_symbol_styled("symbol", symbol, 24.0, 15.0, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
+        v.system_symbol_styled("symbol", symbol, 28.0, 17.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
         v.decorative()
         v.end(move c)
         v.end(move b)
