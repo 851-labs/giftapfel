@@ -7,13 +7,16 @@ enum { UI_CONTROL_SEGMENTS, UI_CONTROL_SWITCH, UI_CONTROL_CHECKBOX, UI_CONTROL_R
 // A slider's and a bar's ends in the wire (`STEPS` in native.blood).
 static const double UI_CONTROL_STEPS = 1000000.0;
 // Bits of `NativePane.tint` for a control (`PaneInst.of`).
-enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u };
+// One `AHEAD` is out of sight and may soon be in it.
+enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u, UI_CONTROL_AHEAD = 4u };
 
 // Holds the controls over the content (`panes.controls`), or the ones on glass (`panes.controls.glass`).
 @interface UiControlHost : NSView
 @property uint64_t shellHandle;
 @property bool onGlass;
 @property NSMutableDictionary<NSNumber *, NSView *> *controls;
+@property NSMutableDictionary<NSNumber *, NSView *> *spares; // Hidden ones, by the slot they last had.
+@property uint64_t turn;                 // Counts frames.
 @end
 
 // Cuts a control where it scrolls out of its room.
@@ -28,6 +31,7 @@ enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u };
 @property bool asked;                   // A person used it, and the app has yet to draw a frame.
 @property bool barred;                  // Something around it is disabled.
 @property bool focused;                 // It has the app's focus, and so the keyboard.
+@property uint64_t wantedAt;            // The last frame that had it, in sight or near.
 @property int holds;                    // AppKit is inside it, so it must stay as it is.
 - (void)used:(id)sender;
 @end
@@ -173,6 +177,7 @@ static UiControlHost *control_host(MacShell *s, uint64_t host, bool on_glass, bo
     h.wantsLayer = YES;
     h.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     h.controls = [NSMutableDictionary dictionary];
+    h.spares = [NSMutableDictionary dictionary];
     // Metal view, controls, blur and glass, controls on glass, then what Metal draws on glass.
     UiPaneHost *over = pane_host(s, true, on_glass);
     [root addSubview:h positioned:NSWindowAbove relativeTo:on_glass ? over : s->metal_view];
@@ -366,37 +371,89 @@ static UiControlBox *box_with_keys(NSWindow *win) {
     return [r isKindOfClass:NSView.class] ? control_box((NSView *)r) : nil;
 }
 
+// AppKit takes milliseconds to make a control and to take it down, which a page that scrolls has no time for. So one
+// that leaves is only hidden, and comes back for its own node or for one that looks like it.
+enum { UI_CONTROL_SPARES = 160 };
+static void turn_spinner(UiControlBox *box, bool on) {
+    if (![box.control isKindOfClass:NSProgressIndicator.class] || !((NSProgressIndicator *)box.control).indeterminate) return;
+    if (on) [(NSProgressIndicator *)box.control startAnimation:nil]; else [(NSProgressIndicator *)box.control stopAnimation:nil];
+}
+
+// How many of the bytes say what a control is and shows, apart from its label and titles.
+static uint64_t look_length(const uint8_t *words, uint64_t n) {
+    int parts = 0;
+    for (uint64_t i = 0; i < n; i++) if (words[i] == 0x1fu && ++parts == 5) return i;
+    return n;
+}
+static UiControlBox *spare_control(UiControlHost *h, uint32_t slot, const uint8_t *words, uint64_t n) {
+    UiControlBox *box = (UiControlBox *)h.spares[@(slot)];
+    uint64_t look = look_length(words, n);
+    if (!box && look < n) {
+        for (UiControlBox *b in h.spares.allValues) {
+            // One that is near is for its own node.
+            if (b.wantedAt + 1u >= h.turn || b.wanted.length <= look || memcmp(b.wanted.bytes, words, look + 1u) != 0) continue;
+            box = b;
+            break;
+        }
+    }
+    if (!box) return nil;
+    [h.spares removeObjectForKey:@(box.slot)];
+    box.slot = slot;
+    box.hidden = NO;
+    turn_spinner(box, true);
+    return box;
+}
+
+// Hides a control that left, and lets go of the one that nobody wanted for longest if there are too many.
+static void spare(UiControlHost *h, UiControlBox *box) {
+    turn_spinner(box, false);
+    box.hidden = YES;
+    h.spares[@(box.slot)] = box;
+    if (h.spares.count <= UI_CONTROL_SPARES) return;
+    UiControlBox *oldest = nil;
+    for (UiControlBox *b in h.spares.allValues) if (!oldest || b.wantedAt < oldest.wantedAt) oldest = b;
+    if (oldest.wantedAt == h.turn) return;
+    [h.spares removeObjectForKey:@(oldest.slot)];
+    [oldest removeFromSuperview];
+}
+
 static void drop_control(UiControlBox *box) {
     NSWindow *win = box.window;
     bool had_keys = win && box_with_keys(win) == box;
     UiControlHost *h = (UiControlHost *)box.superview;
     if (is_control_host(h) && h.controls[@(box.slot)] == box) [h.controls removeObjectForKey:@(box.slot)];
-    [box removeFromSuperview];
     if (had_keys) focus_content(win);
+    if (is_control_host(h) && box.control) spare(h, box); else [box removeFromSuperview];
 }
 
 // Begins a frame's controls: whatever `place_control` doesn't see until `end_controls` goes.
 static void begin_controls(MacShell *s, uint64_t host) {
     for (int glass = 0; glass < 2; glass++) {
-        for (UiControlBox *b in control_host(s, host, glass == 1, false).controls.allValues) { b.seen = false; b.focused = false; }
+        UiControlHost *h = control_host(s, host, glass == 1, false);
+        h.turn++;
+        for (UiControlBox *b in h.controls.allValues) { b.seen = false; b.focused = false; }
     }
 }
 
-static void place_control(MacShell *s, uint64_t host, const NativePane *p, const uint8_t *words, uint64_t words_n, CGFloat sc) {
+static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane *p, const uint8_t *words, uint64_t words_n, CGFloat sc) {
     bool on_glass = (p->slot >> 24) == UI_PANE_CONTROL_ON_GLASS;
     uint32_t slot = (UI_PANE_CONTROL << 24) | (p->slot & 0xFFFFFFu);
     UiControlHost *h = control_host(s, host, on_glass, true);
     UiControlBox *box = (UiControlBox *)h.controls[@(slot)];
     if (!box) {
-        if (p->words_len == 0u) return;
-        box = [[UiControlBox alloc] initWithFrame:NSZeroRect];
-        box.wantsLayer = YES;
-        box.shellHandle = host;
-        box.slot = slot;
+        if (p->words_len == 0u || (uint64_t)p->words_at + p->words_len > words_n) return nil;
+        box = spare_control(h, slot, words + p->words_at, p->words_len);
+        if (!box) {
+            box = [[UiControlBox alloc] initWithFrame:NSZeroRect];
+            box.wantsLayer = YES;
+            box.shellHandle = host;
+            box.slot = slot;
+            [h addSubview:box];
+        }
         h.controls[@(slot)] = box;
-        [h addSubview:box];
     }
     box.seen = true;
+    box.wantedAt = h.turn;
     box.asked = false;
     box.focused = (p->tint & UI_CONTROL_FOCUSED) != 0u;
     bool barred = (p->tint & UI_CONTROL_BARRED) != 0u;
@@ -427,6 +484,34 @@ static void place_control(MacShell *s, uint64_t host, const NativePane *p, const
     if (!NSEqualRects(box.control.frame, inside)) box.control.frame = inside;
     CGFloat alpha = clamp01(p->alpha);
     if (box.alphaValue != alpha) box.alphaValue = alpha;
+    return box;
+}
+
+// How far out of sight a control is.
+static CGFloat control_distance(const NativePane *p) {
+    CGFloat y = MAX(p->clip_y - (p->y + p->h), p->y - (p->clip_y + p->clip_h)), x = MAX(p->clip_x - (p->x + p->w), p->x - (p->clip_x + p->clip_w));
+    return MAX(x, y);
+}
+
+// Makes the nearest control that isn't there yet, one in a frame, so that a page that scrolls has no frame with a row of
+// new ones in it.
+static void prepare_control(MacShell *s, uint64_t host, const NativePane *panes, uint64_t count, const uint8_t *words, uint64_t words_n, CGFloat sc) {
+    const NativePane *next = NULL;
+    for (uint64_t i = 0; i < count; i++) {
+        const NativePane *p = &panes[i];
+        uint32_t kind = p->slot >> 24;
+        if ((kind != UI_PANE_CONTROL && kind != UI_PANE_CONTROL_ON_GLASS) || !(p->tint & UI_CONTROL_AHEAD)) continue;
+        UiControlHost *h = control_host(s, host, kind == UI_PANE_CONTROL_ON_GLASS, false);
+        NSNumber *slot = @((UI_PANE_CONTROL << 24) | (p->slot & 0xFFFFFFu));
+        UiControlBox *there = (UiControlBox *)h.spares[slot];
+        if (there) there.wantedAt = h.turn;
+        else if (!h.controls[slot] && p->words_len > 0u && (!next || control_distance(p) < control_distance(next))) next = p;
+    }
+    UiControlBox *box = next ? place_control(s, host, next, words, words_n, sc) : nil;
+    if (!box) return;
+    [box layoutSubtreeIfNeeded];
+    box.seen = false;
+    drop_control(box);
 }
 
 static void end_controls(MacShell *s, uint64_t host) {

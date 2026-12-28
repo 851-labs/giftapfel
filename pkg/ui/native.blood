@@ -19,9 +19,11 @@ pub struct PaneInst {
 const BAR: u32 = 6
 const CONTROL: u32 = 7
 const CONTROL_ON_GLASS: u32 = 8
-/// Bits of a control's `PaneInst.tint`: `UI_CONTROL_FOCUSED` and `UI_CONTROL_BARRED` in C.
+/// Bits of a control's `PaneInst.tint`: `UI_CONTROL_FOCUSED` and so on in C.
 const FOCUSED: u32 = 1
 const BARRED: u32 = 2
+/// It is out of sight and may soon be in it (`UI_CONTROL_AHEAD`).
+const AHEAD: u32 = 4
 
 /// A person used the native control in slot `a`: `b` is what it shows now (`ui.Input.Control`). `UI_EV_CONTROL` in C.
 pub const EV_CONTROL: u32 = 25u32
@@ -88,9 +90,12 @@ fn place_panes(sh: ui.Window, all: [SurfacePlacement], words: [u8], focus: u32) 
     if host == 0u64 || (all.len == 0u64 && !sh.core.pending_onscreen.sync_surfaces) { return }
     let panes: Vec<PaneInst> = Vec.with_capacity<PaneInst>(all.len)
     for p in all {
-        if !p.visible || !is_pane(p.slot_id) { continue }
+        if !is_pane(p.slot_id) { continue }
+        // AppKit takes long to make a control, so the host hears of those that a scroll will bring.
+        let ahead = !p.visible && is_control(p.slot_id) && p.alpha > 0.0 && p.rect.w > 0.0 && p.rect.h > 0.0
+        if !p.visible && !ahead { continue }
         let one = PaneInst.of(p)
-        if focus != 0 && p.slot_id == focus { one.tint = one.tint | FOCUSED }
+        if ahead { one.tint = one.tint | AHEAD } else if focus != 0 && p.slot_id == focus { one.tint = one.tint | FOCUSED }
         panes.push(one)
     }
     let _ = ui.WindowHost.place_panes(host, panes.view_of(), words)

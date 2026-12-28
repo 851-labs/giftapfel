@@ -305,7 +305,10 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
             const NativePane *p = &panes[i];
             uint32_t kind = p->slot >> 24;
             if (kind < UI_PANE_SIDEBAR || kind > UI_PANE_CONTROL_ON_GLASS || !(p->w > 0.0f) || !(p->h > 0.0f)) continue;
-            if (kind == UI_PANE_CONTROL || kind == UI_PANE_CONTROL_ON_GLASS) { place_control(s, host, p, words, words_n, sc); continue; }
+            if (kind == UI_PANE_CONTROL || kind == UI_PANE_CONTROL_ON_GLASS) {
+                if (!(p->tint & UI_CONTROL_AHEAD)) (void)place_control(s, host, p, words, words_n, sc);
+                continue;
+            }
             bool bar = kind == UI_PANE_BAR;
             int side = bar || kind == UI_PANE_GLASS || kind == UI_PANE_GLASS_CLEAR;
             UiPaneHost *h = sides[side] ? sides[side] : (sides[side] = pane_host(s, side == 1, true));
@@ -361,6 +364,7 @@ uint64_t blood_ui_place_panes(uint64_t host, const NativePane *panes, uint64_t c
             if (h) [h layoutSubtreeIfNeeded];
         }
         end_controls(s, host);
+        prepare_control(s, host, panes, count, words, words_n, sc);
         // The opaque backing ends where a material begins, or the desktop could not show through.
         s->pane_left = left;
         s->pane_right = root.bounds.size.width - right;

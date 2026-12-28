@@ -94,6 +94,42 @@ static void test_words(void) {
     CHECK(box(2) == nil);
 }
 
+static void test_spares(void) {
+    const char *wifi = "1|0|1|2|1|Wi-Fi", *off = "1|0|0|2|1|Bluetooth", *on = "1|0|1|2|1|AirDrop";
+    control(CONTROL | 2u, 20, 140, 54, 24, wifi);
+    control(CONTROL | 3u, 20, 180, 16, 16, "10|0|-1|2|1|Busy");
+    show();
+    NSView *first = box(2), *busy = box(3);
+    show();
+    CHECK(first.hidden && busy.hidden && box(2) == nil, "what left is hidden");
+    CHECK(![under(40, 150) isDescendantOf:first], "a control that left took a click");
+    // It is the same one that comes back, and one that looks otherwise is not taken for another node.
+    control(CONTROL | 2u, 20, 140, 54, 24, wifi);
+    control(CONTROL | 9u, 20, 220, 54, 24, off);
+    show();
+    CHECK(box(2) == first && !first.hidden && box(9) != first);
+    show();
+    // One that looks the same is, and says who it is now.
+    control(CONTROL | 12u, 20, 140, 54, 24, on);
+    show();
+    CHECK(box(12) == first && box(12).slot == (CONTROL | 12u) && [what(12).accessibilityLabel isEqualToString:@"AirDrop"]);
+    [box(12) used:what(12)];
+    take(UI_EV_CONTROL);
+    CHECK(g_count == 1u && (uint32_t)g_got[0].a == (CONTROL | 12u));
+    show();
+    // What a scroll will bring is made before it is in sight, the nearest first and one in a frame.
+    for (int frame = 0; frame < 2; frame++) {
+        for (uint32_t i = 0; i < 2; i++) {
+            NativePane *p = control(CONTROL | (21u - i), 20, 900 - 100 * (float)i, 100, 24, "7|0|0|2|1|Later");
+            p->tint = 4u;
+            p->clip_w = 600; p->clip_h = 400;
+        }
+        show();
+        UiControlHost *h = (UiControlHost *)first.superview;
+        CHECK(h.spares[@(CONTROL | 20u)].hidden && (h.spares[@(CONTROL | 21u)] != nil) == (frame == 1) && box(20) == nil);
+    }
+}
+
 static void test_use(void) {
     control(CONTROL | 2u, 20, 140, 54, 24, "1|0|0|2|1|Wi-Fi");
     show();
@@ -160,7 +196,7 @@ static void test_scroll(void) {
     }
     CHECK(box(1) == nil);
     take(UI_EV_CONTROL);
-    CHECK(was == nil, "the control that went is kept");
+    CHECK(was.hidden, "the control that went is still in sight");
     scrolled(100); show();
     CHECK([((NSButton *)what(1)).title isEqualToString:@"Row"] && NSHeight(box(1).frame) == 24 && !box(1).clipsToBounds);
 }
@@ -195,7 +231,7 @@ static void test_held(void) {
     CHECK(box(3) == b && b.window != nil, "AppKit is still in it");
     mouse(NSEventTypeLeftMouseUp, 120, 178);
     take(UI_EV_CONTROL);
-    CHECK(b.holds == 0 && box(3) == nil && b.superview == nil);
+    CHECK(b.holds == 0 && box(3) == nil && b.hidden);
 }
 
 static void focus(uint32_t id) {
@@ -246,6 +282,7 @@ int main(void) {
     @autoreleasepool {
         start();
         test_words();
+        test_spares();
         test_use();
         test_order();
         test_scroll();
