@@ -218,12 +218,21 @@ pub struct ControlLook {
     arrows: u32 = 0
     /// The parts, or with bit 0 the button, whose symbol has the accent color.
     lit: u32 = 0
+    /// The color of a slider's filled part, of `.Default` and `.GlassDefault` buttons, and of the symbol and title of others.
+    tint: Option<ui.Color> = .None
+    /// The words of a symbol stand beside it on a button, instead of being only for VoiceOver and the tip.
+    titled: bool = false
+    /// The points of the symbol on a button, if they aren't those of its size.
+    symbol: Option<f32> = .None
+    /// Its height, for `.Flat` and `.Glass` buttons. The others have only those of AppKit.
+    h: Option<f32> = .None
     /// Its width. Without one it is as wide as AppKit makes it, and a slider or a bar fills its room.
     w: Option<f32> = .None
 }
 
-/// A push button of AppKit: a gray one, the default one in the accent color, a dangerous one, or a piece of glass.
-@derive(Copy, Eq) pub enum PushKind { Gray, Default, Danger, Glass, GlassDefault }
+/// A push button of AppKit: a gray one, the default one in the accent color, a dangerous one, a piece of glass, or a flat
+/// one that shows its button only under the pointer. Flat and glass ones with only a symbol are round.
+@derive(Copy, Eq) pub enum PushKind { Gray, Default, Danger, Glass, GlassDefault, Flat }
 
 /// Whether a segmented control chooses one of its parts, or only sends which was pressed. In `native_toggles` each is
 /// on or off by itself.
@@ -254,7 +263,7 @@ priv fn View.native<Msg>(
     let size: u32 = match look.size { .Mini => 0, .Small => 1, .Regular => 2, .Large => 3, .ExtraLarge => 4 }
     let flags: u64 = (if look.enabled { 1 } else { 0 }) | (if v.rtl() { 2 } else { 0 }) | ((look.off & 0x7FFFFFFF).to_u64() << 2)
         | ((look.lit & 0xFFFFFF).to_u64() << 33)
-    let wire = "${kind.code()}${SEP}${how}${SEP}${value}${SEP}${size}${SEP}${flags}${SEP}${label}${words}"
+    let wire = "${kind.code()}${SEP}${how}${SEP}${value}${SEP}${size}${look.more()}${SEP}${flags}${SEP}${label}${words}"
     // Controls have 24 bits for their number, which is enough to take the node's.
     let bits = v.scope_id().child(key).bits
     let id = ((bits ^ (bits >> 24) ^ (bits >> 48)) & 0xFFFFFF).to_u32()
@@ -270,6 +279,19 @@ priv fn View.native<Msg>(
     // AppKit tells VoiceOver about it.
     v.decorative()
     if !look.enabled { v.describe(ui.DISABLED, "") }
+}
+
+/// What of a look comes after the size, if anything: points, color and whether it is titled.
+priv fn ControlLook.more(k: ui.ControlLook) -> str {
+    if k.tint is .None && k.symbol is .None && !k.titled { return "" }
+    let color: i64 = match k.tint { .Some(c) => color_bits(c, true), .None => 0 }
+    ",${k.symbol ?? 0.0},${color},${if k.titled { "1" } else { "0" }}"
+}
+
+/// 0xRRGGBBAA in sRGB.
+priv fn color_bits(c: ui.Color, see_through: bool) -> i64 {
+    let a = if see_through { (ui.clamp01(c.alpha()) * 255.0 + 0.5).to_i64() } else { 255 }
+    (ui.linear_to_srgb_u8(c.r).to_i64() << 24) | (ui.linear_to_srgb_u8(c.g).to_i64() << 16) | (ui.linear_to_srgb_u8(c.b).to_i64() << 8) | a
 }
 
 priv fn ControlLook.width(k: ui.ControlLook, own: f32) -> ui.Sizing { .Fixed(k.w ?? own) }
@@ -437,14 +459,20 @@ pub fn View.native_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: 
 }
 
 priv fn View.declare_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, kind: ui.PushKind, look: ui.ControlLook) {
-    let how: u64 = match kind { .Gray => 0, .Default => 1, .Danger => 2, .Glass => 3, .GlassDefault => 4 }
-    let h = look.size.height()
-    if look.menus & 1 == 1 {
-        let arrow = look.arrows & 1 == 1
-        let own = if label.starts_with("sf:") { if arrow { h * 4.0 / 3.0 } else { h } } else { v.control_text(label, look) + if arrow { h * 2.0 } else { h } }
-        v.native(key, label, .Pulldown, if arrow { 2 } else { 3 }, 0, look, look.width(own), h, "")
+    let free = kind is .Flat | .Glass | .GlassDefault
+    let h = if free { look.h ?? look.size.height() } else { look.size.height() }
+    let (opens, arrow) = (look.menus & 1 == 1, look.menus & look.arrows & 1 == 1)
+    let own = if label.starts_with("sf:") && !look.titled { if arrow { h * 4.0 / 3.0 } else { h } } else {
+        let symbol = label.starts_with("sf:")
+        let words = if symbol { label[(std.text.find(label, " ") ?? 2) + 1..] } else { label }
+        v.control_text(words, look) + h + (if symbol { (look.symbol ?? look.size.points()) + 6.0 } else { 0.0 }) + if arrow { h } else { 0.0 }
+    }
+    if opens {
+        let style: u64 = match kind { .Flat => 4, .Glass | .GlassDefault => 6, _ => 2 }
+        v.native(key, label, .Pulldown, style + if arrow { 0 } else { 1 }, 0, look, look.width(own), h, "")
     } else {
-        v.native(key, label, .Push, how, 0, look, look.width(if label.starts_with("sf:") { h } else { v.control_text(label, look) + h }), h, "")
+        let how: u64 = match kind { .Gray => 0, .Default => 1, .Danger => 2, .Glass => 3, .GlassDefault => 4, .Flat => 5 }
+        v.native(key, label, .Push, how, 0, look, look.width(own), h, "")
     }
 }
 
@@ -508,10 +536,7 @@ pub fn View.native_color<Msg>(
 ) {
     let h = look.size.height()
     let how: u64 = match well { .Plain => 0, .Minimal => 1, .Expanded => 2 }
-    let a = if see_through { (ui.clamp01(color.alpha()) * 255.0 + 0.5).to_i64() } else { 255 }
-    let bits = (ui.linear_to_srgb_u8(color.r).to_i64() << 24) | (ui.linear_to_srgb_u8(color.g).to_i64() << 16)
-        | (ui.linear_to_srgb_u8(color.b).to_i64() << 8) | a
-    v.native(key, label, .Color, how | (if see_through { 4 } else { 0 }), bits, look, look.width(if well is .Expanded { h * 3.0 } else { h * 2.0 }), h, "")
+    v.native(key, label, .Color, how | (if see_through { 4 } else { 0 }), color_bits(color, see_through), look, look.width(if well is .Expanded { h * 3.0 } else { h * 2.0 }), h, "")
     v.on_input { move e => if used(e) is .Some(x) {
         let c = (x & 0xFFFFFFFF).to_u32()
         .Send(send(ui.Color.from_rgb(c >> 8, (c & 0xFF).to_f32() / 255.0)))

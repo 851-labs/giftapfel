@@ -438,6 +438,38 @@ static void test_colors(void) {
     show();
 }
 
+// ---- Buttons without a bezel, and colors
+
+static void looks(int on) {
+    char words[160];
+    snprintf(words, sizeof words, "7|5|0|3,15,4280435967,0|%d|sf:play.fill Play", on);  // 0xFF2244FF
+    control(CONTROL | 1u, 20, 100, 34, 34, words);
+    control(CONTROL | 2u, 60, 100, 90, 28, "7|1|0|3,0,4280435967,1|1|sf:play.fill Play");
+    control(CONTROL | 3u, 160, 100, 100, 16, "4|0|500000|2,0,4280435967,0|1|Volume");
+    control(CONTROL | 4u, 270, 100, 30, 30, "6|5|0|3,14,0,0|1|sf:ellipsis More");
+    show();
+}
+static void test_looks(void) {
+    looks(1);
+    NSButton *flat = (NSButton *)what(1), *red = (NSButton *)what(2);
+    NSSlider *line = (NSSlider *)what(3);
+    NSPopUpButton *more = (NSPopUpButton *)what(4);
+    CHECK(flat.showsBorderOnlyWhileMouseInside && flat.bezelStyle == NSBezelStyleAccessoryBar && flat.title.length == 0 && flat.image != nil);
+    CHECK([flat.toolTip isEqualToString:@"Play"] && NSHeight(flat.superview.frame) == 34);
+    CHECK([red.title isEqualToString:@"Play"] && red.image && red.imagePosition == NSImageLeading && bits_of(red.bezelColor) == 0xFF2244FFu, "%x", bits_of(red.bezelColor));
+    CHECK(bits_of(line.trackFillColor) == 0xFF2244FFu);
+    CHECK(more.showsBorderOnlyWhileMouseInside && ((NSPopUpButtonCell *)more.cell).arrowPosition == NSPopUpNoArrow && [more.itemArray[0] image]);
+    // A color gets faint with its button.
+    NSImage *was = flat.image;
+    looks(0);
+    CHECK(!flat.enabled && flat.image != was);
+    // Without a color the slider has the Mac's again.
+    control(CONTROL | 3u, 160, 100, 100, 16, "4|0|500000|2|1|Volume");
+    show();
+    CHECK(((NSSlider *)what(3)).trackFillColor == nil);
+    show();
+}
+
 // ---- Menus of the app under native buttons
 
 // What the last menu had when it was about to open. It never does here: the test chooses an item, or none, and closes it.
@@ -574,6 +606,7 @@ int main(void) {
         test_search();
         test_dates();
         test_colors();
+        test_looks();
         test_app_menus();
         test_toolbar();
         blood_ui_close(g_host);

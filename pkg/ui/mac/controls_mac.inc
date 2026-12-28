@@ -39,6 +39,7 @@ static void focus_content(NSWindow *win);
 @property NSString *said;               // The text of a search field that the app knows.
 @property bool claims;                  // It took the keyboard, and the app hasn't heard of it yet.
 @property NSInteger lit;                // The parts whose symbol has the accent color.
+@property NSString *size;               // Its size and look, as the words have them.
 @property CGFloat fitted;               // The width that its segments share, or 0.
 @property uint64_t wantedAt;            // The last frame that had it, in sight or near.
 @property int holds;                    // AppKit is inside it, so it must stay as it is.
@@ -377,6 +378,11 @@ static UiControlHost *control_host(MacShell *s, uint64_t host, bool on_glass, bo
 }
 
 static NSColor *pane_tint(uint32_t c);
+// A button that shows only its symbol or title, until the pointer is over it.
+static void make_flat(NSButton *b) {
+    b.bezelStyle = NSBezelStyleAccessoryBar;
+    b.showsBorderOnlyWhileMouseInside = YES;
+}
 static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     NSControl *c = nil;
     SEL act = @selector(used:);
@@ -402,14 +408,16 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     case UI_CONTROL_POPUP: case UI_CONTROL_PULLDOWN: {
         UiPopup *b = [[UiPopup alloc] initWithFrame:NSZeroRect pullsDown:kind == UI_CONTROL_PULLDOWN];
         if (how >= 2) {
-            // Its menu is the app's, and it shows a symbol: the first item. 3 is one without an arrow.
+            // Its menu is the app's, and it shows a symbol: the first item. Odd ones have no arrow, 4 and 5 are flat, and 6
+            // and 7 of glass.
             UiAskedMenu *m = [[UiAskedMenu alloc] initWithTitle:@""];
             m.box = target;
             m.delegate = m;
             [m addItemWithTitle:@"" action:NULL keyEquivalent:@""];
             b.menu = m;
             b.altersStateOfSelectedItem = NO;
-            if (how == 3) ((NSPopUpButtonCell *)b.cell).arrowPosition = NSPopUpNoArrow;
+            if (how == 4 || how == 5) make_flat(b);
+            if (how & 1) ((NSPopUpButtonCell *)b.cell).arrowPosition = NSPopUpNoArrow;
         }
         if (how == 1) {
             // As in a row of a form: only the words, at the end of their room.
@@ -421,7 +429,8 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     }
     case UI_CONTROL_PUSH: {
         UiPush *b = [UiPush buttonWithTitle:@"" target:nil action:NULL];
-        if (how >= 3) { if (@available(macOS 26.0, *)) b.bezelStyle = NSBezelStyleGlass; }
+        if (how == 3 || how == 4) { if (@available(macOS 26.0, *)) b.bezelStyle = NSBezelStyleGlass; }
+        if (how == 5) make_flat(b);
         // AppKit gives the accent color to the button that has Return, but the key itself is the app's.
         if (how == 1 || how == 4) b.bezelColor = NSColor.controlAccentColor;
         if (how == 2) b.hasDestructiveAction = YES;
@@ -494,7 +503,7 @@ static NSString *spoken_title(NSString *title) {
 static bool wants_glass(NSInteger kind, NSInteger how) {
     if (glass_fallback_forced()) return false;
     if (kind == UI_CONTROL_SEGMENTS) return true;
-    return has_toolbar_look() && (kind == UI_CONTROL_SEARCH || ((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && how != 1) || (kind == UI_CONTROL_PUSH && how == 3));
+    return has_toolbar_look() && (kind == UI_CONTROL_SEARCH || ((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && (how == 0 || how >= 6)) || (kind == UI_CONTROL_PUSH && how == 3));
 }
 
 // Without the look of a toolbar, segments have the role of tabs: AppKit then draws them with plain light instead of the
@@ -529,8 +538,37 @@ static NSImage *control_symbol(NSString *title, CGFloat points) {
 // titles, as `View.native` wrote them. The flags from 4 on are parts of segments that are off, and those from bit 33 on
 // parts whose symbol has the accent color.
 static bool lit_part(NSInteger flags, NSUInteger i) { return i < 24 && (flags >> (33 + i)) & 1; }
-static NSImage *lit_symbol(NSImage *image) {
-    return [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPaletteColors:@[NSColor.controlAccentColor]]];
+static NSImage *colored_symbol(NSImage *image, NSColor *color) {
+    if (!color || !image) return image;
+    // A configuration replaces the one before, which has the size.
+    NSImageSymbolConfiguration *paint = [NSImageSymbolConfiguration configurationWithPaletteColors:@[color]], *was = image.symbolConfiguration;
+    return [image imageWithSymbolConfiguration:was ? [was configurationByApplyingConfiguration:paint] : paint];
+}
+
+// The size of a control may have more after it: the points of its symbol, its color, and whether the words of a symbol
+// stand beside it.
+typedef struct { CGFloat points; uint32_t color; bool titled; } UiButtonLook;
+static UiButtonLook button_look(NSString *size) {
+    NSArray<NSString *> *all = [size componentsSeparatedByString:@","];
+    if (all.count < 4) return (UiButtonLook){ 0 };
+    return (UiButtonLook){ .points = all[1].doubleValue, .color = (uint32_t)all[2].longLongValue, .titled = all[3].boolValue };
+}
+
+// Gives a button its symbol and title. `item` is the one that a pull-down button shows.
+static void dress_button(NSButton *b, NSMenuItem *item, NSString *title, UiButtonLook look, NSColor *color, CGFloat points, bool round) {
+    NSImage *image = control_symbol(title, look.points > 0 ? look.points : points);
+    NSString *words = !image ? title : look.titled ? spoken_title(title) : @"";
+    // A color by itself doesn't get faint when the button is off.
+    if (color && !b.enabled) color = [color colorWithAlphaComponent:0.35 * color.alphaComponent];
+    image = colored_symbol(image, color);
+    if (item) { item.title = words; item.image = image; } else { b.title = words; b.image = image; }
+    if (color && words.length > 0) {
+        NSAttributedString *colored = [[NSAttributedString alloc] initWithString:words attributes:@{ NSForegroundColorAttributeName: color, NSFontAttributeName: b.font }];
+        if (item) item.attributedTitle = colored; else b.attributedTitle = colored;
+    }
+    b.imagePosition = !image ? NSNoImage : words.length > 0 ? NSImageLeading : NSImageOnly;
+    b.toolTip = image && words.length == 0 ? spoken_title(title) : nil;
+    if (@available(macOS 26.0, *)) b.borderShape = round && image && words.length == 0 ? NSControlBorderShapeCircle : NSControlBorderShapeAutomatic;
 }
 static void show_words(UiControlBox *box) {
     NSArray<NSString *> *w = [[[NSString alloc] initWithData:box.wanted encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\x1f"];
@@ -539,6 +577,8 @@ static void show_words(UiControlBox *box) {
     NSInteger kind = w[0].integerValue, all = w[1].integerValue, how = all & 0xFF, flags = w[4].integerValue;
     // The size of what stands on a toolbar.
     bool in_bar = w[3].integerValue == 4 && ((UiControlHost *)box.superview).onGlass && wants_glass(kind, how);
+    // A pull-down button has no glass of its own anywhere.
+    in_bar = in_bar || (kind == UI_CONTROL_PULLDOWN && how >= 6 && wants_glass(kind, how));
     bool fresh = !box.control || box.kind != kind || box.how != all || in_bar != (box.glass != nil);
     if (fresh) {
         if (box.holds > 0) return;
@@ -574,13 +614,16 @@ static void show_words(UiControlBox *box) {
         return;
     }
     NSControl *c = (NSControl *)box.control;
+    bool enabled = (flags & 1) && !box.barred, turned = c.enabled != enabled;
+    if (turned) c.enabled = enabled;
+    UiButtonLook look = button_look(w[3]);
+    NSColor *color = pane_tint(look.color) ?: (lit_part(flags, 0) && kind != UI_CONTROL_SEGMENTS ? NSColor.controlAccentColor : nil);
+    CGFloat symbol_points = !in_bar ? points : has_toolbar_look() ? 0 : 17;
     bool resized = fresh || c.controlSize != size;
-    bool retitled = !waits && (resized || ![box.texts isEqualToArray:texts] || box.lit != flags >> 33);
+    bool retitled = !waits && (resized || ![box.texts isEqualToArray:texts] || box.lit != flags >> 33 || ![box.size isEqualToString:w[3]] || (turned && color));
     if (c.controlSize != size) c.controlSize = size;
     if (resized && kind != UI_CONTROL_SWITCH && kind != UI_CONTROL_SLIDER && kind != UI_CONTROL_STEPPER && kind != UI_CONTROL_COLOR && kind != UI_CONTROL_CALENDAR) c.font = [NSFont systemFontOfSize:points];
-    if (retitled) { box.texts = texts; box.lit = flags >> 33; }
-    bool enabled = (flags & 1) && !box.barred;
-    if (c.enabled != enabled) c.enabled = enabled;
+    if (retitled) { box.texts = texts; box.lit = flags >> 33; box.size = w[3]; }
     if (retitled) c.accessibilityLabel = spoken_title(w[5]);
     switch (kind) {
     case UI_CONTROL_SEGMENTS: {
@@ -592,7 +635,7 @@ static void show_words(UiControlBox *box) {
             for (NSUInteger i = 0; i < titles.count; i++) {
                 NSImage *image = control_symbol(titles[i], !in_bar ? points : has_toolbar_look() ? 0 : 17);
                 bool symbol = [titles[i] hasPrefix:@"sf:"], menu = i < 24 && (all >> (i + 8)) & 1;
-                if (lit_part(flags, i)) image = lit_symbol(image);
+                if (lit_part(flags, i)) image = colored_symbol(image, NSColor.controlAccentColor);
                 [s setLabel:symbol ? @"" : titles[i] forSegment:(NSInteger)i];
                 [s setImage:image forSegment:(NSInteger)i];
                 [s setToolTip:symbol ? spoken_title(titles[i]) : nil forSegment:(NSInteger)i];
@@ -632,18 +675,12 @@ static void show_words(UiControlBox *box) {
     }
     case UI_CONTROL_SLIDER:
         if (!waits) c.doubleValue = value / UI_CONTROL_STEPS;
+        if (retitled) ((NSSlider *)c).trackFillColor = color;
         break;
     case UI_CONTROL_POPUP: case UI_CONTROL_PULLDOWN: {
         NSPopUpButton *b = (NSPopUpButton *)c;
         if (how >= 2) {
-            if (!retitled) break;
-            NSImage *image = control_symbol(w[5], !in_bar ? points : has_toolbar_look() ? 0 : 17);
-            NSMenuItem *own = [b.menu itemAtIndex:0];
-            own.title = image ? @"" : w[5];
-            own.image = image;
-            b.imagePosition = image ? NSImageOnly : NSNoImage;
-            b.contentTintColor = lit_part(flags, 0) ? NSColor.controlAccentColor : nil;
-            b.toolTip = image ? spoken_title(w[5]) : nil;
+            if (retitled) dress_button(b, [b.menu itemAtIndex:0], w[5], look, color, symbol_points, !in_bar && how >= 4 && (how & 1));
             break;
         }
         if (retitled) {
@@ -682,12 +719,10 @@ static void show_words(UiControlBox *box) {
     case UI_CONTROL_PUSH:
         if (retitled) {
             NSButton *b = (NSButton *)c;
-            NSImage *image = control_symbol(w[5], !in_bar ? points : has_toolbar_look() ? 0 : 17);
-            b.title = image ? @"" : w[5];
-            b.image = image;
-            if (image) b.imagePosition = NSImageOnly;
-            b.contentTintColor = lit_part(flags, 0) ? NSColor.controlAccentColor : nil;
-            b.toolTip = image ? spoken_title(w[5]) : nil;
+            // The color of the default button is around its title.
+            bool filled = how == 1 || how == 4;
+            if (filled) b.bezelColor = color ?: NSColor.controlAccentColor;
+            dress_button(b, nil, w[5], look, filled ? nil : color, symbol_points, !in_bar && how >= 3);
         }
         break;
     default: break;
