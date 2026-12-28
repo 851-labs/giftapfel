@@ -103,6 +103,20 @@ static void test_words(void) {
     CHECK(box(2) == nil);
 }
 
+// Each press says the same. A group of one part is a push button, and 1 would be its second part.
+static void test_presses(void) {
+    control(CONTROL | 1u, 20, 100, 60, 36, "7|3|0|4|1|Add");
+    show();
+    for (int press = 0; press < 3; press++) {
+        [(NSButton *)what(1) performClick:nil];
+        take(UI_EV_CONTROL);
+        CHECK(g_count == 1u && (uint32_t)g_got[0].a == (CONTROL | 1u) && g_got[0].b == 0u, "a press sent something else");
+        control(CONTROL | 1u, 20, 100, 60, 36, "7|3|0|4|1|Add");
+        show();
+    }
+    show();
+}
+
 static void test_spares(void) {
     const char *wifi = "1|0|1|2|1|Wi-Fi", *off = "1|0|0|2|1|Bluetooth", *on = "1|0|1|2|1|AirDrop";
     control(CONTROL | 2u, 20, 140, 54, 24, wifi);
@@ -625,6 +639,7 @@ int main(void) {
     @autoreleasepool {
         start();
         test_words();
+    test_presses();
         test_spares();
         test_use();
         test_order();

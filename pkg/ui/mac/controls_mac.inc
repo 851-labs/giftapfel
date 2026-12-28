@@ -277,6 +277,9 @@ static void asked_menu_lights(NSMenu *menu, NSMenuItem *item);
     else if ([sender isKindOfClass:NSPopUpButton.class]) {
         NSPopUpButton *b = sender;
         value = b.pullsDown ? b.indexOfSelectedItem - 1 : b.indexOfSelectedItem;
+    } else if (self.kind == UI_CONTROL_PUSH) {
+        // It has nothing to say but that it was pressed. AppKit turns its state over with each press all the same.
+        ((NSButton *)sender).state = NSControlStateValueOff;
     } else if ([sender isKindOfClass:NSButton.class]) value = ((NSButton *)sender).state == NSControlStateValueOn;
     else if ([sender isKindOfClass:NSStepper.class]) {
         NSStepper *s = sender;
