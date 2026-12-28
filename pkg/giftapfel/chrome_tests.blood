@@ -1,0 +1,70 @@
+namespace giftapfel
+
+const MS: u64 = 1_000_000
+
+test "a window begins at rest, whatever is under its bar" {
+    let b = BarFade {}
+    b.see(false, true, 1000 * MS)
+    assert(!b.busy(1000 * MS))
+    assert(b.blur.at(1000 * MS) == 1.0 && b.face.at(1000 * MS) == 1.0)
+}
+
+test "content under the bar brings the blur in sooner than the pointer brings the tint" {
+    let (hovered, scrolled) = (BarFade {}, BarFade {})
+    hovered.see(false, false, 0)
+    scrolled.see(false, false, 0)
+    hovered.see(true, false, 1000 * MS)
+    scrolled.see(false, true, 1000 * MS)
+    assert(scrolled.face.at(1080 * MS) > hovered.face.at(1080 * MS))
+    assert(!scrolled.busy(1150 * MS) && hovered.busy(1150 * MS))
+    // The pointer alone has nothing to blur.
+    assert(hovered.blur.at(2000 * MS) == 0.0)
+}
+
+test "a fade that turns around goes on from what shows" {
+    let b = BarFade {}
+    b.see(false, false, 0)
+    b.see(true, false, 1000 * MS)
+    let shown = b.face.at(1100 * MS)
+    assert(shown > 0.0 && shown < 1.0)
+    b.see(false, false, 1100 * MS)
+    assert((b.face.at(1100 * MS) - shown).abs() < 0.02)
+    assert(b.face.at(1500 * MS) == 0.0)
+}
+
+test "the tint stays while the pointer leaves a bar that has content under it" {
+    let b = BarFade {}
+    b.see(true, true, 0)
+    b.see(false, true, 1000 * MS)
+    assert(!b.busy(1000 * MS) && b.face.at(1010 * MS) == 1.0)
+}
+
+test "a pane that turns around slides back from where it is" {
+    let s = Slide.at_rest(Widths { left: 220.0 })
+    s.go(Widths {}, 1000 * MS)
+    let on_its_way = s.at(1060 * MS).left
+    assert(on_its_way > 0.0 && on_its_way < 220.0)
+    s.go(Widths { left: 220.0 }, 1060 * MS)
+    assert(s.at(1060 * MS).left >= on_its_way && s.at(1060 * MS).left < 220.0)
+    assert(s.at(2000 * MS).left == 220.0)
+}
+
+test "a small window narrows its inspector, then does without it, then without its sidebar" {
+    let c = Chrome.new(Panes { inspector_open: true })
+    let open = Widths { left: 220.0, right: 260.0 }
+    assert(c.fit(open, 600.0) == (220.0, 260.0))
+    assert(c.fit(open, 450.0) == (220.0, 230.0))
+    assert(c.fit(open, 400.0) == (220.0, 0.0))
+    assert(c.fit(open, 100.0) == (0.0, 0.0))
+}
+
+test "a divider follows the hand to its limits, from either side" {
+    let d = Divider {}
+    assert(d.on(.Drag { x: 300.0, dir: 1.0, min: 180.0, max: 340.0 }) is .None)
+    let _ = d.on(.Take { x: 220.0, w: 220.0 })
+    assert(d.on(.Drag { x: 260.0, dir: 1.0, min: 180.0, max: 340.0 }) == .Some(Resize.To(260.0)))
+    assert(d.on(.Drag { x: 900.0, dir: 1.0, min: 180.0, max: 340.0 }) == .Some(Resize.To(340.0)))
+    assert(d.on(.Drag { x: 260.0, dir: -1.0, min: 180.0, max: 340.0 }) == .Some(Resize.To(180.0)))
+    let _ = d.on(.Drop)
+    assert(!d.is_held())
+}

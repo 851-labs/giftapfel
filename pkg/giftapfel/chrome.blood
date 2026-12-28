@@ -4,9 +4,9 @@
 /// same frame, so nothing comes late while a pane is dragged or a page scrolls.
 ///
 /// ```blood
-/// giftapfel.window(mut v, s.chrome, giftapfel.Frame { scroll: page }, Msg.Chrome,
-///     { mut v, w => sidebar(s, l, r, mut v) }, { mut v, w => content(s, w, mut v) },
-///     { mut v, l, r => bar(s, l, r, mut v) }, { mut v, w => inspector(s, w, mut v) })
+/// giftapfel.window(mut v, s.chrome, giftapfel.Frame { scroll: giftapfel.content_id(v, "list") }, Msg.Chrome
+///     { mut v, w => sidebar(s, w, mut v) }, { mut v, w => content(s, w, mut v) }
+///     { mut v, left, right => bar(s, left, right, mut v) }, { mut v, w => inspector(s, w, mut v) })
 /// ```
 namespace giftapfel
 
@@ -78,6 +78,16 @@ pub fn Chrome.on(mut c: Chrome, m: ChromeMsg, now: u64) {
     }
 }
 
+/// How wide both panes are when `room` is left for them. One that is narrower than it may be gives way, the inspector
+/// first. On whole pixels of a Retina display, so that a pane, its content and what is beside it move by the same ones.
+fn Chrome.fit(c: Chrome, at: Widths, room: f32) -> (f32, f32) {
+    let left = one_pane(at.left, room, c.side_size.min)
+    (left, one_pane(at.right, room - left, c.inspector_size.min))
+}
+priv fn one_pane(w: f32, room: f32, min: f32) -> f32 {
+    if room >= w { (w * 2.0).round() / 2.0 } else if room >= min { (room * 2.0).floor() / 2.0 } else { 0.0 }
+}
+
 /// What `draw` knows of the frame.
 @derive(Copy, Eq)
 pub struct Frame {
@@ -104,13 +114,11 @@ pub fn window<Msg>(
     side: |mut ui.View<Msg>, f32| -> (), content: |mut ui.View<Msg>, f32| -> ()
     bar: |mut ui.View<Msg>, f32, f32| -> (), inspector: |mut ui.View<Msg>, f32| -> ()
 ) {
-    let (vw, look, now) = (v.vw, v.look(), v.now_ns)
+    let (vw, look, now) = (v.width(), v.look(), v.now_ns)
     let calm = look.reduce_motion
     if (c.slide.busy(now) && !calm) || c.bar.busy(now) { v.keep_moving() }
     let at = if calm { c.slide.target() } else { c.slide.at(now) }
-    // On whole pixels of a Retina display, so that a pane, its content and what is beside it move by the same ones.
-    let left = (std.num.min(at.left, std.num.max(0.0, vw - f.least)) * 2.0).round() / 2.0
-    let right = (std.num.min(at.right, std.num.max(0.0, vw - left - f.least)) * 2.0).round() / 2.0
+    let (left, right) = c.fit(at, vw - f.least)
     let mid = std.num.max(1.0, vw - left - right)
     let clip = v.style(ui.Style { clip_children: true })
     let all = v.open_stack("chrome", ui.Box { h: .Fill })
@@ -170,7 +178,7 @@ pub fn window<Msg>(
 }
 
 priv fn grips<Msg>(mut v: ui.View<Msg>, c: Chrome, f: Frame, left: f32, right: f32, send: fn(ChromeMsg) -> Msg) {
-    let vw = v.vw
+    let vw = v.width()
     if left > 0.0 {
         let most = std.num.max(c.side_size.min, std.num.min(c.side_size.max, vw - right - f.least))
         let e = v.open_row("side edge", ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max(0.0, left - GRIP / 2.0) } })
