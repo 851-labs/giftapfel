@@ -311,7 +311,15 @@ pub fn View.native_parts<Msg>(mut v: ui.View<Msg>, key: str, titles: [str], look
     if titles.len == 1 {
         k.enabled = look.enabled && look.off & 1 == 0
         v.declare_button(key, titles[0], .Glass, k)
-    } else { v.declare_segments(key, "", titles, .None, .Momentary, k) }
+    } else {
+        // VoiceOver calls the group what its parts are called.
+        let all = ""
+        for t in titles {
+            let name = if t.starts_with("sf:") { t[(std.text.find(t, " ") ?? 2) + 1..] } else { t }
+            all = if all.is_empty() { name.clone() } else { "${all}, ${name}" }
+        }
+        v.declare_segments(key, all, titles, .None, .Momentary, k)
+    }
     if !ui.engine.mark_input_last(mut v) { return }
     let .Some(e) = ui.engine.take_input_event(mut v) else { return }
     let .Some(x) = used(e) else { v.input_reply = ui.engine.INPUT_REPLY_PASS; return }
