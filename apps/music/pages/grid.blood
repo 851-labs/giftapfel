@@ -35,7 +35,7 @@ fn list_tile(s: State, i: u64, side: f32, k: Inks, mut v: ui.View<Msg>) {
 fn artist_tile(s: State, i: u64, side: f32, k: Inks, mut v: ui.View<Msg>) {
     let of = s.albums_by(i)[0]
     let a: view Album = s.library.albums[of]
-    tile(mut v, "artist ${i}", a.cover, a.artist, "", k, CoverLook { side, round: true }, Leads { to: .Artist(i), plays: .Artist(i) })
+    tile(mut v, "artist ${i}", portrait_name(a.artist, a.colors, i + 40), a.artist, "", k, CoverLook { side, round: true }, Leads { to: .Artist(i), plays: .Artist(i) })
 }
 
 fn album_page(s: State, title: str, items: [u64], w: f32, k: Inks, mut v: ui.View<Msg>) {

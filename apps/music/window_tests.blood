@@ -1,0 +1,40 @@
+/// The whole window, without a screen.
+namespace music.window_tests
+
+test "Fingers move a row of covers sideways and leave the page where it is" {
+    let text = ui.OutlineText {}
+    let sh = ui.Window.headless(.Light)
+    let s = music.State.new()
+    provide { ui.WindowHost } {
+        let w = ui.Scene.open<music.Msg>(4096u64, 1180.0, 760.0)
+        w.prefer(.Instant)
+        let _ = w.step_with(s, mut sh, text, music.draw)
+        let at: fn(f32, ui.ScrollPhase) -> ui.Input = |dx, phase| ui.Input.Wheel { x: 700.0, y: 380.0, dx, dy: 0.0, precise: true, phase }
+        w.input_with(mut s, at(0.0, .Began), music.draw, music.on)
+        w.input_with(mut s, at(70.0, .Changed), music.draw, music.on)
+        w.input_with(mut s, at(70.0, .Changed), music.draw, music.on)
+        assert s.shelves.len() == 1 && s.shelves[0].1.at(w.now_ns) == 140.0
+        w.input_with(mut s, at(0.0, .Ended), music.draw, music.on)
+        assert !s.shelves[0].1.held
+    }
+}
+
+priv fn right_click(x: f32, y: f32, mut w: ui.Scene<music.Msg>, mut s: music.State) {
+    let e = ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 1u32 << ui.engine.BUTTON_SHIFT, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: 0u64 }
+    let _ = ui.engine.dispatch_host_event_with(e, mut w, mut s, music.draw, music.on)
+}
+
+test "A right click opens the menu of a cover, of a song in the table and of a playlist" {
+    for (route, x, y) in [(music.Route.Home, 340.0f32, 600.0f32), (.Songs, 600.0, 430.0), (.Album(0), 700.0, 430.0), (.Home, 100.0, 430.0)] {
+        let sh = ui.Window.headless(.Light)
+        let s = music.State.new()
+        s.go(route)
+        provide { ui.WindowHost } {
+            let w = ui.Scene.open<music.Msg>(4096u64, 1180.0, 760.0)
+            w.prefer(.Instant)
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, music.draw)
+            right_click(x, y, mut w, mut s)
+            assert w.menus.errands.len() == 1 && s.route == route
+        }
+    }
+}

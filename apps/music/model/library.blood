@@ -20,6 +20,13 @@ priv fn cover_name(design: u32, c: [u32; 3], seed: u64, title: str, artist: str)
     "cover|${design}|${c[0]}|${c[1]}|${c[2]}|${seed}|${title}|${artist}"
 }
 
+/// The picture of an artist, in the colors of an album: how many people are on it stands in the title's place.
+pub fn portrait_name(artist: str, c: [u32; 3], seed: u64) -> str {
+    let band = ["The ", "Trio", "Choir", "Hours", "Tundra"].any({ w => artist.contains(w) })
+    let people: u32 = if artist.contains(" & ") { 2 } else if band { 3 } else { 1 }
+    "cover|30|${c[0]}|${c[1]}|${c[2]}|${seed}|${people}|${artist}"
+}
+
 pub fn Library.made_up() -> Library {
     let l = Library { albums: [], songs: [], lists: [], artists: [] }
     for i in 0..SEEDS.len {

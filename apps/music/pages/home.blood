@@ -110,7 +110,7 @@ priv fn banner(s: State, i: u64, side: f32, k: Inks, mut v: ui.View<Msg>) {
     let f = v.open_stack("face", ui.Box { w: .Fixed(side), h: .Fixed(236.0), style: v.style(look) })
     let n = a.colors
     v.picture("ground", ui.Size { w: side, h: 236.0 }, ui.Picture {
-        name: "backdrop", detail: .Some(ui.Size { w: 105.0, h: 59.0 }), own: true, numbers: [n[0].to_f32(), n[1].to_f32(), n[2].to_f32(), i.to_f32() * 7.0]
+        name: "backdrop", detail: .Some(ui.Size { w: 105.0, h: 59.0 }), own: true, numbers: [n[0].to_f32(), n[1].to_f32(), n[2].to_f32(), 0.0 - 1.0 - i.to_f32() * 7.0]
     }, ui.StyleId.none())
     let m = v.open_col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center })
     cover(mut v, "cover", a.cover, k, CoverLook { side: 172.0, radius: 8.0, shadow: true })

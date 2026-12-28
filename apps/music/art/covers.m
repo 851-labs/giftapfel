@@ -236,6 +236,47 @@ static void list_cover(const Cover *k, int kind) {
     }
 }
 
+/// One person against the light: shoulders, neck, head and one of a few heads of hair.
+static void person(const Cover *k, CGFloat x, CGFloat y, CGFloat s, unsigned n, CGFloat back) {
+    NSColor *dark = between(k, 1, 0, back), *lit = between(k, 0, 2, 0.35 + back * 0.4);
+    CGFloat grey = 0.28 + back * 0.5;
+    NSColor *cloth = [dark blendedColorWithFraction:grey ofColor:NSColor.blackColor], *hair = [dark blendedColorWithFraction:grey + 0.22 ofColor:NSColor.blackColor];
+    [NSGraphicsContext saveGraphicsState];
+    NSAffineTransform *t = [NSAffineTransform transform];
+    [t translateXBy:x yBy:y]; [t scaleBy:s]; [t concat];
+    int kind = (int)(luck(k->seed, n) * 3.99);
+    [hair setFill];
+    if (kind == 1) [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(-17, -20, 34, 46) xRadius:16 yRadius:16] fill];
+    if (kind == 2) disc(hair, 0, -9, 21);
+    if (kind == 3) disc(hair, 5, -23, 7);
+    NSBezierPath *body = [NSBezierPath bezierPath];
+    [body moveToPoint:NSMakePoint(-38, 72)];
+    [body curveToPoint:NSMakePoint(-6, 23) controlPoint1:NSMakePoint(-37, 36) controlPoint2:NSMakePoint(-24, 31)];
+    [body lineToPoint:NSMakePoint(6, 23)];
+    [body curveToPoint:NSMakePoint(38, 72) controlPoint1:NSMakePoint(24, 31) controlPoint2:NSMakePoint(37, 36)];
+    [cloth setFill]; [body fill];
+    NSBezierPath *neck = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(-6, 8, 12, 21) xRadius:6 yRadius:6];
+    [[lit blendedColorWithFraction:0.28 ofColor:NSColor.blackColor] setFill]; [neck fill];
+    NSBezierPath *head = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(-12.5, -17, 25, 32)];
+    [lit setFill]; [head fill];
+    // The hair in front, inside the shape of the head.
+    [head addClip];
+    [hair setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:kind % 2 ? NSMakeRect(-26, -34, 34, 30) : NSMakeRect(-18, -31, 36, 24)] fill];
+    [NSGraphicsContext restoreGraphicsState];
+}
+/// Who made it: one person, or a few when the name sounds like a band.
+static void portrait(const Cover *k) {
+    ramp(between(k, 0, 2, 0.75), ink(k, 0, 1), NSMakeRect(0, 0, 100, 100), 70);
+    CGFloat x = 30 + 40 * luck(k->seed, 40);
+    [[[NSGradient alloc] initWithStartingColor:ink(k, 2, 0.75) endingColor:ink(k, 2, 0)] drawFromCenter:NSMakePoint(x, 28) radius:0 toCenter:NSMakePoint(x, 28) radius:62 options:0];
+    int people = (int)k->title.integerValue;
+    if (people > 2) person(k, 24, 47, 0.74, 3, 0.34);
+    if (people > 2) person(k, 77, 48, 0.74, 2, 0.34);
+    if (people == 2) { person(k, 66, 46, 0.86, 3, 0.26); person(k, 36, 52, 0.95, 1, 0); return; }
+    person(k, 50, 50, people > 2 ? 0.92 : 1.08, 1, 0);
+}
+
 static bool paint(CGContextRef context, const char *name, uint32_t width, uint32_t height) {
     @autoreleasepool {
         NSArray<NSString *> *part = [@(name) componentsSeparatedByString:@"|"];
@@ -253,7 +294,7 @@ static bool paint(CGContextRef context, const char *name, uint32_t width, uint32
         CGContextSetShouldSmoothFonts(context, false);
         void (*const all[])(const Cover *) = { sun, rings, letters, waves, quarters, glow, slants, planet, petals, rows, hills, dots };
         int design = (int)part[1].integerValue;
-        if (design < 12) all[design](&k); else list_cover(&k, design);
+        if (design < 12) all[design](&k); else if (design == 30) portrait(&k); else list_cover(&k, design);
         CGContextRestoreGState(context);
         NSGraphicsContext.currentContext = nil;
         return true;
