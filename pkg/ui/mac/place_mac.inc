@@ -48,8 +48,7 @@ uint64_t blood_ui_remember_place(uint64_t host, const uint8_t *name, uint64_t le
         for (NSScreen *screen in NSScreen.screens) if (count < 16u) visible[count++] = screen.visibleFrame;
         want = place_on_displays(want, visible, count);
         [win setFrame:want display:NO];
-        float sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-        uint32_t w = (uint32_t)lround(want.size.width / sc), h = (uint32_t)lround(want.size.height / sc);
+        uint32_t w = (uint32_t)lround(want.size.width), h = (uint32_t)lround(want.size.height);
         blood_ui_set_logical_size(host, w, h);
         return (uint64_t)w << 32 | h;
     }

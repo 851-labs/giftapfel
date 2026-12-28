@@ -3886,7 +3886,7 @@ static bool verify_pointer_cursor_and_a11y_rects(void) {
                 && NSEqualRects(g_smoke_mv_probe.last_rect, NSMakeRect(40, 30, 70, 22));
 
             // 3. UiOverlayMetalView hitTest: and resetCursorRects respect explicit overlay hits,
-            // unflipped superview coordinates, ui_scale, and cursor-rect invalidation dedupe.
+            // unflipped superview coordinates and cursor-rect invalidation dedupe.
             Class ovCls = smoke_cursor_overlay_view_class();
             ok = ok && ovCls != Nil;
             if (ovCls != Nil) {

@@ -791,9 +791,6 @@ test "the numbers ui_clips.h repeats are the ones Blood uses" {
         ("UI_ICON_CLIP_INDEX", ui.engine.ICON_CLIP_INDEX.to_u64()),
         ("UI_RUN_TRIM_CAP", ui.engine.RUN_TRIM_CAP.to_u64()),
         ("UI_RUN_BANDED", ui.engine.RUN_BANDED.to_u64()),
-        ("UI_FLAG_OVERLAY_BAND_SHIFT", ui.engine.QUAD_OVERLAY_BAND_SHIFT.to_u64()),
-        ("UI_FLAG_OVERLAY_BAND_MASK", ui.engine.QUAD_OVERLAY_BAND_MASK.to_u64()),
-        ("UI_MAX_OVERLAY_BAND", ui.engine.MAX_OVERLAY_BAND.to_u64()),
         ("UI_FLAG_DRAW_BAND_SHIFT", ui.engine.QUAD_DRAW_BAND_SHIFT.to_u64()),
         ("UI_FLAG_DRAW_BAND_MASK", ui.engine.QUAD_DRAW_BAND_MASK.to_u64()),
         ("UI_MAX_DRAW_BAND", ui.engine.MAX_DRAW_BAND.to_u64()),
@@ -828,27 +825,27 @@ test "the numbers ui_clips.h repeats are the ones Blood uses" {
     }
 }
 
-test "overlay band flags stay disjoint and survive with_clip_ix" {
-    assert ui.engine.QUAD_OVERLAY_BAND_SHIFT == 8u32
-    assert ui.engine.QUAD_OVERLAY_BAND_MASK == 0xFF00u32
-    assert ui.engine.IMAGE_OVERLAY_BAND_SHIFT == 8u32
-    assert ui.engine.IMAGE_OVERLAY_BAND_MASK == 0xFF00u32
-    assert ui.engine.MAX_OVERLAY_BAND == 255u32
+test "draw band flags stay disjoint and survive with_clip_ix" {
+    assert ui.engine.QUAD_DRAW_BAND_SHIFT == 8u32
+    assert ui.engine.QUAD_DRAW_BAND_MASK == 0xFF00u32
+    assert ui.engine.IMAGE_DRAW_BAND_SHIFT == 8u32
+    assert ui.engine.IMAGE_DRAW_BAND_MASK == 0xFF00u32
+    assert ui.engine.MAX_DRAW_BAND == 255u32
     let quad_others: u32 = ui.engine.QUAD_SQUIRCLE | ui.engine.QUAD_OVERLAY
         | ui.engine.QUAD_CLIP_INDEX | ui.engine.QUAD_FIELD_MARK | 0xFFFF_0000u32
-    assert (ui.engine.QUAD_OVERLAY_BAND_MASK & quad_others) == 0u32
+    assert (ui.engine.QUAD_DRAW_BAND_MASK & quad_others) == 0u32
     let img_others: u32 = ui.engine.QUAD_OVERLAY | ui.engine.IMAGE_CLIP_INDEX | 0xFFFF_0000u32
-    assert (ui.engine.IMAGE_OVERLAY_BAND_MASK & img_others) == 0u32
+    assert (ui.engine.IMAGE_DRAW_BAND_MASK & img_others) == 0u32
 
-    let q_flags: u32 = ui.engine.QUAD_OVERLAY | (42u32 << ui.engine.QUAD_OVERLAY_BAND_SHIFT)
+    let q_flags: u32 = ui.engine.QUAD_OVERLAY | (42u32 << ui.engine.QUAD_DRAW_BAND_SHIFT)
     let q = ui.engine.quad(ui.Rect.new(0.0, 0.0, 10.0, 10.0), ui.Rect.zero(), 0u32, q_flags,
         0.0, 0.0, ui.Color.srgb(255u8, 0u8, 0u8, 1.0), ui.Color.clear(), 0.0, 0.0, 0.0, 1.0).with_clip_ix(7u32)
-    assert ((q.flags & ui.engine.QUAD_OVERLAY_BAND_MASK) >> ui.engine.QUAD_OVERLAY_BAND_SHIFT) == 42u32
+    assert ((q.flags & ui.engine.QUAD_DRAW_BAND_MASK) >> ui.engine.QUAD_DRAW_BAND_SHIFT) == 42u32
     assert (q.flags >> 16u32) == 7u32
 
-    let im_flags: u32 = ui.engine.QUAD_OVERLAY | (199u32 << ui.engine.IMAGE_OVERLAY_BAND_SHIFT)
+    let im_flags: u32 = ui.engine.QUAD_OVERLAY | (199u32 << ui.engine.IMAGE_DRAW_BAND_SHIFT)
     let im = ui.engine.image_inst(ui.Rect.new(0.0, 0.0, 10.0, 10.0), ui.Rect.zero(), ui.ImageId { raw: 1u32 }, im_flags, 1.0).with_clip_ix(9u32)
-    assert ((im.flags & ui.engine.IMAGE_OVERLAY_BAND_MASK) >> ui.engine.IMAGE_OVERLAY_BAND_SHIFT) == 199u32
+    assert ((im.flags & ui.engine.IMAGE_DRAW_BAND_MASK) >> ui.engine.IMAGE_DRAW_BAND_SHIFT) == 199u32
     assert (im.flags >> 16u32) == 9u32
 
     assert ui.engine.MAX_DRAW_BAND == 255u32
@@ -865,7 +862,7 @@ test "overlay band flags stay disjoint and survive with_clip_ix" {
 }
 
 priv fn band_of(flags: u32) -> u32 {
-    (flags & ui.engine.QUAD_OVERLAY_BAND_MASK) >> ui.engine.QUAD_OVERLAY_BAND_SHIFT
+    (flags & ui.engine.QUAD_DRAW_BAND_MASK) >> ui.engine.QUAD_DRAW_BAND_SHIFT
 }
 
 struct OvBandApp {
@@ -1000,7 +997,7 @@ test "encode_gpu assigns ascending overlay draw bands across interleaved overlay
         for im in sh.core.fb.images { assert band_of(im.flags) == 0u32 }
     }
 
-    // Saturation at MAX_OVERLAY_BAND (255) for overlapping pairs.
+    // Saturation at MAX_DRAW_BAND (255) for overlapping pairs.
     let sh_sat = step_ov_bands(4u64)
     assert sh_sat.core.fb.quads.len() == 261u64
     assert band_of(sh_sat.core.fb.quads[1u64].flags) == 1u32

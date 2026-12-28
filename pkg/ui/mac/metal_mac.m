@@ -3919,26 +3919,24 @@ static bool ensure_icon_atlas(UiMetal *m) {
 }
 
 static NSImage *icon_for_spec(NSString *spec) {
-    if (@available(macOS 11.0, *)) {
-        if (!spec || spec.length == 0) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
-        if ([spec containsString:@"/"]) {
-            NSString *target = spec;
-            bool is_app = [[spec lowercaseString] hasSuffix:@".app"];
-            if (is_app) {
-                NSString *resolved = [[NSURL fileURLWithPath:spec] URLByResolvingSymlinksInPath].path;
-                if (resolved.length > 0) target = resolved;
-            }
-            BOOL is_dir = NO;
-            if ([[NSFileManager defaultManager] fileExistsAtPath:target isDirectory:&is_dir]) {
-                return [[NSWorkspace sharedWorkspace] iconForFile:target];
-            }
-            return is_app ? [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeApplicationBundle]
-                          : [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
+    if (!spec || spec.length == 0) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
+    if ([spec containsString:@"/"]) {
+        NSString *target = spec;
+        bool is_app = [[spec lowercaseString] hasSuffix:@".app"];
+        if (is_app) {
+            NSString *resolved = [[NSURL fileURLWithPath:spec] URLByResolvingSymlinksInPath].path;
+            if (resolved.length > 0) target = resolved;
         }
-        if ([spec isEqualToString:@"folder"]) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeFolder];
-        UTType *ut = [UTType typeWithFilenameExtension:spec];
-        return [[NSWorkspace sharedWorkspace] iconForContentType:(ut ? ut : UTTypeData)];
+        BOOL is_dir = NO;
+        if ([[NSFileManager defaultManager] fileExistsAtPath:target isDirectory:&is_dir]) {
+            return [[NSWorkspace sharedWorkspace] iconForFile:target];
+        }
+        return is_app ? [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeApplicationBundle]
+                      : [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
     }
+    if ([spec isEqualToString:@"folder"]) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeFolder];
+    UTType *ut = [UTType typeWithFilenameExtension:spec];
+    return [[NSWorkspace sharedWorkspace] iconForContentType:(ut ? ut : UTTypeData)];
     if (spec && [spec containsString:@"/"] && [[NSFileManager defaultManager] fileExistsAtPath:spec]) {
         return [[NSWorkspace sharedWorkspace] iconForFile:spec];
     }
@@ -4338,24 +4336,20 @@ static const AtlasEntry *lookup_or_raster_icon(
         CGContextRelease(ctx);
     } else if (kind == UI_ICON_SYMBOL) {
         NSImage *img = nil;
-        if (@available(macOS 11.0, *)) {
-            CGFloat pt = size_milli > 0u ? ((CGFloat)size_milli / 16.0) : ((CGFloat)ph / (CGFloat)m->scale * 0.82);
-            NSImage *base = [NSImage imageWithSystemSymbolName:str accessibilityDescription:nil];
-            if (!base) return NULL;
-            bool multicolor = icon_is_multicolor(weight);
-            const NSFontWeight weights[] = { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold,
-                                             NSFontWeightHeavy, NSFontWeightBlack, NSFontWeightLight, NSFontWeightThin, NSFontWeightUltraLight };
-            NSFontWeight nw = weights[icon_symbol_weight(weight)];
-            NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw
-                scale:large ? NSImageSymbolScaleLarge : NSImageSymbolScaleMedium];
-            if (multicolor) {
-                if (@available(macOS 12.0, *)) {
-                    cfg = [cfg configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationPreferringMulticolor]];
-                }
-            }
-            img = [base imageWithSymbolConfiguration:cfg];
-            if (!img) img = base;
+        CGFloat pt = size_milli > 0u ? ((CGFloat)size_milli / 16.0) : ((CGFloat)ph / (CGFloat)m->scale * 0.82);
+        NSImage *base = [NSImage imageWithSystemSymbolName:str accessibilityDescription:nil];
+        if (!base) return NULL;
+        bool multicolor = icon_is_multicolor(weight);
+        const NSFontWeight weights[] = { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold,
+                                         NSFontWeightHeavy, NSFontWeightBlack, NSFontWeightLight, NSFontWeightThin, NSFontWeightUltraLight };
+        NSFontWeight nw = weights[icon_symbol_weight(weight)];
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw
+            scale:large ? NSImageSymbolScaleLarge : NSImageSymbolScaleMedium];
+        if (multicolor) {
+            cfg = [cfg configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationPreferringMulticolor]];
         }
+        img = [base imageWithSymbolConfiguration:cfg];
+        if (!img) img = base;
         if (!img) return NULL;
 
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -6372,9 +6366,7 @@ bool ui_metal_save_png(UiMetal *m, const char *path) {
             prov, NULL, false, kCGRenderingIntentDefault
         ) : NULL;
         CFStringRef png_uti = CFSTR("public.png");
-        if (@available(macOS 11.0, *)) {
-            png_uti = (__bridge CFStringRef)UTTypePNG.identifier;
-        }
+        png_uti = (__bridge CFStringRef)UTTypePNG.identifier;
         CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
         CGImageDestinationRef dst = url ? CGImageDestinationCreateWithURL(url, png_uti, 1, NULL) : NULL;
         bool ok = false;

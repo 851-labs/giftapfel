@@ -2,17 +2,10 @@
 #pragma once
 #include "../ui_host_abi.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 
 // TextRun.align backdrop polarity bits (bits 4..5; 0 = auto).
-#ifndef UI_RUN_ON_LIGHT
 #define UI_RUN_ON_LIGHT      0x10u
-#endif
-#ifndef UI_RUN_ON_DARK
 #define UI_RUN_ON_DARK       0x20u
-#endif
 
 // The NSWindow of a host.
 void *blood_mac_nswindow(uint64_t host);
@@ -41,7 +34,6 @@ void *blood_mac_nswindow(uint64_t host);
 typedef struct UiMacA11y UiMacA11y;
 typedef void (*UiA11yActionCb)(void *ctx, uint32_t action, uint64_t node_id);
 UiMacA11y *ui_mac_a11y_create(void *ns_view_or_null, UiA11yActionCb cb, void *ctx);
-void       ui_mac_a11y_set_ui_scale(UiMacA11y *a, float ui_scale);
 bool       ui_mac_a11y_update(
     UiMacA11y *a,
     const UiA11yNode *nodes, uint64_t node_count,
@@ -120,6 +112,3 @@ uint64_t ui_metal_read_pixels(UiMetal *m, uint8_t *dst, uint64_t dst_cap);
 struct CGImage *ui_metal_picture_image(UiMetal *m, uint32_t number) __attribute__((cf_returns_retained));
 void     ui_metal_destroy(UiMetal *m);
 
-#ifdef __cplusplus
-}
-#endif

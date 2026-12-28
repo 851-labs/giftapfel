@@ -29,17 +29,6 @@ _Static_assert(sizeof(UiCursorRect) == 16, "UiCursorRect must have no padding");
 @class UiA11yElement;
 @class UiA11yPart;
 
-// macOS 26 has a role and a level attribute for headings. Before it, WebKit's form is the one that VoiceOver
-// steps through: the same role by name, with the level as the value. The access tests force it.
-static bool heading_has_level_attribute(void) {
-#ifdef UI_A11Y_TEST_OLD_HEADINGS
-    return false;
-#else
-    if (@available(macOS 26.0, *)) return true;
-    return false;
-#endif
-}
-
 static NSAccessibilityRole ns_role_for(uint8_t role) {
     switch (role) {
         case UI_A11Y_ROLE_GROUP:       return NSAccessibilityGroupRole;
@@ -137,7 +126,6 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 @property (nonatomic, weak)   NSView *hostView;
 @property (nonatomic, assign) UiA11yActionCb actionCb;
 @property (nonatomic, assign) void *actionCtx;
-@property (nonatomic, assign) float uiScale;
 @property (nonatomic, assign) uint64_t focusId;
 @property (nonatomic, assign) uint64_t updateSeq;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, UiA11yElement *> *byId;
@@ -277,15 +265,11 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 - (BOOL)hasLevel { return self.roleRaw == UI_A11Y_ROLE_HEADING && self.headingLevel > 0u; }
 - (NSArray<NSAccessibilityAttributeName> *)accessibilityAttributeNames {
     NSArray *names = [super accessibilityAttributeNames];
-    if (@available(macOS 26.0, *)) {
-        if (self.hasLevel && heading_has_level_attribute()) return [names arrayByAddingObject:NSAccessibilityHeadingLevelAttribute];
-    }
+    if (self.hasLevel) return [names arrayByAddingObject:NSAccessibilityHeadingLevelAttribute];
     return names;
 }
 - (id)accessibilityAttributeValue:(NSAccessibilityAttributeName)name {
-    if (@available(macOS 26.0, *)) {
-        if (self.hasLevel && heading_has_level_attribute() && [name isEqualToString:NSAccessibilityHeadingLevelAttribute]) return @(self.headingLevel);
-    }
+    if (self.hasLevel && [name isEqualToString:NSAccessibilityHeadingLevelAttribute]) return @(self.headingLevel);
     return [super accessibilityAttributeValue:name];
 }
 #pragma clang diagnostic pop
@@ -305,7 +289,7 @@ static NSString *utf8_slice(const uint8_t *bytes, uint64_t total, uint32_t at, u
 
 - (id)ownValue {
     if (self.labelIsChoice) return self.labelText;
-    if (self.roleRaw == UI_A11Y_ROLE_HEADING) return self.hasLevel && !heading_has_level_attribute() ? @(self.headingLevel) : nil;
+    if (self.roleRaw == UI_A11Y_ROLE_HEADING) return nil;
     // A check box value is always an explicit NSNumber: 0 = off, 1 = on, 2 = mixed.
     if (self.roleRaw == UI_A11Y_ROLE_SWITCH || self.roleRaw == UI_A11Y_ROLE_CHECK_BOX) {
         if ((self.flagsRaw & UI_A11Y_FLAG_CHECKED) != 0u) return @1;
@@ -498,7 +482,6 @@ static NSAccessibilityNotificationName opened_notification(UiA11yElement *el) {
         _hostView = view;
         _actionCb = cb;
         _actionCtx = ctx;
-        _uiScale = 1.0f;
         _focusId = 0uLL;
         _updateSeq = 0uLL;
         _byId = [NSMutableDictionary dictionary];
@@ -524,8 +507,7 @@ static NSAccessibilityNotificationName opened_notification(UiA11yElement *el) {
     }
     double rw = (isfinite(el.relW) && el.relW > 0.0f) ? (double)el.relW : 0.0;
     double rh = (isfinite(el.relH) && el.relH > 0.0f) ? (double)el.relH : 0.0;
-    double sc = (isfinite(self.uiScale) && self.uiScale > 0.0f) ? (double)self.uiScale : 1.0;
-    return NSMakeRect(ax * sc, ay * sc, rw * sc, rh * sc);
+    return NSMakeRect(ax, ay, rw, rh);
 }
 
 - (NSRect)screenFrameForElement:(UiA11yElement *)el {
@@ -616,7 +598,6 @@ struct UiMacA11y {
     // Retained UiA11yStore via CFBridgingRetain so no ARC strong pointers sit inside calloc memory.
     void         *store_ref;
     atomic_bool   cursor_override;
-    bool          cursor_scale_dirty;
     UiCursorRect *cursor_rects;
     size_t        cursor_rect_count;
     size_t        cursor_rect_cap;
@@ -714,7 +695,6 @@ static bool store_cursor_rects(UiMacA11y *a, UiA11yStore *st, NSView *view, bool
             a->cursor_rect_count = count;
         }
     }
-    a->cursor_scale_dirty = false;
     if (apply_to_view) {
         for (size_t i = 0u; i < count; i++) {
             NSRect r = NSMakeRect((CGFloat)buf[i].x, (CGFloat)buf[i].y, (CGFloat)buf[i].w, (CGFloat)buf[i].h);
@@ -734,15 +714,6 @@ UiMacA11y *ui_mac_a11y_create(void *ns_view_or_null, UiA11yActionCb cb, void *ct
         a->store_ref = (void *)CFBridgingRetain(st);
     }
     return a;
-}
-
-void ui_mac_a11y_set_ui_scale(UiMacA11y *a, float ui_scale) {
-    UiA11yStore *st = store_of(a);
-    if (!st || !isfinite(ui_scale) || !(ui_scale > 0.0f)) return;
-    if (st.uiScale != ui_scale) {
-        st.uiScale = ui_scale;
-        a->cursor_scale_dirty = true;
-    }
 }
 
 bool ui_mac_a11y_update(
@@ -974,8 +945,7 @@ bool ui_mac_a11y_update(
         if (!view || !view.window) {
             a->cursor_rect_count = 0u;
         } else if (!atomic_load_explicit(&a->cursor_override, memory_order_acquire) &&
-                   (field_bounds_changed || a->cursor_scale_dirty ||
-                    (ancestor_geometry_changed && st.textFields.count > 0u))) {
+                   (field_bounds_changed || (ancestor_geometry_changed && st.textFields.count > 0u))) {
             if (store_cursor_rects(a, st, view, false)) {
                 [view.window invalidateCursorRectsForView:view];
             }

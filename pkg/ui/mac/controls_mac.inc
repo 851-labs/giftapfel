@@ -437,7 +437,7 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     }
     case UI_CONTROL_PUSH: {
         UiPush *b = [UiPush buttonWithTitle:@"" target:nil action:NULL];
-        if (how == 3 || how == 4) { if (@available(macOS 26.0, *)) b.bezelStyle = NSBezelStyleGlass; }
+        if (how == 3 || how == 4) b.bezelStyle = NSBezelStyleGlass;
         if (how == 5) make_flat(b);
         // AppKit gives the accent color to the button that has Return, but the key itself is the app's.
         if (how == 1 || how == 4) b.bezelColor = NSColor.controlAccentColor;
@@ -465,7 +465,7 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     case UI_CONTROL_COLOR: {
         UiWell *w = [[UiWell alloc] init];
         w.colorWellStyle = (how & 3) == 1 ? NSColorWellStyleMinimal : (how & 3) == 2 ? NSColorWellStyleExpanded : NSColorWellStyleDefault;
-        if (@available(macOS 14.0, *)) w.supportsAlpha = (how & 4) != 0;
+        w.supportsAlpha = (how & 4) != 0;
         c = w;
         break;
     }
@@ -509,7 +509,6 @@ static NSString *spoken_title(NSString *title) {
 // Whether a control on a toolbar is a piece of glass, as NSToolbar makes them. Without the look of a toolbar only
 // segments are: a button would lie on the glass with its own gray.
 static bool wants_glass(NSInteger kind, NSInteger how) {
-    if (glass_fallback_forced()) return false;
     if (kind == UI_CONTROL_SEGMENTS) return true;
     return has_toolbar_look() && (kind == UI_CONTROL_SEARCH || ((kind == UI_CONTROL_POPUP || kind == UI_CONTROL_PULLDOWN) && (how == 0 || how >= 6)) || (kind == UI_CONTROL_PUSH && how == 3));
 }
@@ -517,20 +516,18 @@ static bool wants_glass(NSInteger kind, NSInteger how) {
 // Without the look of a toolbar, segments have the role of tabs: AppKit then draws them with plain light instead of the
 // accent color. Before macOS 27 no role says so.
 static NSView *glass_around(NSControl *c) {
-    if (@available(macOS 26.0, *)) {
-        bool exact = has_toolbar_look();
-        UiBarGlass *g = [[UiBarGlass alloc] initWithFrame:NSMakeRect(0, 0, 36, 36)];
-        if ([c isKindOfClass:NSSegmentedControl.class]) ((NSSegmentedControl *)c).segmentDistribution = NSSegmentDistributionFill;
-        else if ([c isKindOfClass:UiPush.class]) ((NSButton *)c).bezelStyle = NSBezelStylePush;
+    bool exact = has_toolbar_look();
+    UiBarGlass *g = [[UiBarGlass alloc] initWithFrame:NSMakeRect(0, 0, 36, 36)];
+    if ([c isKindOfClass:NSSegmentedControl.class]) ((NSSegmentedControl *)c).segmentDistribution = NSSegmentDistributionFill;
+    else if ([c isKindOfClass:UiPush.class]) ((NSButton *)c).bezelStyle = NSBezelStylePush;
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
-        if (@available(macOS 27.0, *)) {
-            if (!exact) ((NSSegmentedControl *)c).role = NSSegmentedControlRoleTabs;
-            g.effectIsInteractive = YES;
-        }
-#endif
-        g.contentView = c;
-        return g;
+    if (@available(macOS 27.0, *)) {
+        if (!exact) ((NSSegmentedControl *)c).role = NSSegmentedControlRoleTabs;
+        g.effectIsInteractive = YES;
     }
+#endif
+    g.contentView = c;
+    return g;
     return nil;
 }
 
@@ -580,7 +577,7 @@ static void dress_button(NSButton *b, NSMenuItem *item, NSString *title, UiButto
     }
     b.imagePosition = !image ? NSNoImage : words.length > 0 ? NSImageLeading : NSImageOnly;
     b.toolTip = image && words.length == 0 ? spoken_title(title) : nil;
-    if (@available(macOS 26.0, *)) b.borderShape = !round ? NSControlBorderShapeAutomatic : image && words.length == 0 ? NSControlBorderShapeCircle : NSControlBorderShapeCapsule;
+    b.borderShape = !round ? NSControlBorderShapeAutomatic : image && words.length == 0 ? NSControlBorderShapeCircle : NSControlBorderShapeCapsule;
 }
 static void show_words(UiControlBox *box) {
     NSArray<NSString *> *w = [[[NSString alloc] initWithData:box.wanted encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\x1f"];
@@ -819,7 +816,7 @@ static void begin_controls(MacShell *s, uint64_t host) {
     }
 }
 
-static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane *p, const uint8_t *words, uint64_t words_n, CGFloat sc) {
+static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane *p, const uint8_t *words, uint64_t words_n) {
     bool on_glass = (p->slot >> 24) == UI_PANE_CONTROL_ON_GLASS;
     uint32_t slot = (UI_PANE_CONTROL << 24) | (p->slot & 0xFFFFFFu);
     UiControlHost *h = control_host(s, host, on_glass, true);
@@ -848,10 +845,10 @@ static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane 
         box.wanted = [NSData dataWithBytes:words + p->words_at length:p->words_len];
     }
     if (box.shown != box.wanted) show_words(box);
-    NSRect f = NSMakeRect(p->x * sc, p->y * sc, p->w * sc, p->h * sc), shown = f;
+    NSRect f = NSMakeRect(p->x, p->y, p->w, p->h), shown = f;
     bool clipped = false;
     if (p->clip_w > 0.0f && p->clip_h > 0.0f) {
-        NSRect clip = NSMakeRect(p->clip_x * sc, p->clip_y * sc, p->clip_w * sc, p->clip_h * sc);
+        NSRect clip = NSMakeRect(p->clip_x, p->clip_y, p->clip_w, p->clip_h);
         if (!NSContainsRect(clip, f)) { shown = NSIntersectionRect(clip, f); clipped = true; }
     }
     if (box.clipsToBounds != clipped) box.clipsToBounds = clipped;
@@ -875,10 +872,8 @@ static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane 
     NSRect inside = [all frameForAlignmentRect:NSMakeRect(f.origin.x - shown.origin.x, f.origin.y - shown.origin.y, f.size.width, f.size.height)];
     if (!NSEqualRects(all.frame, inside)) all.frame = inside;
     if (box.glass) {
-        if (@available(macOS 26.0, *)) {
-            NSGlassEffectView *g = (NSGlassEffectView *)box.glass;
-            if (g.cornerRadius != NSHeight(inside) / 2) g.cornerRadius = NSHeight(inside) / 2;
-        }
+        NSGlassEffectView *g = (NSGlassEffectView *)box.glass;
+        if (g.cornerRadius != NSHeight(inside) / 2) g.cornerRadius = NSHeight(inside) / 2;
     }
     CGFloat alpha = clamp01(p->alpha);
     if (box.alphaValue != alpha) box.alphaValue = alpha;
@@ -893,7 +888,7 @@ static CGFloat control_distance(const NativePane *p) {
 
 // Makes the nearest control that isn't there yet, one in a frame, so that a page that scrolls has no frame with a row of
 // new ones in it.
-static void prepare_control(MacShell *s, uint64_t host, const NativePane *panes, uint64_t count, const uint8_t *words, uint64_t words_n, CGFloat sc) {
+static void prepare_control(MacShell *s, uint64_t host, const NativePane *panes, uint64_t count, const uint8_t *words, uint64_t words_n) {
     const NativePane *next = NULL;
     for (uint64_t i = 0; i < count; i++) {
         const NativePane *p = &panes[i];
@@ -905,7 +900,7 @@ static void prepare_control(MacShell *s, uint64_t host, const NativePane *panes,
         if (there) there.wantedAt = h.turn;
         else if (!h.controls[slot] && p->words_len > 0u && (!next || control_distance(p) < control_distance(next))) next = p;
     }
-    UiControlBox *box = next ? place_control(s, host, next, words, words_n, sc) : nil;
+    UiControlBox *box = next ? place_control(s, host, next, words, words_n) : nil;
     if (!box) return;
     [box layoutSubtreeIfNeeded];
     box.seen = false;
@@ -931,22 +926,20 @@ static bool over_glass(MacShell *s, UiControlBox *box) {
     return false;
 }
 static void settle_in_glass(MacShell *s, UiControlBox *box) {
-    if (@available(macOS 26.0, *)) {
-        if (!box.control || box.glass || box.holds > 0 || glass_fallback_forced()) return;
-        bool wants = over_glass(s, box);
-        // One that a person types in would lose the keyboard on its way.
-        if (wants == (box.quiet != nil) || box_with_keys(s->window) == box) return;
-        NSView *to = box;
-        if (wants) {
-            NSGlassEffectView *g = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
-            g.cornerRadius = 0;
-            g.contentView = to = [[UiPlain alloc] initWithFrame:NSZeroRect];
-            [box addSubview:g];
-            box.quiet = g;
-        }
-        [to addSubview:box.control];
-        if (!wants) { [box.quiet removeFromSuperview]; box.quiet = nil; }
+    if (!box.control || box.glass || box.holds > 0) return;
+    bool wants = over_glass(s, box);
+    // One that a person types in would lose the keyboard on its way.
+    if (wants == (box.quiet != nil) || box_with_keys(s->window) == box) return;
+    NSView *to = box;
+    if (wants) {
+        NSGlassEffectView *g = [[NSGlassEffectView alloc] initWithFrame:NSZeroRect];
+        g.cornerRadius = 0;
+        g.contentView = to = [[UiPlain alloc] initWithFrame:NSZeroRect];
+        [box addSubview:g];
+        box.quiet = g;
     }
+    [to addSubview:box.control];
+    if (!wants) { [box.quiet removeFromSuperview]; box.quiet = nil; }
 }
 
 static void end_controls(MacShell *s, uint64_t host) {

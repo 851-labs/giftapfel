@@ -161,11 +161,6 @@ pub const TRI_BAND_MASK: u32 = 0xFF00u32
 pub const STROKE_BAND_SHIFT: u32 = 8u32
 pub const STROKE_BAND_MASK: u32 = 0xFF00u32
 /// Legacy overlay-band names kept as integer literals for existing callers and `abi_check.js`.
-pub const QUAD_OVERLAY_BAND_SHIFT: u32 = 8u32
-pub const QUAD_OVERLAY_BAND_MASK: u32 = 65280u32
-pub const IMAGE_OVERLAY_BAND_SHIFT: u32 = 8u32
-pub const IMAGE_OVERLAY_BAND_MASK: u32 = 65280u32
-pub const MAX_OVERLAY_BAND: u32 = 255u32
 /// Bit 6 in `QuadInst.flags`: internal caret, selection, or IME preedit mark emitted from
 /// `Shown.field_paints` for the focused single-line text field. Ignored by GPU shaders; hosts
 /// rendering native text inputs (such as `pkg/ui_web`) suppress quads carrying this bit directly.

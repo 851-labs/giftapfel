@@ -139,7 +139,6 @@ typedef struct MacShell {
     bool               shadow_dirty;
     bool               resizing_programmatic;
     float              scale;
-    float              ui_scale;
     float              min_w_pt;
     float              min_h_pt;
     uint32_t           w_pt;
@@ -762,8 +761,7 @@ static void sync_metal_view_layer(const MacShell *s, NSView *view) {
 
 static void sync_metal_scale(MacShell *s) {
     if (!s || !s->metal) return;
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    float eff_scale = s->scale * ui_sc;
+    float eff_scale = s->scale;
     ui_metal_resize(s->metal, s->w_pt, s->h_pt, eff_scale);
     sync_metal_view_layer(s, s->metal_view);
     sync_metal_view_layer(s, s->overlay_metal_view);
@@ -771,8 +769,7 @@ static void sync_metal_scale(MacShell *s) {
 
 // The vibrancy view covers the leading side_w points and the opaque backing the rest.
 static void layout_backdrop(MacShell *s, NSSize size) {
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    CGFloat side = (CGFloat)(s->side_w * ui_sc);
+    CGFloat side = (CGFloat)(s->side_w);
     if (side > size.width) side = size.width;
     if (side < 0.0) side = 0.0;
     if (s->vibrancy) {
@@ -784,25 +781,6 @@ static void layout_backdrop(MacShell *s, NSSize size) {
 }
 
 static CGFloat clamp01(float v) { return !(v > 0.0f) ? 0.0 : (v >= 1.0f ? 1.0 : (CGFloat)v); }
-
-// The glass view: NSGlassEffectView from macOS 26, before that a behind-window NSVisualEffectView.
-static NSView *make_glass_view(NSRect frame, bool *native) {
-    if (@available(macOS 26.0, *)) {
-        *native = true;
-        return [[NSGlassEffectView alloc] initWithFrame:frame];
-    }
-    *native = false;
-    NSVisualEffectView *v = [[NSVisualEffectView alloc] initWithFrame:frame];
-    v.material = NSVisualEffectMaterialPopover;
-    v.blendingMode = NSVisualEffectBlendingModeBehindWindow;
-    v.state = NSVisualEffectStateActive;
-    return v;
-}
-
-API_AVAILABLE(macos(26.0))
-static NSGlassEffectViewStyle glass_style(bool clear) {
-    return clear ? NSGlassEffectViewStyleClear : NSGlassEffectViewStyleRegular;
-}
 
 // Every frame starts from the content color, and the view behind has it for what a growing window shows before
 // Metal has drawn it.
@@ -885,15 +863,13 @@ static void trim_later(MacShell *s) {
 static void set_display_link_active(MacShell *s, bool active) {
     if (!s || s->headless) return;
     if (!s->display_link) return;
-    if (@available(macOS 14.0, *)) {
-        CADisplayLink *dl = (CADisplayLink *)s->display_link;
-        if (active && !s->link_running) {
-            s->link_running = true;
-            dl.paused = NO;
-        } else if (!active && s->link_running) {
-            s->link_running = false;
-            dl.paused = YES;
-        }
+    CADisplayLink *dl = (CADisplayLink *)s->display_link;
+    if (active && !s->link_running) {
+        s->link_running = true;
+        dl.paused = NO;
+    } else if (!active && s->link_running) {
+        s->link_running = false;
+        dl.paused = YES;
     }
 }
 
@@ -1124,11 +1100,9 @@ static bool shell_overlay_has_hits(MacShell *s) {
     return has;
 }
 
-// Logical-point tolerance covering integer-point round() sizing (0.5 / ui_scale), EV_RESIZE
-// 1/16 pt quantization, and float-to-double rounding at non-unit UI scales.
-static inline double shell_overlay_edge_eps(double ui_sc) {
-    return 0.5 / ui_sc + 0.0625;
-}
+// How far a rect and the edge of a view may differ and still be one place, in points: half for whole points, and 1/16
+// for what an EV_RESIZE is rounded to.
+#define OVERLAY_EDGE_EPS 0.5625
 
 static inline void shell_clear_pointer_latch(MacShell *s) {
     s->left_drag_owner = 0u;
@@ -1144,7 +1118,6 @@ static bool shell_overlay_blocks_view(MacShell *s, bool overlay_active, NSView *
     NSView *mv = s->metal_view;
     if (!view || !mv || view.window != mv.window) return false;
     NSRect sr = NSIntersectionRect([mv convertRect:view.bounds fromView:view], mv.bounds);
-    double ui_sc = (s->ui_scale > 0.0f) ? (double)s->ui_scale : 1.0;
     pthread_mutex_lock(&s->mu);
     if (!s->overlay_hits_explicit) {
         pthread_mutex_unlock(&s->mu);
@@ -1152,11 +1125,11 @@ static bool shell_overlay_blocks_view(MacShell *s, bool overlay_active, NSView *
     }
     bool blocked = false;
     if (s->overlay_hits_blocking > 0u && !NSIsEmptyRect(sr)) {
-        double sx0 = sr.origin.x / ui_sc;
-        double sy0 = sr.origin.y / ui_sc;
-        double sx1 = (sr.origin.x + sr.size.width) / ui_sc;
-        double sy1 = (sr.origin.y + sr.size.height) / ui_sc;
-        double eps = shell_overlay_edge_eps(ui_sc);
+        double sx0 = sr.origin.x;
+        double sy0 = sr.origin.y;
+        double sx1 = (sr.origin.x + sr.size.width);
+        double sy1 = (sr.origin.y + sr.size.height);
+        double eps = OVERLAY_EDGE_EPS;
         const UiOverlayRect *rects = shell_overlay_rects_locked(s);
         for (uint32_t i = 0u; i < s->overlay_hits_blocking; i++) {
             UiOverlayRect r = rects[i];
@@ -1175,14 +1148,13 @@ static bool shell_overlay_blocks_view(MacShell *s, bool overlay_active, NSView *
 static bool shell_overlay_hits_point(uint64_t handle, NSPoint local_pt, bool has_pt, bool inclusive_bottom, NSRect bounds) {
     BORROW_SHELL(s, handle);
     if (!s) return false;
-    double ui_sc = (s->ui_scale > 0.0f) ? (double)s->ui_scale : 1.0;
-    double lx = local_pt.x / ui_sc;
-    double ly = local_pt.y / ui_sc;
+    double lx = local_pt.x;
+    double ly = local_pt.y;
     bool has_bounds = !NSIsEmptyRect(bounds);
     double max_pt_x = (double)NSMaxX(bounds);
     double max_pt_y = (double)NSMaxY(bounds);
-    double max_x = max_pt_x / ui_sc;
-    double max_y = max_pt_y / ui_sc;
+    double max_x = max_pt_x;
+    double max_y = max_pt_y;
     pthread_mutex_lock(&s->mu);
     if (!s->overlay_hits_explicit) {
         pthread_mutex_unlock(&s->mu);
@@ -1190,7 +1162,7 @@ static bool shell_overlay_hits_point(uint64_t handle, NSPoint local_pt, bool has
     }
     bool hit = false;
     if (has_pt && isfinite(lx) && isfinite(ly)) {
-        double eps = shell_overlay_edge_eps(ui_sc);
+        double eps = OVERLAY_EDGE_EPS;
         const UiOverlayRect *rects = shell_overlay_rects_locked(s);
         for (uint32_t i = 0u; i < s->overlay_hits_len; i++) {
             UiOverlayRect r = rects[i];
@@ -1216,7 +1188,6 @@ static bool shell_overlay_hits_point(uint64_t handle, NSPoint local_pt, bool has
 
 static void apply_overlay_cursor_rects(NSView *view, uint64_t handle) {
     uint32_t kind = UI_CURSOR_DEFAULT;
-    float ui_sc = 1.0f;
     bool is_explicit = false;
     uint32_t n = 0u;
     UiOverlayRect stack[UI_OVERLAY_INLINE_CAP];
@@ -1226,7 +1197,6 @@ static void apply_overlay_cursor_rects(NSView *view, uint64_t handle) {
         if (!s) return;
         kind = atomic_load_explicit(&s->cursor_kind, memory_order_acquire);
         if (kind == UI_CURSOR_DEFAULT) return;
-        ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
         pthread_mutex_lock(&s->mu);
         is_explicit = s->overlay_hits_explicit;
         n = is_explicit ? s->overlay_hits_len : 0u;
@@ -1251,17 +1221,17 @@ static void apply_overlay_cursor_rects(NSView *view, uint64_t handle) {
         } else {
             double max_pt_x = (double)NSMaxX(bounds);
             double max_pt_y = (double)NSMaxY(bounds);
-            double max_x = max_pt_x / ui_sc;
-            double max_y = max_pt_y / ui_sc;
-            double eps = shell_overlay_edge_eps(ui_sc);
+            double max_x = max_pt_x;
+            double max_y = max_pt_y;
+            double eps = OVERLAY_EDGE_EPS;
             for (uint32_t i = 0u; i < n; i++) {
                 UiOverlayRect r = buf[i];
-                double x0 = (double)r.x * ui_sc;
-                double y0 = (double)r.y * ui_sc;
+                double x0 = (double)r.x;
+                double y0 = (double)r.y;
                 double rx2 = (double)r.x + (double)r.w;
                 double ry2 = (double)r.y + (double)r.h;
-                double x1 = (rx2 >= max_x - eps) ? max_pt_x : rx2 * ui_sc;
-                double y1 = (ry2 >= max_y - eps) ? max_pt_y : ry2 * ui_sc;
+                double x1 = (rx2 >= max_x - eps) ? max_pt_x : rx2;
+                double y1 = (ry2 >= max_y - eps) ? max_pt_y : ry2;
                 if (x1 > x0 && y1 > y0) {
                     NSRect cr = NSIntersectionRect(bounds, NSMakeRect((CGFloat)x0, (CGFloat)y0, (CGFloat)(x1 - x0), (CGFloat)(y1 - y0)));
                     if (!NSIsEmptyRect(cr)) [view addCursorRect:cr cursor:cur];
@@ -1415,13 +1385,12 @@ static bool is_title_press(NSEvent *e) {
             s->pointer_on_sibling = false;
             s->title_press = on_title ? e : nil;
             refresh_look_input(s);
-            double inv_ui = (s->ui_scale > 0.0f) ? (1.0 / (double)s->ui_scale) : 1.0;
             NSPoint pt = [self convertPoint:e.locationInWindow fromView:nil];
             inbox_push(s, (HostEvent){
                 .kind = 4u,
                 .mods = first_press_mods(e, first),
-                .a = (int32_t)lround(pt.x * inv_ui * 16.0),
-                .b = (int32_t)lround(pt.y * inv_ui * 16.0),
+                .a = (int32_t)lround(pt.x * 16.0),
+                .b = (int32_t)lround(pt.y * 16.0),
                 .t_ns = shell_now_ns(s),
             });
         }
@@ -1498,11 +1467,10 @@ static bool is_title_press(NSEvent *e) {
     sync_metal_scale(s);
     if (fabsf(scale - prev_scale) > 0.001f) {
         s->sync_next_present = true;
-        float ui_sc = (s->ui_scale > 0.0f) ? s->ui_scale : 1.0f;
         NSSize sz = self.bounds.size;
         bool use_bounds = sz.width >= 10.0 && sz.height >= 10.0;
-        float ev_w = use_bounds ? ((float)sz.width / ui_sc) : (float)s->w_pt;
-        float ev_h = use_bounds ? ((float)sz.height / ui_sc) : (float)s->h_pt;
+        float ev_w = use_bounds ? ((float)sz.width) : (float)s->w_pt;
+        float ev_h = use_bounds ? ((float)sz.height) : (float)s->h_pt;
         HostEvent ev = {
             .kind = 2u, .mods = 0,
             .a = (int32_t)roundf(ev_w * 16.0f),
@@ -1521,7 +1489,6 @@ static bool is_title_press(NSEvent *e) {
     [super setFrameSize:newSize];
     BORROW_SHELL(s, self.shellHandle);
     if (!s || !s->metal || newSize.width < 10 || newSize.height < 10) return;
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
     if (s->window) {
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
@@ -1531,13 +1498,13 @@ static bool is_title_press(NSEvent *e) {
         s->shadow_dirty = true;
         layout_backdrop(s, newSize);
         sync_metal_scale(s);
-        float ev_w = (float)newSize.width / ui_sc;
-        float ev_h = (float)newSize.height / ui_sc;
+        float ev_w = (float)newSize.width;
+        float ev_h = (float)newSize.height;
         shell_record_ev_size(s, (int32_t)roundf(ev_w * 16.0f), (int32_t)roundf(ev_h * 16.0f));
         return;
     }
-    uint32_t nw = (uint32_t)lround(newSize.width / (double)ui_sc);
-    uint32_t nh = (uint32_t)lround(newSize.height / (double)ui_sc);
+    uint32_t nw = (uint32_t)lround(newSize.width);
+    uint32_t nh = (uint32_t)lround(newSize.height);
     if (nw != s->w_pt || nh != s->h_pt) {
         s->sync_next_present = true;
         s->shadow_dirty = true;
@@ -1546,8 +1513,8 @@ static bool is_title_press(NSEvent *e) {
     s->h_pt = nh;
     layout_backdrop(s, newSize);
     sync_metal_scale(s);
-    float ev_w = (float)newSize.width / ui_sc;
-    float ev_h = (float)newSize.height / ui_sc;
+    float ev_w = (float)newSize.width;
+    float ev_h = (float)newSize.height;
     HostEvent ev = {
         .kind = 2u, .mods = 0,
         .a = (int32_t)roundf(ev_w * 16.0f),
@@ -1870,13 +1837,12 @@ static bool is_title_press(NSEvent *e) {
     // Not in the picture yet: the caret is the nearest place there is.
     pthread_mutex_lock(&s->mu);
     UiImeCursor c = s->ime_cursor;
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
     pthread_mutex_unlock(&s->mu);
     double x = isfinite(c.x) ? (double)c.x : 0.0;
     double y = isfinite(c.y) ? (double)c.y : 0.0;
     double w = (isfinite(c.w) && c.w > 0.0f) ? (double)c.w : 1.0;
     double h = (isfinite(c.h) && c.h > 0.0f) ? (double)c.h : 16.0;
-    NSRect vr = NSMakeRect(x * (double)ui_sc, y * (double)ui_sc, w * (double)ui_sc, h * (double)ui_sc);
+    NSRect vr = NSMakeRect(x, y, w, h);
     if (!self.window) return vr;
     NSRect wr = [self convertRect:vr toView:nil];
     return [self.window convertRectToScreen:wr];
@@ -1888,8 +1854,7 @@ static bool is_title_press(NSEvent *e) {
     if (!s || !self.window) return NSNotFound;
     NSPoint at = [self convertPoint:[self.window convertPointFromScreen:point] fromView:nil];
     pthread_mutex_lock(&s->mu);
-    float sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    float x = (float)at.x / sc - s->ime_cursor.x, y = (float)at.y / sc - s->ime_cursor.y;
+    float x = (float)at.x - s->ime_cursor.x, y = (float)at.y - s->ime_cursor.y;
     NSUInteger best = NSNotFound;
     float off = FLT_MAX;
     for (uint32_t i = 0u; i < s->text_spot_n; i++) {
@@ -1913,7 +1878,6 @@ static bool is_title_press(NSEvent *e) {
     NSUInteger end = NSMaxRange(range);
     pthread_mutex_lock(&s->mu);
     UiImeCursor c = s->ime_cursor;
-    float sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
     const UiTextSpot *spots = s->text_spots;
     uint32_t n = s->text_spot_n, first = 0u;
     // Where a line wraps, one place is the end of a line and the start of the next. The range starts on that one.
@@ -1933,7 +1897,7 @@ static bool is_title_press(NSEvent *e) {
     pthread_mutex_unlock(&s->mu);
     if (!found) return NO;
     if (seen) *seen = NSMakeRange(from.at, to.at - from.at);
-    NSRect r = NSMakeRect((c.x + x0) * sc, (c.y + from.y) * sc, fmaxf(x1 - x0, 1.0f) * sc, (to.y - from.y + c.h) * sc);
+    NSRect r = NSMakeRect((c.x + x0), (c.y + from.y), fmaxf(x1 - x0, 1.0f), (to.y - from.y + c.h));
     *out = self.window ? [self.window convertRectToScreen:[self convertRect:r toView:nil]] : r;
     return YES;
 }
@@ -2290,10 +2254,8 @@ static void sync_displays(void) {
         return;
     }
     double target_s = 0.0;
-    if (@available(macOS 14.0, *)) {
-        CADisplayLink *dl = (CADisplayLink *)link;
-        if (dl) target_s = dl.targetTimestamp - (double)atomic_load_explicit(&g_ui_clock_skew_ns, memory_order_relaxed) / 1e9;
-    }
+    CADisplayLink *dl = (CADisplayLink *)link;
+    if (dl) target_s = dl.targetTimestamp - (double)atomic_load_explicit(&g_ui_clock_skew_ns, memory_order_relaxed) / 1e9;
     uint64_t now_ns = shell_now_ns(s);
     bool live_modal = tl_live_poll.active && tl_live_poll.fn && !tl_live_poll.in_callback && !menu_is_tracking() &&
         (s->in_live_resize || tl_live_poll.in_appkit_send);
@@ -2323,11 +2285,9 @@ static void sync_displays(void) {
 static void detach_appkit(MacShell *s) {
     sync_secure_input(s, false);
     if (s->display_link) {
-        if (@available(macOS 14.0, *)) {
-            CADisplayLink *dl = (CADisplayLink *)s->display_link;
-            dl.paused = YES;
-            [dl invalidate];
-        }
+        CADisplayLink *dl = (CADisplayLink *)s->display_link;
+        dl.paused = YES;
+        [dl invalidate];
     }
     pthread_mutex_lock(&s->a11y_mu);
     if (s->a11y) ui_mac_a11y_detach(s->a11y);
@@ -2491,7 +2451,6 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
     s->ev_w_16 = (int32_t)(s->w_pt * 16u);
     s->ev_h_16 = (int32_t)(s->h_pt * 16u);
     s->scale = (kind & UI_WINDOW_SCALE_1X) != 0 ? 1.0f : 2.0f;
-    s->ui_scale = 1.0f;
     s->script_len = 240;
     if (headless_daemon) {
         s->headless = true;
@@ -2585,9 +2544,7 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
             toolbar.showsBaselineSeparator = NO;
 #pragma clang diagnostic pop
             toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-            if (@available(macOS 11.0, *)) {
-                win.toolbarStyle = NSWindowToolbarStyleUnified;
-            }
+            win.toolbarStyle = NSWindowToolbarStyleUnified;
             win.toolbar = toolbar;
             [win setContentSize:rect.size];
         }
@@ -2664,20 +2621,14 @@ uint64_t blood_ui_open(uint64_t w, uint64_t h, const uint8_t *title, uint64_t ti
         s->a11y = ui_mac_a11y_create((__bridge void *)mv, on_a11y_action, s);
         ui_metal_set_icon_ready_cb(s->metal, on_icon_ready, s);
 
-        if (@available(macOS 14.0, *)) {
-            if ([win respondsToSelector:@selector(displayLinkWithTarget:selector:)]) {
-                CADisplayLink *dl = [win displayLinkWithTarget:del selector:@selector(onDisplayLink:)];
-                if (dl) {
-                    dl.paused = YES;
-                    // 120 Hz on a ProMotion display: 80 as the floor keeps a slow frame from settling the
-                    // whole window into 60, and 120 as the ceiling and the preferred rate.
-                    if ([dl respondsToSelector:@selector(setPreferredFrameRateRange:)]) {
-                        dl.preferredFrameRateRange = CAFrameRateRangeMake(80.0f, 120.0f, 120.0f);
-                    }
-                    [dl addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-                    s->display_link = dl;
-                }
-            }
+        CADisplayLink *dl = [win displayLinkWithTarget:del selector:@selector(onDisplayLink:)];
+        if (dl) {
+            dl.paused = YES;
+            // 120 Hz on a ProMotion display: 80 as the floor keeps a slow frame from settling the
+            // whole window into 60, and 120 as the ceiling and the preferred rate.
+            dl.preferredFrameRateRange = CAFrameRateRangeMake(80.0f, 120.0f, 120.0f);
+            [dl addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+            s->display_link = dl;
         }
     }
     if (!start_hidden) blood_ui_set_visible(handle, 1);
@@ -2933,8 +2884,7 @@ static uint64_t poll_headless_shell(
                 if (rh > 16384.0f) rh = 16384.0f;
                 cur->w_pt = (uint32_t)lroundf(rw);
                 cur->h_pt = (uint32_t)lroundf(rh);
-                float ui_sc = cur->ui_scale > 0.0f ? cur->ui_scale : 1.0f;
-                if (cur->metal) ui_metal_resize(cur->metal, cur->w_pt, cur->h_pt, cur->scale * ui_sc);
+                if (cur->metal) ui_metal_resize(cur->metal, cur->w_pt, cur->h_pt, cur->scale);
                 ev.a = (int32_t)lroundf(rw * 16.0f);
                 ev.b = (int32_t)lroundf(rh * 16.0f);
             }
@@ -3118,7 +3068,6 @@ static uint64_t blood_ui_poll_impl(
                     tl_live_poll.in_appkit_send = false;
                 } else {
                     uint64_t ts = shell_now_ns(dst);
-                    double inv_ui = (dst->ui_scale > 0.0f) ? (1.0 / (double)dst->ui_scale) : 1.0;
                     bool has_sibling = shell_has_sibling_above_metal(dst);
                     bool overlay_active = dst->overlay_metal_view && !dst->overlay_metal_view.isHidden;
                     if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged) {
@@ -3159,7 +3108,7 @@ static uint64_t blood_ui_poll_impl(
                             if (dst->metal_view && !sibling_drag) {
                                 dst->pointer_on_sibling = false;
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * 16.0), .b = (int32_t)lround(pt.y * 16.0), .t_ns = ts });
                             }
                             // Forward motion to AppKit (matching LeftMouseDown/Up and
                             // RightMouse*) so native resize-edge tracking, titlebar hover, and cursor
@@ -3184,7 +3133,7 @@ static uint64_t blood_ui_poll_impl(
                             if (dst->metal_view) {
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
                                 bool first = !dst->window.isKeyWindow;
-                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = first_press_mods(e, first), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 4u, .mods = first_press_mods(e, first), .a = (int32_t)lround(pt.x * 16.0), .b = (int32_t)lround(pt.y * 16.0), .t_ns = ts });
                             }
                             NSWindow *win = dst->window;
                             NSView *mv = dst->metal_view;
@@ -3238,7 +3187,7 @@ static uint64_t blood_ui_poll_impl(
                             // drag that ended somewhere else.
                             if (dst->metal_view) {
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 5u, .mods = release_mods(e), .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 5u, .mods = release_mods(e), .a = (int32_t)lround(pt.x * 16.0), .b = (int32_t)lround(pt.y * 16.0), .t_ns = ts });
                                 if (!NSPointInRect(pt, dst->metal_view.bounds)) {
                                     inbox_push(dst, (HostEvent){ .kind = 3u, .a = -16, .b = -16, .t_ns = ts });
                                 } else {
@@ -3266,7 +3215,7 @@ static uint64_t blood_ui_poll_impl(
                             if (dst->metal_view) {
                                 dst->pointer_on_sibling = false;
                                 NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                                inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
+                                inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * 16.0), .b = (int32_t)lround(pt.y * 16.0), .t_ns = ts });
                             }
                             bool precise = e.hasPreciseScrollingDeltas;
                             // 160.0 (10 pt * 16) for each line of a mouse wheel, as NSScrollView moves (verticalLineScroll).
@@ -3284,8 +3233,8 @@ static uint64_t blood_ui_poll_impl(
                         // Like a wheel, it goes to what is under the pointer.
                         dst->pointer_on_sibling = false;
                         NSPoint pt = [dst->metal_view convertPoint:e.locationInWindow fromView:nil];
-                        inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * inv_ui * 16.0), .b = (int32_t)lround(pt.y * inv_ui * 16.0), .t_ns = ts });
-                        inbox_push(dst, (HostEvent){ .kind = 23u, .mods = translate_mods(e.modifierFlags), .a = (int32_t)lround(e.magnification * 65536.0), .t_ns = ts });
+                        inbox_push(dst, (HostEvent){ .kind = 3u, .a = (int32_t)lround(pt.x * 16.0), .b = (int32_t)lround(pt.y * 16.0), .t_ns = ts });
+                        inbox_push(dst, (HostEvent){ .kind = UI_EV_PINCH, .mods = translate_mods(e.modifierFlags), .a = (int32_t)lround(e.magnification * 65536.0), .t_ns = ts });
                     } else if (t == NSEventTypeRightMouseDown || t == NSEventTypeRightMouseUp || t == NSEventTypeRightMouseDragged) {
                         bool over_overlay = overlay_active && shell_hit_view(dst, e.locationInWindow) == dst->overlay_metal_view;
                         if (!over_overlay) {
@@ -3867,13 +3816,11 @@ static void fill_display_metrics(NSScreen *scr, UiDisplayMetrics *out) {
     uint32_t flags = 0u;
     NSArray<NSScreen *> *screens = [NSScreen screens];
     if (screens.count > 0 && screens[0] == scr) flags |= UI_DISPLAY_IS_PRIMARY;
-    if (@available(macOS 12.0, *)) {
-        NSEdgeInsets si = scr.safeAreaInsets;
-        out->safe_insets = (blood_f32x4){ (float)si.left, (float)si.top, (float)si.right, (float)si.bottom };
-        out->aux_top_left_w = (float)scr.auxiliaryTopLeftArea.size.width;
-        out->aux_top_right_w = (float)scr.auxiliaryTopRightArea.size.width;
-        if (si.top > 0.0) flags |= UI_DISPLAY_HAS_NOTCH;
-    }
+    NSEdgeInsets si = scr.safeAreaInsets;
+    out->safe_insets = (blood_f32x4){ (float)si.left, (float)si.top, (float)si.right, (float)si.bottom };
+    out->aux_top_left_w = (float)scr.auxiliaryTopLeftArea.size.width;
+    out->aux_top_right_w = (float)scr.auxiliaryTopRightArea.size.width;
+    if (si.top > 0.0) flags |= UI_DISPLAY_HAS_NOTCH;
     out->flags = flags;
 }
 
@@ -3909,9 +3856,8 @@ static float clamp_min_dim_pt(float v) {
 
 static void apply_min_size(MacShell *s) {
     if (!s || s->headless || !s->window) return;
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-    CGFloat mw = s->min_w_pt > 0.0f ? round((CGFloat)s->min_w_pt * (CGFloat)ui_sc) : 0.0;
-    CGFloat mh = s->min_h_pt > 0.0f ? round((CGFloat)s->min_h_pt * (CGFloat)ui_sc) : 0.0;
+    CGFloat mw = s->min_w_pt > 0.0f ? round((CGFloat)s->min_w_pt) : 0.0;
+    CGFloat mh = s->min_h_pt > 0.0f ? round((CGFloat)s->min_h_pt) : 0.0;
     [s->window setContentMinSize:NSMakeSize(mw, mh)];
     NSRect cur_content = [s->window contentRectForFrameRect:s->window.frame];
     CGFloat target_w = cur_content.size.width < mw ? mw : cur_content.size.width;
@@ -3927,12 +3873,12 @@ static void apply_min_size(MacShell *s) {
         s->shadow_dirty = true;
         [s->window setFrame:next_frame display:NO];
         s->resizing_programmatic = false;
-        s->w_pt = (uint32_t)lround(target_w / (double)ui_sc);
-        s->h_pt = (uint32_t)lround(target_h / (double)ui_sc);
+        s->w_pt = (uint32_t)lround(target_w);
+        s->h_pt = (uint32_t)lround(target_h);
         NSSize msz = s->metal_view ? s->metal_view.bounds.size : NSZeroSize;
         bool use_bounds = msz.width >= 10.0 && msz.height >= 10.0;
-        float ev_w = use_bounds ? ((float)msz.width / ui_sc) : ((float)target_w / ui_sc);
-        float ev_h = use_bounds ? ((float)msz.height / ui_sc) : ((float)target_h / ui_sc);
+        float ev_w = use_bounds ? ((float)msz.width) : ((float)target_w);
+        float ev_h = use_bounds ? ((float)msz.height) : ((float)target_h);
         shell_record_ev_size(s, (int32_t)roundf(ev_w * 16.0f), (int32_t)roundf(ev_h * 16.0f));
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
@@ -3952,8 +3898,7 @@ uint64_t blood_ui_set_min_size(uint64_t host, float min_w_pt, float min_h_pt) {
         if (min_w_u > s->w_pt || min_h_u > s->h_pt) {
             if (min_w_u > s->w_pt) s->w_pt = min_w_u;
             if (min_h_u > s->h_pt) s->h_pt = min_h_u;
-            float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
-            if (s->metal) ui_metal_resize(s->metal, s->w_pt, s->h_pt, s->scale * ui_sc);
+            if (s->metal) ui_metal_resize(s->metal, s->w_pt, s->h_pt, s->scale);
             shell_record_ev_size(s, (int32_t)(s->w_pt * 16u), (int32_t)(s->h_pt * 16u));
         }
         return 1u;
@@ -4129,7 +4074,6 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
     if (h_pt < min_h_u) h_pt = min_h_u;
     if (w_pt > 16384u) w_pt = 16384u;
     if (h_pt > 16384u) h_pt = 16384u;
-    float ui_sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
     if (s->w_pt != w_pt || s->h_pt != h_pt) {
         s->w_pt = w_pt;
         s->h_pt = h_pt;
@@ -4138,14 +4082,14 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         s->shadow_dirty = true;
     }
     if (s->headless) {
-        if (s->metal) ui_metal_resize(s->metal, s->w_pt, s->h_pt, s->scale * ui_sc);
+        if (s->metal) ui_metal_resize(s->metal, s->w_pt, s->h_pt, s->scale);
         return;
     }
     if (!s->window) return;
     @autoreleasepool {
         NSRect old_f = s->window.frame;
-        CGFloat phys_w = round((CGFloat)s->w_pt * (CGFloat)ui_sc);
-        CGFloat phys_h = round((CGFloat)s->h_pt * (CGFloat)ui_sc);
+        CGFloat phys_w = round((CGFloat)s->w_pt);
+        CGFloat phys_h = round((CGFloat)s->h_pt);
         if (phys_w < 16.0) phys_w = 16.0;
         if (phys_h < 16.0) phys_h = 16.0;
         if (fabs(old_f.size.width - phys_w) < 0.5 && fabs(old_f.size.height - phys_h) < 0.5) {
@@ -4164,8 +4108,8 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
         // AppKit keeps a titled window on its screen, so it can come out smaller.
         if (s->metal_view) {
             NSSize got = s->metal_view.bounds.size;
-            s->w_pt = (uint32_t)lround(got.width / (double)ui_sc);
-            s->h_pt = (uint32_t)lround(got.height / (double)ui_sc);
+            s->w_pt = (uint32_t)lround(got.width);
+            s->h_pt = (uint32_t)lround(got.height);
         }
         float bs = (float)s->window.backingScaleFactor;
         if (bs >= 1.0f) s->scale = bs;
@@ -4389,7 +4333,6 @@ uint64_t blood_ui_adopt(uint64_t host) {
     UiMacA11y *old_a11y = NULL;
     pthread_mutex_lock(&s->a11y_mu);
     UiMacA11y *fresh_a11y = ui_mac_a11y_create(s->headless ? NULL : (__bridge void *)s->metal_view, on_a11y_action, s);
-    if (fresh_a11y) ui_mac_a11y_set_ui_scale(fresh_a11y, s->ui_scale);
     pthread_mutex_lock(&s->mu);
     if (ui_shell_core_is_closing(&s->core) || ui_shell_core_live_active(&s->core)) {
         pthread_mutex_unlock(&s->mu);

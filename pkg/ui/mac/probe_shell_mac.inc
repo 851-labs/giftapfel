@@ -26,6 +26,5 @@ uint64_t blood_ui_content_size(uint64_t host) {
     BORROW_SHELL(s, host);
     if (!s || !s->window) return 0;
     NSSize size = s->window.contentView.bounds.size;
-    double scale = s->ui_scale > 0.0f ? s->ui_scale : 1.0;
-    return (uint64_t)lround(size.width / scale) << 32 | (uint32_t)lround(size.height / scale);
+    return (uint64_t)lround(size.width) << 32 | (uint32_t)lround(size.height);
 }

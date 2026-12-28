@@ -361,13 +361,11 @@ static uint32_t drop_takes(void) {
 // The drag is at `at`, in points from the top left of the window. Returns how the app takes it there. The
 // app answers after this, so AppKit hears of it when it asks again, a few times a second even at rest.
 static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, uint32_t how, NSInteger number, NSPoint at) {
-    double scale = 1.0;
     {
         BORROW_SHELL(s, host);
         if (!s) return UI_TAKES_NOT;
-        if (s->ui_scale > 0.0f) scale = 1.0 / (double)s->ui_scale;
     }
-    int32_t x = (int32_t)lround(at.x * scale * 16.0), y = (int32_t)lround(at.y * scale * 16.0);
+    int32_t x = (int32_t)lround(at.x * 16.0), y = (int32_t)lround(at.y * 16.0);
     bool same = g_drop.over && g_drop.host == host && g_drop.number == number;
     how |= drag_origin(source, host) | (same && g_drop.promised ? UI_DROP_PROMISED : 0u);
     if (same && g_drop.x == x && g_drop.y == y && g_drop.how == how) return drop_takes();
@@ -917,17 +915,16 @@ static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radi
     NSView *view = s->metal_view;
     id<NSPasteboardWriting> writer = writer_of(what);
     if (!writer) return false;
-    CGFloat scale = s->ui_scale > 0.0f ? (CGFloat)s->ui_scale : 1.0;
     // Selected text is lifted line by line, as far as it shows.
     NSRect whole = what.words ? NSZeroRect : at;
     for (NSValue *line in what.lines) whole = NSUnionRect(whole, NSIntersectionRect(NSOffsetRect(line.rectValue, at.origin.x, at.origin.y), at));
     if (NSIsEmptyRect(whole)) return false;
-    NSRect frame = NSMakeRect(whole.origin.x * scale, whole.origin.y * scale, whole.size.width * scale, whole.size.height * scale);
+    NSRect frame = whole;
     NSRect box = { NSZeroPoint, frame.size };
-    NSBezierPath *shape = what.words ? [NSBezierPath bezierPath] : [NSBezierPath bezierPathWithRoundedRect:box xRadius:radius * scale yRadius:radius * scale];
+    NSBezierPath *shape = what.words ? [NSBezierPath bezierPath] : [NSBezierPath bezierPathWithRoundedRect:box xRadius:radius yRadius:radius];
     for (NSValue *line in what.lines) {
         NSRect r = NSOffsetRect(line.rectValue, at.origin.x - whole.origin.x, at.origin.y - whole.origin.y);
-        [shape appendBezierPathWithRect:NSMakeRect(r.origin.x * scale, r.origin.y * scale, r.size.width * scale, r.size.height * scale)];
+        [shape appendBezierPathWithRect:NSMakeRect(r.origin.x, r.origin.y, r.size.width, r.size.height)];
     }
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
     [item setDraggingFrame:frame contents:picture_of(s, frame, shape)];

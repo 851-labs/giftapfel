@@ -27,12 +27,8 @@
 #define UI_CURSOR_RESIZE_NS 4u
 
 // blood_ui_present_frame flag bits: synchronous subview transaction, or offscreen-only render.
-#ifndef UI_PRESENT_SYNC_TX
 #define UI_PRESENT_SYNC_TX        0x10u
-#endif
-#ifndef UI_PRESENT_OFFSCREEN
 #define UI_PRESENT_OFFSCREEN      0x8u
-#endif
 
 // Maximum rect count for blood_ui_set_overlay_hits (pkg/ui/host/abi.blood's OVERLAY_HIT_CAP).
 #define UI_OVERLAY_HIT_CAP        16384u
@@ -180,7 +176,6 @@
 // from UI_MOD_* bits 0..4; the host distinguishes them by HostEvent.kind from EV_SCROLL
 // (whose UI_WHEEL_PHASE_MASK reuses bits 16..18), EV_QUIT, EV_PREEDIT, EV_COMMIT, and
 // EV_A11Y_ACTION.
-#define UI_BUTTON_LEFT    0u
 #define UI_BUTTON_RIGHT   1u
 #define UI_BUTTON_MIDDLE  2u
 #define UI_BUTTON_SHIFT   16u

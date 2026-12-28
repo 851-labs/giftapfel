@@ -17,9 +17,7 @@
 #define UI_MAX_WINDOWS 16u
 #endif
 
-#ifndef UI_HOST_INLINE_BORROWERS
 #define UI_HOST_INLINE_BORROWERS 8u
-#endif
 
 _Static_assert(UI_MAX_WINDOWS >= 1u && UI_MAX_WINDOWS <= 0xFFFFu, "UI_MAX_WINDOWS out of range");
 _Static_assert(UI_HOST_INLINE_BORROWERS >= 1u, "UI_HOST_INLINE_BORROWERS must be >= 1");

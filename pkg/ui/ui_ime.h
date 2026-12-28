@@ -13,12 +13,8 @@
 #define UI_IME_BUF_CAP 4096u
 #endif
 // The most that one commit may hold, in bytes.
-#ifndef UI_IME_COMMIT_BYTES
 #define UI_IME_COMMIT_BYTES (4u << 20)
-#endif
-#ifndef UI_IME_COMMIT_MAX
 #define UI_IME_COMMIT_MAX 16u
-#endif
 
 _Static_assert(UI_IME_BUF_CAP >= 5u, "UI_IME_BUF_CAP must hold at least one 4-byte scalar + NUL");
 _Static_assert(UI_IME_COMMIT_MAX >= 1u, "UI_IME_COMMIT_MAX must be positive");

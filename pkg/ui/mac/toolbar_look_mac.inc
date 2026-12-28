@@ -11,7 +11,6 @@
 //
 // With -DGIFTAPFEL_PUBLIC_API_ONLY in the `c_flags` of pkg/ui/package.blood none of this is compiled, and the name isn't
 // in the app. Use that for the App Store.
-API_AVAILABLE(macos(26.0))
 @interface UiBarGlass : NSGlassEffectView
 @end
 @implementation UiBarGlass
@@ -39,13 +38,11 @@ static bool has_toolbar_look(void) {
     static dispatch_once_t once;
     static bool has = false;
     dispatch_once(&once, ^{
-        if (@available(macOS 26.0, *)) {
-            SEL name = NSSelectorFromString(@"_semanticContext");
-            has = gives_number(NSWindow.class, name) && class_addMethod(UiBarGlass.class, name, (IMP)on_a_toolbar, "q@:");
+        SEL name = NSSelectorFromString(@"_semanticContext");
+        has = gives_number(NSWindow.class, name) && class_addMethod(UiBarGlass.class, name, (IMP)on_a_toolbar, "q@:");
 #ifdef DEBUG
-            if (!has) NSLog(@"giftapfel: this macOS has no _semanticContext, so toolbar segments have the look of tabs");
+        if (!has) NSLog(@"giftapfel: this macOS has no _semanticContext, so toolbar segments have the look of tabs");
 #endif
-        }
     });
     return has;
 #endif

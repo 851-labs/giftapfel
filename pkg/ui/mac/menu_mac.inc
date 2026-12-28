@@ -196,13 +196,12 @@ static uint32_t release_mods(NSEvent *e) {
 static void push_button(uint64_t host, NSView *view, NSEvent *e, uint32_t kind) {
     BORROW_SHELL(s, host);
     if (!s) return;
-    double inv_ui = (s->ui_scale > 0.0f) ? (1.0 / (double)s->ui_scale) : 1.0;
     NSPoint pt = [view convertPoint:e.locationInWindow fromView:nil];
     inbox_push(s, (HostEvent){
         .kind = kind,
         .mods = kind == 4u ? press_mods(e) : release_mods(e),
-        .a = (int32_t)lround(pt.x * inv_ui * 16.0),
-        .b = (int32_t)lround(pt.y * inv_ui * 16.0),
+        .a = (int32_t)lround(pt.x * 16.0),
+        .b = (int32_t)lround(pt.y * 16.0),
         .t_ns = shell_now_ns(s),
     });
 }
@@ -547,8 +546,7 @@ static void push_pointer(uint64_t host) {
     NSPoint screen = NSEvent.mouseLocation;
     NSPoint pt = [s->metal_view convertPoint:s->window.mouseLocationOutsideOfEventStream fromView:nil];
     bool over = NSPointInRect(pt, s->metal_view.bounds) && [NSWindow windowNumberAtPoint:screen belowWindowWithWindowNumber:0] == s->window.windowNumber;
-    double scale = s->ui_scale > 0.0f ? 16.0 / (double)s->ui_scale : 16.0;
-    inbox_push(s, (HostEvent){ .kind = 3u, .a = over ? (int32_t)lround(pt.x * scale) : -16, .b = over ? (int32_t)lround(pt.y * scale) : -16, .t_ns = shell_now_ns(s) });
+    inbox_push(s, (HostEvent){ .kind = 3u, .a = over ? (int32_t)lround(pt.x * 16.0) : -16, .b = over ? (int32_t)lround(pt.y * 16.0) : -16, .t_ns = shell_now_ns(s) });
 }
 
 // A pop-up button's menu lies over it with the titles of both on one line.
@@ -556,24 +554,22 @@ static const CGFloat kPopUpTitleInset = 18.5;
 
 static void open_popup(uint64_t host, uint32_t token, uint32_t style, NSRect at, NSData *wire) {
     NSView *view = nil;
-    CGFloat scale = 1;
     {
         BORROW_SHELL(s, host);
-        if (s) { view = s->metal_view; scale = s->ui_scale > 0.0f ? s->ui_scale : 1.0f; }
+        if (s) view = s->metal_view;
     }
     NSMenu *menu = view ? menu_from_wire(wire, host, UI_ANSWER_POPUP, token) : nil;
     if (menu) {
         menu.appearance = view.effectiveAppearance;
-        NSPoint point = NSMakePoint(at.origin.x * scale, at.origin.y * scale);
+        NSPoint point = NSMakePoint(at.origin.x, at.origin.y);
         NSMenuItem *over = nil;
         if (style == 2) {
             for (NSMenuItem *item in menu.itemArray) if (item.state == NSControlStateValueOn) { over = item; break; }
             if (!over) over = menu.itemArray.firstObject;
-            menu.minimumWidth = at.size.width * scale + 13;
-            CGFloat row = 22;
-            if (@available(macOS 26.0, *)) row = 24;
+            menu.minimumWidth = at.size.width + 13;
+            CGFloat row = 24;
             point.x -= kPopUpTitleInset;
-            point.y += (at.size.height * scale - row) / 2;
+            point.y += (at.size.height - row) / 2;
         }
         g_popup.menu = menu;
         (void)[menu popUpMenuPositioningItem:over atLocation:point inView:view];

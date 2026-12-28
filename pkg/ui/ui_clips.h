@@ -11,89 +11,39 @@
 #include <string.h>
 #include "mac/ui_types.h"
 
-#ifndef UI_NO_CLIP
 #define UI_NO_CLIP 0xFFFFFFFFu
-#endif
 // StrokeInst.meta[2] bit: the stroke draws on the modal overlay layer (ui.canvas.STROKE_OVERLAY).
 #define UI_STROKE_OVERLAY 4u
 // QuadInst.flags / ImageInst.flags bit 2: modal overlay layer (matches ui.engine.QUAD_OVERLAY).
-#ifndef UI_FLAG_OVERLAY
 #define UI_FLAG_OVERLAY 4u
-#endif
 // QuadInst.flags / ImageInst.flags bit 5: bits 16..31 select FrameBuffers.clips[slot].
-#ifndef UI_FLAG_CLIP_INDEX
 #define UI_FLAG_CLIP_INDEX 32u
-#endif
 // Bits 8..15: ascending 8-bit draw band (0..=255), honored independently on base and overlay layers
 // and ignored by all GPU shaders (matches *_DRAW_BAND_* / MAX_DRAW_BAND in pkg/ui/gpu/abi.blood).
-#ifndef UI_FLAG_DRAW_BAND_SHIFT
 #define UI_FLAG_DRAW_BAND_SHIFT 8u
-#endif
-#ifndef UI_FLAG_DRAW_BAND_MASK
 #define UI_FLAG_DRAW_BAND_MASK 0xFF00u
-#endif
-#ifndef UI_MAX_DRAW_BAND
 #define UI_MAX_DRAW_BAND 255u
-#endif
 // TriInst.meta[1] and StrokeInst.meta[2] bits 8..15: ascending 8-bit draw band (0..=255).
-#ifndef UI_TRI_BAND_SHIFT
 #define UI_TRI_BAND_SHIFT 8u
-#endif
-#ifndef UI_TRI_BAND_MASK
 #define UI_TRI_BAND_MASK 0xFF00u
-#endif
-#ifndef UI_STROKE_BAND_SHIFT
 #define UI_STROKE_BAND_SHIFT 8u
-#endif
-#ifndef UI_STROKE_BAND_MASK
 #define UI_STROKE_BAND_MASK 0xFF00u
-#endif
-// Legacy overlay-band macro names kept for existing callers and parity checks.
-#ifndef UI_FLAG_OVERLAY_BAND_SHIFT
-#define UI_FLAG_OVERLAY_BAND_SHIFT 8u
-#endif
-#ifndef UI_FLAG_OVERLAY_BAND_MASK
-#define UI_FLAG_OVERLAY_BAND_MASK 0xFF00u
-#endif
-#ifndef UI_MAX_OVERLAY_BAND
-#define UI_MAX_OVERLAY_BAND 255u
-#endif
 // TextRun.align bit 2: optically center single-line text on cap height (matches ui.RUN_TRIM_CAP).
-#ifndef UI_RUN_TRIM_CAP
 #define UI_RUN_TRIM_CAP 0x04u
-#endif
 // TextRun.align bit 3: the low byte of clip lane 1 is the band; upper bits carry text style. Paired
 // with UI_RUN_CLIP_INDEX; lane 0 holds a slot in 0..fb_cn or UI_NO_CLIP when unclipped.
-#ifndef UI_RUN_BANDED
 #define UI_RUN_BANDED 0x08u
-#endif
 // TextRun.align / IconRun.kind bit 6: lane 0 of clip holds a bit-copied uint32_t slot in 0..fb_cn.
-#ifndef UI_RUN_CLIP_INDEX
 #define UI_RUN_CLIP_INDEX 0x40u
-#endif
-#ifndef UI_ICON_CLIP_INDEX
 #define UI_ICON_CLIP_INDEX 0x40u
-#endif
 // IconRun kind/weight masks and split 8-bit draw band (low nibble in kind[2..5], high in weight[4..7]).
-#ifndef UI_ICON_KIND_MASK
 #define UI_ICON_KIND_MASK 0x03u
-#endif
-#ifndef UI_ICON_BAND_LO_SHIFT
 #define UI_ICON_BAND_LO_SHIFT 2u
-#endif
-#ifndef UI_ICON_BAND_LO_MASK
 #define UI_ICON_BAND_LO_MASK 0x3Cu
-#endif
-#ifndef UI_ICON_WEIGHT_MASK
 #define UI_ICON_WEIGHT_MASK 0x07u
-#endif
-#ifndef UI_ICON_BAND_HI_MASK
 #define UI_ICON_BAND_HI_MASK 0xF0u
-#endif
 // 256-bit occupancy mask covering draw bands 0..=255.
-#ifndef UI_BAND_MASK_WORDS
 #define UI_BAND_MASK_WORDS 8u
-#endif
 
 // The clip-table ceiling, the same fact as `MAX_CLIPS` in pkg/ui/gpu/abi.blood and the three hosts
 // (a `_Static_assert` in each host keeps them equal). A frame may carry this many distinct clips;

@@ -142,7 +142,7 @@ test "gradient drop shadow emits a clear rect behind the gradient with matching 
     assert std.simd.boolx4.all(sq.rect == gq.rect) && std.simd.boolx4.all(sq.clip == gq.clip)
     assert (sq.flags & ui.engine.QUAD_CLIP_INDEX) != 0
     assert sq.flags == gq.flags
-    assert (sq.flags & ui.engine.QUAD_OVERLAY_BAND_MASK) == (gq.flags & ui.engine.QUAD_OVERLAY_BAND_MASK)
+    assert (sq.flags & ui.engine.QUAD_DRAW_BAND_MASK) == (gq.flags & ui.engine.QUAD_DRAW_BAND_MASK)
 
     let sr = std.simd.f16x4.to_array(sq.radii)
     assert near(sr[0].to_f32(), 4.0, 0.01) && near(sr[1].to_f32(), 8.0, 0.01)
