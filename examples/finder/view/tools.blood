@@ -104,10 +104,7 @@ priv fn open_glass(mut v: ui.View<Msg>, w: f32) -> ui.Group {
 priv fn search(s: State, w: f32, mut v: ui.View<Msg>) {
     if w <= TOOL { return giftapfel.glass_button(mut v, "field", "Search", "magnifyingglass", .BeginSearch) }
     let over = v.open_stack("on", ui.Box { w: .Fixed(w), h: .Fixed(giftapfel.GLASS), style: v.style(ui.Style { overlay: true, blocks_input: false }) })
-    // An empty text is Escape or the clear button, or the last letter deleted, after which the caret stays.
-    let last = s.search.len() == 1
-    v.native_search("words", "Search", s.search, "Search", ui.ControlLook { size: .ExtraLarge, w: .Some(w) }) { move t =>
-        if t.is_empty() && !last { .EndSearch } else { .Search(move t) }
-    }
+    v.native_search("words", "Search", s.search, "Search", ui.ControlLook { size: .ExtraLarge, w: .Some(w) }) { move t => .Search(move t) }
+    v.on_key(.Escape, ui.Mods {}, .EndSearch)
     v.end(move over)
 }
