@@ -55,6 +55,8 @@ pub enum ChromeMsg { Side(DividerMsg), Inspector(DividerMsg), ToggleSide, Toggle
 
 pub fn Chrome.shows_side(c: Chrome) -> bool { c.side.open }
 pub fn Chrome.shows_inspector(c: Chrome) -> bool { c.inspector.open }
+/// Whether no pane is held and none is on its way: the content has the width that it keeps.
+pub fn Chrome.is_still(c: Chrome, now: u64) -> bool { !c.slide.busy(now) && !c.side.grip.is_held() && !c.inspector.grip.is_held() }
 fn Chrome.widths(c: Chrome) -> Widths {
     Widths { left: if c.side.open { c.side.w } else { 0.0 }, right: if c.inspector.open { c.inspector.w } else { 0.0 } }
 }
@@ -102,6 +104,10 @@ pub struct Frame {
     pub bar_h: f32 = BAR
     /// Off for content that draws what is under the toolbar itself, such as a table whose header goes on below it.
     pub bar_face: bool = true
+    /// The size of a window in a window, such as an example. It doesn't move the real one. All of the real one without it.
+    pub inside: Option<(f32, f32)> = .None
+    /// Moves nothing, as with Reduce Motion.
+    pub calm: bool = false
 }
 
 /// The key of the content's place. A scroll view that `content` declares first, with the key `name`, has the id
@@ -110,24 +116,40 @@ pub fn content_id<Msg>(v: ui.View<Msg>, name: str) -> ui.Id {
     v.scope_id().child("chrome").child("window").child("middle").child("content").child(name)
 }
 
+priv fn Frame.width<Msg>(f: Frame, mut v: ui.View<Msg>) -> f32 { match f.inside { .Some((w, _)) => w, .None => v.width() } }
+/// The corners of a window in a window.
+pub const INSIDE_CORNER: f32 = 12.0
+
+/// The panes of the window itself reach its edges. One in an example is a material under the content.
+priv fn side_material<Msg>(mut v: ui.View<Msg>, f: Frame, e: Edge) {
+    let lead = e is .Leading
+    if f.inside is .None { return v.pane("material", if lead { .Sidebar } else { .Inspector }, .Fill, .Fill) }
+    let (l, r): (f32, f32) = if lead { (INSIDE_CORNER, 0.0) } else { (0.0, INSIDE_CORNER) }
+    v.native_material("material", if lead { .Sidebar } else { .Inspector }, ui.CornerRadii { tl: l, tr: r, br: r, bl: l })
+}
+
 /// Draws a window. Each closure gets the width that it has. What `bar` draws lies on the toolbar over the glass.
 pub fn window<Msg>(
     mut v: ui.View<Msg>, c: Chrome, f: Frame, send: fn(ChromeMsg) -> Msg
     side: |mut ui.View<Msg>, f32| -> (), content: |mut ui.View<Msg>, f32| -> ()
     bar: |mut ui.View<Msg>, f32, f32| -> (), inspector: |mut ui.View<Msg>, f32| -> ()
 ) {
-    let (vw, look, now) = (v.width(), v.look(), v.now_ns)
-    let calm = look.reduce_motion
+    let (vw, look, now) = (f.width(mut v), v.look(), v.now_ns)
+    let calm = look.reduce_motion || f.calm
     if (c.slide.busy(now) && !calm) || c.bar.busy(now) { v.keep_moving() }
     let at = if calm { c.slide.target() } else { c.slide.at(now) }
     let (left, right) = c.fit(at, vw - f.least)
     let mid = std.num.max(1.0, vw - left - right)
     let clip = v.style(ui.Style { clip_children: true })
-    let all = v.open_stack("chrome", ui.Box { h: .Fill })
+    let around = match f.inside {
+        .Some((w, h)) => ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: INSIDE_CORNER, squircle: true, clip_children: true }) }
+        .None => ui.Box { h: .Fill }
+    }
+    let all = v.open_stack("chrome", around)
     let g = v.open_row("window", ui.Box { h: .Fill })
     if left > 0.0 {
         let s = v.open_stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip })
-        v.pane("material", .Sidebar, .Fill, .Fill)
+        side_material(mut v, f, .Leading)
         // A closing pane slides out whole. One in a narrow window is only as wide as fits.
         let whole = std.num.max(left, one_pane(c.side.w, vw - f.least, c.side_size.min))
         let r = v.open_row("slide", ui.Box { h: .Fill, justify: .End })
@@ -141,7 +163,9 @@ pub fn window<Msg>(
     let m = v.open_stack("middle", ui.Box { w: .Fixed(mid), h: .Fill, style: clip })
     let ground = v.style(ui.Style { bg: .Some(f.ground ?? look.colors.text_background) })
     v.rect("ground", ui.Box { h: .Fill, style: ground })
-    let b = v.open_stack("content", ui.Box { h: .Fill })
+    // Glass in the content lies above the blur of the bar, so it ends where the bar does.
+    let cut = v.style(ui.Style { overlay_from: if c.bar.blur.at(now) > 0.0 { f.bar_h } else { 0.0 } })
+    let b = v.open_stack("content", ui.Box { h: .Fill, style: cut })
     content(mut v, mid)
     v.end(move b)
     if f.bar_face { under_bar(mut v, c.bar, f.bar_h, look) }
@@ -149,7 +173,7 @@ pub fn window<Msg>(
     v.describe_name("Content")
     if right > 0.0 {
         let s = v.open_stack("inspector", ui.Box { w: .Fixed(right), h: .Fill, style: clip })
-        v.pane("material", .Inspector, .Fill, .Fill)
+        side_material(mut v, f, .Trailing)
         let whole = std.num.max(right, one_pane(c.inspector.w, vw - left - f.least, c.inspector_size.min))
         let b = v.open_stack("content", ui.Box { w: .Fixed(whole), h: .Fill })
         inspector(mut v, whole)
@@ -164,7 +188,9 @@ pub fn window<Msg>(
     let t = v.open_stack("bar", ui.Box { h: .Fixed(f.bar_h) })
     v.rect("ground", ui.Box { h: .Fill })
     v.on_input { move e => if e.kind is .Wheel { .. } { .Take } else { .Pass } }
-    v.moves_window()
+    if f.inside is .None { v.moves_window() }
+    v.skip_tab()
+    v.decorative()
     let on = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
     bar(mut v, left, right)
     v.end(move on)
@@ -181,7 +207,7 @@ pub fn window<Msg>(
 }
 
 priv fn grips<Msg>(mut v: ui.View<Msg>, c: Chrome, f: Frame, left: f32, right: f32, send: fn(ChromeMsg) -> Msg) {
-    let vw = v.width()
+    let vw = f.width(mut v)
     if left > 0.0 {
         let most = std.num.max(c.side_size.min, std.num.min(c.side_size.max, vw - right - f.least))
         let e = v.open_row("side edge", ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max(0.0, left - GRIP / 2.0) } })
@@ -198,10 +224,15 @@ priv fn grips<Msg>(mut v: ui.View<Msg>, c: Chrome, f: Frame, left: f32, right: f
 
 /// What a toolbar is made of, over the content: macOS's blur, the tint of a hovered bar and the line under it.
 fn under_bar<Msg>(mut v: ui.View<Msg>, b: BarFade, bar_h: f32, look: ui.Look) {
-    let (face, blur) = (b.face.at(v.now_ns), b.blur.at(v.now_ns))
+    bar_face(mut v, b.face.at(v.now_ns), b.blur.at(v.now_ns), bar_h, look)
+}
+
+/// The face of a toolbar `h` tall at the top of the open stack: `face` is how much of the tint and the line shows,
+/// `blur` how much of the blur, both from 0 to 1. `window` does this by itself.
+pub fn bar_face<Msg>(mut v: ui.View<Msg>, face: f32, blur: f32, h: f32, look: ui.Look) {
     if face <= 0.0 && blur <= 0.0 { return }
     let g = v.open_col("bar face", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
-    let s = v.open_stack("top", ui.Box { h: .Fixed(bar_h) })
+    let s = v.open_stack("top", ui.Box { h: .Fixed(h) })
     let tint = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, (if look.dark { 0.036 } else { 0.02 }) * face)
     v.rect("tint", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(tint) }) })
     if blur > 0.0 {

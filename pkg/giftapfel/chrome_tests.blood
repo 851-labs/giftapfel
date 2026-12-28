@@ -68,3 +68,25 @@ test "a divider follows the hand to its limits, from either side" {
     let _ = d.on(.Drop)
     assert(!d.is_held())
 }
+
+priv fn small(c: Chrome, mut v: ui.View<ChromeMsg>) {
+    let f = Frame { inside: .Some((900.0, 300.0)) }
+    v.col("page", ui.Box { h: .Fill }) { mut v =>
+        window(mut v, c, f, { (m) -> ChromeMsg => m }, { mut v, _ => {} }, { mut v, _ => {} }, { mut v, _, _ => {} }, { mut v, _ => {} })
+    }
+}
+test "a window in a window has its own size, and materials that lie anywhere" {
+    let c = Chrome.new(Panes { inspector_open: true })
+    let (w, shell) = (ui.Scene.new<ChromeMsg>(1200.0, 800.0), ui.FakeShell {})
+    let _ = w.step_with(c, mut shell, ui.OutlineText {}, small)
+    let at = w.rect_of(ui.key("page").child("chrome")) ?? ui.Rect.zero()
+    assert(at.w == 900.0 && at.h == 300.0)
+    let panes = [s.slot_id >> 24 for s in w.slab.shown.surfaces]
+    assert(panes == [5, 5])
+}
+test "a chrome is still unless a pane is on its way or held" {
+    let c = Chrome.new(Panes {})
+    assert(c.is_still(1000 * MS))
+    c.on(.ToggleSide, 1000 * MS)
+    assert(!c.is_still(1050 * MS) && c.is_still(3000 * MS))
+}
