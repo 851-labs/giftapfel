@@ -15,6 +15,7 @@
 | A row on a toolbar, its title | `giftapfel.bar_row`, `giftapfel.bar_title` |
 | Glass buttons, groups and boxes | `giftapfel.glass_button`, `glass_group`, `glass_box` |
 | AppKit’s controls | `v.native_segments`, `native_switch`, `native_checkbox`, `native_radio`, `native_slider`, `native_popup`, `native_pulldown`, `native_button`, `native_stepper`, `native_progress`, `native_spinner` |
+| A blur that fades out, for things that float over a page | `giftapfel.soft_blur` |
 | Glass and materials anywhere | `v.native_glass_box`, `v.native_material` |
 | The Mac’s colors and settings | `v.look()`, `v.look().colors` |
 | SF Symbols | `v.system_symbol_styled` |
@@ -38,4 +39,4 @@ A window can open behind everything and be used by a script. It never takes the 
 GIFTAPFEL_BACKGROUND=1 GIFTAPFEL_ACTS="light move:400,300 scroll:-200 wait:400 shot:build/shots/a.png wait:100 quit" build/hello
 ```
 
-Steps are separated by spaces, and places are points from the window's top left: `move:X,Y`, `down:X,Y`, `drag:X,Y`, `up:X,Y`, `scroll:DY`, `swipe:DX,DY`, `wait:MS`, `shot:FILE`, `where`, `light`, `dark`, `size:W,H`, `quit`. The app needs `Dep { name: "replay", allow_ffi: true }`. A `shot` has everything that macOS draws, and needs the Screen Recording permission. It shows no desktop behind a sidebar, because it has only this window.
+Steps are separated by spaces, and places are points from the window's top left: `move:X,Y`, `down:X,Y`, `drag:X,Y`, `up:X,Y`, `scroll:DY`, `swipe:DX,DY`, `type:WORDS` with `_` for a space, `key:NAME` for `return`, `delete`, `escape` or `tab`, `wait:MS`, `shot:FILE`, `where`, `light`, `dark`, `size:W,H`, `quit`. The app needs `Dep { name: "replay", allow_ffi: true }`. A `shot` has everything that macOS draws, and needs the Screen Recording permission. It shows no desktop behind a sidebar, because it has only this window.

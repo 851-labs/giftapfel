@@ -1,0 +1,35 @@
+/// A blur over content that fades out at its bottom instead of ending at a line, as macOS has under things that float
+/// over a page. macOS can't fade one blur, so this is a few of them on top of each other.
+namespace giftapfel
+
+priv const STEPS: u64 = 8
+
+/// How strong the blur is in its fading part, at step `i` from the top: even at both ends, so that neither shows.
+fn fade_strength(i: u64) -> f32 { 1.0 - std.f32.smoothstep(0.0, 1.0, (i.to_f32() + 1.0) / (STEPS.to_f32() + 1.0)) }
+/// Every layer begins at the top and ends at its step, over those that reach further down. So each of them sees nearly the
+/// same, and their colors agree. This is how much of layer `i` shows, for all to add up to the strength.
+fn fade_layer(i: u64) -> f32 {
+    if i + 1 >= STEPS { return fade_strength(i) }
+    1.0 - (1.0 - fade_strength(i)) / (1.0 - fade_strength(i + 1))
+}
+
+/// A blur of what is under it in the open stack: whole for `whole` points from the top, and then weaker and weaker for
+/// `fade` points. `shown` goes from 0 to 1, for one that comes and goes.
+pub fn soft_blur<Msg>(mut v: ui.View<Msg>, key: str, whole: f32, fade: f32, shown: f32) {
+    if shown <= 0.0 { return }
+    let g = v.open_stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
+    for n in 0..STEPS {
+        let i = STEPS - 1 - n
+        layer(mut v, i + 1, whole + fade * (i.to_f32() + 1.0) / STEPS.to_f32(), shown * fade_layer(i))
+    }
+    layer(mut v, 0, whole, shown)
+    v.end(move g)
+    v.decorative()
+}
+priv fn layer<Msg>(mut v: ui.View<Msg>, i: u64, tall: f32, shown: f32) {
+    let g = v.open_col_ix(i, ui.Box { h: .Fill })
+    let part = v.open_stack("part", ui.Box { h: .Fixed(tall), style: v.style(ui.Style { opacity: shown }) })
+    v.pane("blur", .Bar, .Fill, .Fill)
+    v.end(move part)
+    v.end(move g)
+}
