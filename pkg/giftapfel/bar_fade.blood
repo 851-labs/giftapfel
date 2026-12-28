@@ -1,0 +1,61 @@
+/// When a toolbar shows what it is made of.
+///
+/// It is clear over content that starts below it. The pointer over it brings out a faint tint, slowly. Content that
+/// scrolls under it brings out the blur, quickly. AppKit's scroll edges do both at the same speed; these are the
+/// times that felt right in Miso.
+namespace giftapfel
+
+/// A number between 0 and 1 on its way, eased in and out. A new way starts from what shows now.
+@derive(Copy, Eq)
+struct Fade { from: f32 = 0.0, to: f32 = 0.0, start: u64 = 0, long: u64 = 0 }
+
+fn Fade.busy(f: Fade, now: u64) -> bool { f.from != f.to && now < f.start + f.long }
+fn Fade.at(f: Fade, now: u64) -> f32 {
+    if !f.busy(now) { return f.to }
+    let t = if now > f.start { (now - f.start).to_f32() / f.long.to_f32() } else { 0.0 }
+    f.from + (f.to - f.from) * std.f32.smoothstep(0.0, 1.0, t)
+}
+fn Fade.go(mut f: Fade, to: f32, long_ms: u64, now: u64) {
+    if f.to == to { return }
+    f = Fade { from: f.at(now), to, start: if now > LEAD_NS { now - LEAD_NS } else { 0 }, long: long_ms * 1_000_000 }
+}
+
+priv const HOVER_IN: u64 = 220
+priv const HOVER_OUT: u64 = 350
+priv const SCROLL_IN: u64 = 150
+priv const SCROLL_OUT: u64 = 200
+
+@derive(Copy, Eq)
+pub struct BarFade {
+    hovered: bool = false
+    scrolled: bool = false
+    /// The tint and the line, which the pointer and the content both bring out.
+    face: Fade = Fade {}
+    /// The blur, which only content under the bar does: without any there is nothing to blur.
+    blur: Fade = Fade {}
+    priv known: bool = false
+}
+
+/// The bar is hovered or not, and content is under it or not, as `draw` saw it.
+fn BarFade.see(mut b: BarFade, hovered: bool, scrolled: bool, now: u64) {
+    if !b.known {
+        // How a window begins is no change, so nothing moves.
+        let (face, blur): (f32, f32) = (if hovered || scrolled { 1.0 } else { 0.0 }, if scrolled { 1.0 } else { 0.0 })
+        b = BarFade { hovered, scrolled, face: Fade { from: face, to: face }, blur: Fade { from: blur, to: blur }, known: true }
+        return
+    }
+    let by_scroll = scrolled != b.scrolled
+    b.hovered = hovered
+    b.scrolled = scrolled
+    if by_scroll { b.blur.go(if scrolled { 1.0 } else { 0.0 }, if scrolled { SCROLL_IN } else { SCROLL_OUT }, now) }
+    // What one of the two already brought out doesn't start again for the other.
+    let shows = hovered || scrolled
+    let long = match (by_scroll, shows) {
+        (true, true) => SCROLL_IN, (true, false) => SCROLL_OUT, (false, true) => HOVER_IN, (false, false) => HOVER_OUT
+    }
+    b.face.go(if shows { 1.0 } else { 0.0 }, long, now)
+}
+fn BarFade.differs(b: BarFade, hovered: bool, scrolled: bool) -> bool {
+    !b.known || b.hovered != hovered || b.scrolled != scrolled
+}
+fn BarFade.busy(b: BarFade, now: u64) -> bool { b.face.busy(now) || b.blur.busy(now) }

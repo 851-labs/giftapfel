@@ -1,0 +1,9 @@
+/// `giftapfel`: the parts of a native Mac window that AppKit has no good ones for, around content that Metal draws.
+Package {
+    name: "giftapfel"
+    caps: []
+    deps: [
+        Dep { name: "motion", source: .Blood },
+        Dep { name: "ui", allow_ffi: true },
+    ]
+}

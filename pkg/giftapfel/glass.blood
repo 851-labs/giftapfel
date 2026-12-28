@@ -1,0 +1,95 @@
+/// What stands on a toolbar: pieces of Liquid Glass with symbols and words that Metal draws on them.
+namespace giftapfel
+
+/// How tall what stands on a toolbar is.
+pub const GLASS: f32 = 36.0
+/// How much glass grows while it is held.
+priv const SWELL: f32 = 0.03
+
+/// Down at once, back with a small bounce.
+const PRESS: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.12, bounce: 0.0 }, exit: motion.Spring { duration: 0.38, bounce: 0.35 }
+}
+/// The light under the pointer: there at once, gone softly.
+const SHINE: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.02, bounce: 0.0 }, exit: motion.Spring { duration: 0.25, bounce: 0.0 }
+}
+
+priv fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
+
+/// The ink of what is on glass.
+pub fn glass_ink(look: ui.Look, enabled: bool = true) -> ui.Color {
+    ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if enabled { if look.dark { 0.92 } else { 0.85 } } else { 0.27 })
+}
+
+/// A symbol in a piece of glass, and what a click on it sends. `label` is what VoiceOver and the tip say.
+pub struct GlassItem<Msg> { pub symbol: str, pub label: str, pub enabled: bool = true, pub on: bool = false, pub msg: Msg }
+
+/// A round glass button with one SF Symbol.
+pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, move msg: Msg) {
+    let items: Vec<GlassItem<Msg>> = [GlassItem { symbol: symbol.clone(), label: label.clone(), msg: move msg }]
+    glass_group(mut v, key, move items)
+}
+
+/// Buttons that share one capsule of glass, as related ones in a toolbar do.
+pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem<Msg>>, each: f32 = 36.0) {
+    let look = v.look()
+    let n = items.len()
+    let w = if n == 1 { GLASS } else { each * n.to_f32() + 4.0 }
+    let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(GLASS) })
+    let ids: Vec<ui.Id> = []
+    let held = false
+    for i in 0..n {
+        let id = v.scope_id().child("on").child("${i}")
+        if items[i].enabled && v.is_pressed(id) { held = true }
+        ids.push(id)
+    }
+    let by = std.num.min(w, GLASS * 2.0) * SWELL / 2.0 * v.spring("lift", flag(held), PRESS)
+    // What is larger than its room and centered sticks out on all sides.
+    let room = v.open_col("glass room", ui.Box { h: .Fill, align: .Center, justify: .Center })
+    v.native_glass("glass", ui.NativeGlass { radius: GLASS / 2.0 + by }, .Fixed(w + by * 2.0), .Fixed(GLASS + by * 2.0))
+    v.end(move room)
+    let over = ui.Style { overlay: true, blocks_input: false }
+    let on = v.open_row("on", ui.Box { h: .Fill, pad: ui.Insets { left: if n == 1 { 0.0 } else { 2.0 } }, style: v.style(over) })
+    let i: u64 = 0
+    for item in move items {
+        let GlassItem { symbol, label, enabled, on: lit, msg } = item
+        let id = ids[i]
+        let side = if n == 1 { GLASS } else { each }
+        let b = v.open_stack("${i}", ui.Box { w: .Fixed(side), h: .Fill, style: v.style(ui.Style { corners: .Capsule, focus_for: id }) })
+        shine(mut v, ui.Rect.new(0.0, if n == 1 { 0.0 } else { 2.0 }, side, if n == 1 { GLASS } else { GLASS - 4.0 }), enabled && v.is_hovered(id), enabled && v.is_pressed(id), look)
+        let c = v.open_col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center })
+        let ink = if lit { look.colors.accent } else { glass_ink(look, enabled) }
+        v.system_symbol_styled("symbol", symbol, 24.0, 15.0, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
+        v.decorative()
+        v.end(move c)
+        v.end(move b)
+        if enabled { v.on_click(move msg) }
+        v.describe_role(.Button)
+        v.describe_name(label)
+        v.keep_focus()
+        i = i + 1
+    }
+    v.end(move on)
+    v.end(move g)
+}
+
+/// The light on glass under the pointer, and more of it while it is held.
+priv fn shine<Msg>(mut v: ui.View<Msg>, r: ui.Rect, hovered: bool, pressed: bool, look: ui.Look) {
+    let a = ui.clamp01(v.spring("shine", flag(hovered || pressed), SHINE))
+    let press = ui.clamp01(v.spring("press", flag(pressed), PRESS))
+    if a <= 0.0 { return }
+    let fill = if look.dark { ui.Color.from_rgb(0xFFFFFF, (0.09 + 0.12 * press) * a) } else { ui.Color.from_rgb(0x000000, (0.055 + 0.04 * press) * a) }
+    let _ = v.paint_rect(ui.PaintRect { at: r, fill, radius: r.h / 2.0 })
+}
+
+/// A capsule of glass `w` wide with `body` on it.
+@inline
+pub fn glass_box<Msg>(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    let g = v.open_stack(key, ui.Box { w, h: .Fixed(h) })
+    v.native_glass("glass", ui.NativeGlass { radius: h / 2.0 }, .Fill, .Fill)
+    let on = v.open_row("on", ui.Box { h: .Fill, align: .Center, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    body(mut v)
+    v.end(move on)
+    v.end(move g)
+}

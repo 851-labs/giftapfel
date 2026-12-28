@@ -1,0 +1,9 @@
+Package {
+    name: "hello"
+    entry: "hello.main"
+    caps: []
+    deps: [
+        Dep { name: "giftapfel" },
+        Dep { name: "ui", allow_ffi: true },
+    ]
+}
