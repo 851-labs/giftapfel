@@ -96,7 +96,7 @@ fn lay_table<Msg>(
     let hash = c.print.key(key)
     for p in b.first..b.last { hash = mix(hash, c.doc.pieces[p].hash) }
     let sizes = match v.take_rich(hash) { .Some(t) => move t, .None => measure_columns(mut v, c.doc, b, n) }
-    let wide = if set.tables is .Slide { width_for(sizes.extra.view_of(), c.w) } else { c.w }
+    let wide = width_for(sizes.extra.view_of(), c.w)
     let fit = fit_columns(sizes.extra.view_of(), wide)
     v.keep_rich(hash, move sizes)
     let rows = (b.last - b.first) / n
@@ -108,7 +108,6 @@ fn lay_table<Msg>(
     let at = y
     for r in 0..rows {
         let first = b.first + r * n
-        if r > 0 && c.doc.pieces[first].start >= c.limit { break }
         if r > 0 { at += 8.0 }
         let left = c.x - slide
         let tall = pitch

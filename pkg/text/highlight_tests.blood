@@ -78,11 +78,3 @@ test "languages from file names" {
         assert Language.of_file(file) == .Plain
     }
 }
-
-test "brackets in strings and comments don't count" {
-    let lexer = LineLexer.start("swift")
-    let spans: Vec<LineSpan> = []
-    let line = "f(\"(\", [1]) // )"
-    lexer.line(line, mut spans)
-    assert [b.mark for b in brackets_of(line, spans)] == ['(', '[', ']', ')']
-}

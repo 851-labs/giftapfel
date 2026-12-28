@@ -34,7 +34,7 @@ fn Doc.as_markdown(d: Doc, from: u32, to: u32) -> str {
             .Prose { .. } => d.prose_source(b, from, to)
             .Photo(_) => ""
             .Code { language, .. } => d.code_source(b, language, from, to, first)
-            .Detail | .Listing => d.taken(d.pieces[b.first], from, to).to_owned()
+            .Detail => d.taken(d.pieces[b.first], from, to).to_owned()
             .Table { columns } => d.table_source(b, columns, from, to)
             .Rule => "---"
         } }

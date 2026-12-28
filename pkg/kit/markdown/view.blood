@@ -214,7 +214,7 @@ pub fn Doc.code_in(d: Doc, block: u64) -> Option<str> {
 priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32) -> (Laid, f32) {
     let laid = Laid {}
     // Wrapped text goes by its words and width, so texts that say the same may share it.
-    let set = Setting { id: 0, wrapped: s.wrapped, slid: s.slid }
+    let set = Setting { wrapped: s.wrapped, slid: s.slid }
     let end = lay_blocks(mut v, set, mut laid, Column { doc: s.doc, w, print: Print.of(s.doc.style) }, 0, s.doc.blocks.len(), 0.0)
     if s.doc.blocks.len() == 1 && s.doc.blocks[0].kind is .Detail {
         // Code alone has no space around it.

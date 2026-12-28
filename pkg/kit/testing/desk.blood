@@ -18,8 +18,6 @@ pub struct Desk<Page, Msg> {
 }
 
 priv const FRAME: u64 = 16_000_000
-/// A frame of a 120 Hz display.
-pub const QUICK_FRAME: u64 = 8_333_333
 
 /// Opens it `w` by `h` and lets what it says about itself arrive.
 pub fn Desk.open<Page: ui.App<Msg>, Msg: std.Clone>(

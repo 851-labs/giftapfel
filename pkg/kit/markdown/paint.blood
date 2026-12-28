@@ -43,8 +43,6 @@ priv struct LineArt {
     exact: f32
     /// The bytes of the piece that are selected.
     picked: Option<(u32, u32)>
-    /// How much of it is out from under the edge of a section that folds.
-    seen: f32
 }
 /// Where byte `at` of the piece is.
 priv fn LineArt.x_of<Msg>(t: LineArt, mut v: ui.View<Msg>, at: u32) -> f32 {
@@ -70,8 +68,6 @@ pub fn paint_body<Msg>(mut v: ui.View<Msg>, a: Art, b: Body, x: f32, y: f32) {
         let t = LineArt {
             b, piece, value: a.doc.piece_text(piece), l, line, left: x + b.inset(l)
             base: y + b.base(l), exact: y + b.exact_base(l), picked
-            // A line that is only half out from under an edge is half there.
-            seen: std.num.clamp((b.until - b.y - b.line_top(l)) / b.line_tall(l), 0.0, 1.0)
         }
         paint_selection(mut v, a, t, x, top)
         for i in line.first.to_u64()..line.last.to_u64() { paint_run(mut v, a, t, b.text.runs[i]) }
@@ -99,15 +95,14 @@ priv fn paint_selection<Msg>(mut v: ui.View<Msg>, a: Art, t: LineArt, edge: f32,
 priv fn paint_run<Msg>(mut v: ui.View<Msg>, a: Art, t: LineArt, run: ui.RichRun) {
     let span = t.piece.spans[run.span.to_u64()]
     let x = t.left + run.x
-    let ink = ink_of(span.mark).color(a.p)
-    let color = if t.seen < 1.0 { ink.scale_alpha(t.seen) } else { ink }
+    let color = ink_of(span.mark).color(a.p)
     let end = t.piece.start + run.end
     let settled = !a.full || has_settled(a.births, end, a.now)
     if span.mark & MARK_CHIP != 0 {
         // The chip is as tall as the code font, whatever is around it.
         let size = span.font.size_pt
         let up = std.f32.ceil(size * kit.ASCENT)
-        let shade = if settled { t.seen } else { t.seen * shade_at(a.births, end - 1, a.now) }
+        let shade = if settled { 1.0 } else { shade_at(a.births, end - 1, a.now) }
         let on = t.picked is .Some((from, z)) && from <= run.start && z >= run.end
         let under = if on { a.select } else { a.p.content }
         let at = ui.Rect.new(x - 2.0, t.exact - up, run.w + 4.0, std.f32.ceil(size * (kit.ASCENT + kit.DESCENT)))

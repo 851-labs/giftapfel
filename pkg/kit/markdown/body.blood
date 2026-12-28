@@ -13,22 +13,17 @@ pub struct Body {
     pub w: f32
     pub slide: f32 = 0.0
     pub clip: bool = false
-    /// Below this nothing of it shows, while its section folds.
-    pub until: f32 = 1.0e9
     pub pitch: f32
     pub baseline: f32
     /// The lines TextKit makes `more` taller, a bit for each of the first 64.
     pub tall: u64 = 0
     pub more: f32 = 0.0
     pub align: f32 = 0.0
-    /// How much further in the lines after the first one are.
-    pub hang: f32 = 0.0
-    /// How many of its lines are written so far.
     pub lines: u64
     pub text: ui.RichText
 }
 /// Where line `l` of it starts, from its left edge.
-fn Body.inset(b: Body, l: u64) -> f32 { if l > 0 { b.hang } else { 0.0 } + (b.w - b.text.lines[l].w) * b.align }
+fn Body.inset(b: Body, l: u64) -> f32 { (b.w - b.text.lines[l].w) * b.align }
 pub fn Body.height(b: Body) -> f32 { b.line_top(b.lines) }
 fn Body.exact_base(b: Body, l: u64) -> f32 { b.line_top(l) + b.line_base(l) }
 /// TextKit puts glyphs on the next pixel down, counted from the top of the text.
@@ -50,8 +45,6 @@ pub struct Laid {
     pub wides: Vec<Wide> = []
     pub photos: Vec<Photo> = []
     pub marks: Vec<Mark> = []
-    /// Something in it is on its way to another height.
-    pub busy: bool = false
 }
 /// Gives the wrapped text back to the view, for the next draw.
 pub fn Laid.give_back<Msg>(move laid: Laid, mut v: ui.View<Msg>) {

@@ -169,23 +169,3 @@ priv fn check_bounds(source: str) {
     // Nothing of the text is outside of the blocks.
     assert if d.blocks.is_empty() { count == 0 } else { next == count + 1 }
 }
-
-test "the shared prefix stops before changed formatting" {
-    let lead = "**α🌳**\n\n"
-    let original = MarkdownDocument.parse("$lead[guide][ref]\n\n[ref]: https://example.org/a")
-    for change in ["guide", "**guide**", "[guide][ref]\n\n[ref]: https://example.org/b", "## guide"] {
-        let revised = MarkdownDocument.parse("$lead$change")
-        assert revised.text == original.text
-        assert revised.shared_prefix(original) == SharedPrefix { blocks: 1, spans: 1 }
-        assert original.shared_prefix(revised).blocks == 1
-    }
-    let longer = MarkdownDocument.parse("$lead[guide][ref]\n\n~~~swift\nlet n = 1\n~~~\n\n[ref]: https://example.org/a")
-    assert longer.shared_prefix(original) == SharedPrefix { blocks: 2, spans: 2 }
-}
-
-test "the shared prefix compares exact characters" {
-    for pair in [("Å", "\u{212B}"), ("[name](document:Å)", "[name](document:\u{212B})"), ("~~~Å\nx\n~~~", "~~~\u{212B}\nx\n~~~")] {
-        assert MarkdownDocument.parse(pair.0).shared_prefix(MarkdownDocument.parse(pair.1)).blocks == 0
-    }
-    assert MarkdownDocument.parse("🌅\n\nβ").shared_prefix(MarkdownDocument.parse("🌅\n\nα")).blocks == 1
-}

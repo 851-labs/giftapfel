@@ -29,13 +29,11 @@ pub fn reach_of(key: ui.KeyIn, mods: ui.Mods) -> Option<(Reach, bool)> {
 }
 /// A line: which body it is in, and which of its lines it is.
 @derive(Copy) struct LineAt { body: u64, line: u64 }
-/// What is folded away can't be selected by itself.
-priv fn Body.shows(b: Body) -> bool { b.lines > 0 && b.y <= b.until }
 /// The first or last place of a row that shows.
 priv fn Laid.edge(laid: Laid, doc: Doc, last: bool) -> Option<u32> {
     let found: Option<u32> = .None
     for b in laid.bodies {
-        if !b.shows() { continue }
+        if b.lines == 0 { continue }
         if !last { return .Some(doc.pieces[b.piece].start) }
         found = .Some(doc.pieces[b.piece].end)
     }
@@ -45,7 +43,7 @@ priv fn Laid.edge(laid: Laid, doc: Doc, last: bool) -> Option<u32> {
 priv fn Laid.settled(laid: Laid, doc: Doc, at: u32, back: bool) -> Option<u32> {
     let found: Option<u32> = .None
     for b in laid.bodies {
-        if !b.shows() { continue }
+        if b.lines == 0 { continue }
         let piece = doc.pieces[b.piece]
         if back {
             if piece.start <= at { found = .Some(std.num.min(at, piece.end)) }
@@ -60,7 +58,7 @@ pub fn Laid.line_of(laid: Laid, doc: Doc, c: Caret) -> Option<LineAt> {
     for i in 0..laid.bodies.len() {
         let b: view Body = laid.bodies[i]
         let start = doc.pieces[b.piece].start
-        if !b.shows() || start > c.pos.at { continue }
+        if b.lines == 0 || start > c.pos.at { continue }
         let l = b.lines - 1
         while l > 0 && start + b.text.lines[l].start > c.pos.at { l -= 1 }
         if c.up && l > 0 && start + b.text.lines[l].start == c.pos.at { l -= 1 }
@@ -150,16 +148,6 @@ pub fn Laid.moved<Msg>(
         }
     }
 }
-/// Where the caret comes in from the text before or after this one, which is text `row`. `x` is for ups and downs.
-pub fn Laid.entered<Msg>(
-    laid: Laid, mut v: ui.View<Msg>, doc: Doc, row: u64, by: Reach, back: bool, x: f32,
-) -> Option<Caret> {
-    if by is .Line { return laid.beside(mut v, doc, row, .None, x, back) }
-    let edge = laid.edge(doc, back) ?? return .None
-    if by is .Step(.Grapheme) { return .Some(Caret { pos: Pos { row, at: edge } }) }
-    let at = jump(doc.text, edge.to_u64(), by, back).to_u32()
-    .Some(Caret { pos: Pos { row, at: laid.settled(doc, at, back) ?? edge } })
-}
 /// The x that ups and downs from here aim for.
 pub fn Laid.goal_of<Msg>(laid: Laid, mut v: ui.View<Msg>, doc: Doc, c: Caret) -> f32 {
     if c.goal is .Some(x) { return x }
@@ -178,7 +166,7 @@ priv fn Laid.beside<Msg>(
     let (best_y, best_x): (f32, f32) = (0.0, 0.0)
     for i in 0..laid.bodies.len() {
         let b: view Body = laid.bodies[i]
-        if !b.shows() { continue }
+        if b.lines == 0 { continue }
         let aside = std.num.max(0.0, std.num.max(b.x - x, x - b.x - b.w))
         for l in 0..b.lines {
             let top = b.y + b.line_top(l)

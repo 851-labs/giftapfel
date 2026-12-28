@@ -15,6 +15,13 @@ pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelboo
     pixelbook.group(mut v, "Pull-down", if s.did.is_empty() { "Its name stays" } else { s.did }, pixelbook.HEADS, r, p) { mut v =>
         both().draw(mut v, room, p) { mut v, y, x => pulldown(mut v, y, x == 0) }
     }
+    pixelbook.group(mut v, "Plain", "Without a button, for the rows of a form", 24.0, r, p) { mut v =>
+        v.row("both", ui.Box { gap: 24.0, align: .Center }) { mut v =>
+            let look = ui.ControlLook { plain: true }
+            v.native_popup("fruit", "Fruit", FRUIT, s.size, look) { i => .Pick(i) }
+            v.native_pulldown("deeds", "Actions", DEEDS, look) { i => .Do(i) }
+        }
+    }
     pixelbook.large(mut v, "On glass", "", r, p) { mut v =>
         let m = pixelbook.Matrix {
             rows: pixelbook.native.rows()

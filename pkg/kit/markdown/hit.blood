@@ -14,7 +14,7 @@ pub fn Laid.nearest(laid: Laid, x: f32, y: f32) -> Option<(f32, u64, u64)> {
     let score: f32 = 1.0e9
     for i in 0..laid.bodies.len() {
         let b = laid.bodies[i]
-        if b.lines == 0 || b.y > b.until { continue }
+        if b.lines == 0 { continue }
         let dy = std.num.max(0.0, std.num.max(b.y - y, y - b.y - b.height()))
         let dx = std.num.max(0.0, std.num.max(b.x - x, x - b.x - b.w))
         let d = dy * 1000.0 + dx

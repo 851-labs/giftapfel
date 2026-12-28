@@ -127,4 +127,3 @@ pub fn Selection.carried(s: Selection, row: u64, moves: Moves, a: str, b: str) -
     if first > end.at.to_u64() || !same_words(was, b[first..end.at.to_u64()]) { return .None }
     .Some(new)
 }
-pub fn Selection.ends_in(s: Selection, row: u64) -> bool { s.from.row == row || s.to.row == row || s.head.row == row }

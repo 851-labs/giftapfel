@@ -9,10 +9,8 @@ pub struct Piece { pub start: u32, pub end: u32, pub spans: Vec<ui.RichSpan> = [
     Prose { size: f32 }
     /// `language` is what its fence says, or a file's.
     Code { title: str, language: str = "" }
-    /// What a tool printed.
+    /// Code alone.
     Detail
-    /// One line of a patch or a file. What wraps goes on further in.
-    Listing
     Table { columns: Vec<text.CellAlignment> }
     Rule
     /// The image that its paragraph was. Its piece is the description.
@@ -181,19 +179,6 @@ pub fn Doc.plain(value: str) -> Doc {
     d.push_piece(0, value.len(), [ui.RichSpan { end: value.len().to_u32(), font: plain_font() }])
     d.blocks.push(Block { kind: .Prose(kit.BODY), first: 0, last: 1 })
     move d
-}
-
-/// Adds what a tool printed, on its own lines after the text so far.
-pub fn Doc.add_detail(mut d: Doc, value: str) {
-    if !d.text.is_empty() { d.text.push("\n") }
-    let start = d.text.len()
-    d.text.push(value)
-    let first = d.pieces.len()
-    d.push_piece(
-        start, d.text.len(),
-        [ui.RichSpan { end: value.len().to_u32(), font: code_font(), mark: Ink.Secondary.code() }],
-    )
-    d.blocks.push(Block { kind: .Detail, first, last: first + 1 })
 }
 
 /// Appends another document's blocks after the text so far. Its footnotes come after those that are there.

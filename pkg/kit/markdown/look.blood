@@ -1,17 +1,12 @@
 /// The numbers and colors of a text.
 namespace kit.markdown
 
-/// How far in a long line of a patch goes on.
-const HANG: f32 = 24.0
 /// AppKit's metrics for San Francisco, per point of size.
 const CAP: f32 = 0.704_589_84
 const X_HEIGHT: f32 = 0.526_367_2
 pub const SEPARATOR: f32 = 0.1
 pub const FILL: f32 = 0.05
 pub const CODE_LINE: f32 = 20.0
-/// A line of code in an alert: 11 points without extra space.
-const SMALL_LINE: f32 = 13.0
-const SMALL_BASE: f32 = 11.0
 /// What a stretch of text is drawn as. It travels in `RichSpan.mark` with the flags and link below.
 @derive(Copy, Eq, std.arena.Ordinal)
 pub enum Ink { Label, Secondary, Link, Keyword, String, Number, Type, Call, Added, Removed }

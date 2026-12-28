@@ -25,8 +25,6 @@ pub fn Picks.has(s: Picks, row: u64) -> bool {
     let i = std.slice.partition_point(s.runs, { r => r.to <= row })
     i < s.runs.len() && s.runs[i].from <= row
 }
-/// Nothing is chosen, and the keyboard is on no row.
-pub fn Picks.is_new(s: Picks) -> bool { s.runs.is_empty() && s.anchor is .None && s.cursor is .None }
 /// How many rows are chosen. Headers in the middle of a run count too.
 pub fn Picks.count(s: Picks) -> u64 {
     let n: u64 = 0
@@ -87,15 +85,6 @@ pub fn Picks.press(mut s: Picks, row: u64, mods: ui.Mods) {
     if s.many && mods.shift { s.stretch(row) } else if s.many && mods.cmd { s.toggle(row) } else { s.only(row) }
 }
 
-/// Chooses these, which are in order, and leaves the keyboard on the first.
-pub fn Picks.these(mut s: Picks, rows: [u64]) {
-    s.clear()
-    s.runs = runs_of(rows)
-    if !rows.is_empty() {
-        s.anchor = .Some(rows[0])
-        s.cursor = .Some(rows[0])
-    }
-}
 /// What a rubber band does with the rows it lies over, which are in order. `was` is what was chosen before it.
 /// With `turns` it lets go of those that were chosen, as with Command.
 /// Says whether other rows are chosen now.

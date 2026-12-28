@@ -67,9 +67,6 @@ pub fn LineLexer.start(language: str) -> LineLexer {
 fn LineLexer.is_plain(l: LineLexer) -> bool { l.language == .Plain }
 fn LineLexer.language(l: LineLexer) -> Language { l.language }
 
-/// Whether the next line is code inside Markdown.
-fn LineLexer.is_in_fence(l: LineLexer) -> bool { l.fence.mark != 0 }
-
 /// Starts over in `language`, as at the top of a file.
 priv fn LineLexer.enter(mut l: LineLexer, language: Language) {
     l.here = language
@@ -175,35 +172,5 @@ fn paint(mut out: Vec<LineSpan>, start: u64, end: u64, role: HighlightRole) {
         out[last - 1].end = end
     } else {
         out.push(LineSpan { start: start, end: end, role })
-    }
-}
-
-/// An opening or closing bracket of the code itself, not of a string or a comment.
-@derive(Copy, Eq, Show) pub struct Bracket { pub at: u64, pub mark: u8 }
-
-/// The brackets of a line with these colors.
-pub fn brackets_of(line: str, spans: [LineSpan]) -> Vec<Bracket> {
-    let out: Vec<Bracket> = []
-    each_bracket(line, spans) { at, mark => out.push(Bracket { at, mark }) }
-    move out
-}
-fn each_bracket(bytes: [u8], spans: [LineSpan], visit: (u64, u8) -> ()) {
-    let next: u64 = 0
-    for i in 0..bytes.len() {
-        match bytes[i] {
-            '(' | ')' | '[' | ']' | '{' | '}' => {}
-            _ => continue
-        }
-        while next < spans.len() && spans[next].end <= i { next += 1 }
-        if next < spans.len() && spans[next].start <= i && !spans[next].role.is_code() { continue }
-        visit(i, bytes[i])
-    }
-}
-/// Whether what stands there is code, not text that the code holds.
-pub fn HighlightRole.is_code(r: HighlightRole) -> bool {
-    match r {
-        .String | .Escape | .Comment | .Heading | .Strong | .Emphasis | .Link => false
-        .Plain | .Keyword | .Operator | .Number | .Constant | .Type | .Call | .Property | .Variable => true
-        .Attribute | .Tag | .Punctuation | .Added | .Removed => true
     }
 }

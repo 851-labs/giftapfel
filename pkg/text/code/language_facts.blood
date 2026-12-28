@@ -7,8 +7,6 @@ namespace text
     /// For `lex_code`. The other lexers know their languages by themselves.
     grammar: Option<Grammar>
     around: Around
-    nesting: Nesting
-    symbols: Symbols
 }
 @derive(Copy) struct Grammar {
     /// Words that belong to the grammar.
@@ -68,208 +66,171 @@ namespace text
     Snippet
     Build
 }
-/// What begins and ends a block, beside brackets.
-@derive(Copy, Eq) enum Nesting {
-    Brackets
-    /// A colon at the end of the line.
-    Colon
-    /// The same, and `else` ends one.
-    Python
-    /// `name: files`
-    Rules
-    Shell, Lua, Ruby
-}
-/// What a line has to look like to declare something.
-@derive(Copy, Eq) enum Symbols {
-    Nothing
-    /// A keyword before the name.
-    Keywords
-    /// The same, or a type before the name and parentheses after it.
-    Typed
-    /// The same as in `Typed`, or an arrow function.
-    Script
-    /// `name() {`
-    Shell
-    /// `# Title`
-    Headings
-    /// `[name]`
-    Tables
-    /// `name:` at the start of the line.
-    Keys
-    /// `name: files`
-    Targets
-    /// `FROM name`
-    Stages
-    /// `name {`
-    Selectors
-    /// `CREATE TABLE name`
-    Created
-}
 fn Language.facts(l: Language) -> Facts {
     match l {
         .Plain | .Diff => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Brackets, symbols: .Nothing
+            around: .Nothing
         }
         .Html | .Xml => Facts {
             grammar: .None
-            around: .Markup, nesting: .Brackets, symbols: .Nothing
+            around: .Markup
         }
         .Markdown => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Brackets, symbols: .Headings
+            around: .Nothing
         }
         .Dockerfile => Facts {
             grammar: .None
-            around: .Build, nesting: .Brackets, symbols: .Stages
+            around: .Build
         }
         .Make => Facts {
             grammar: .None
-            around: .Build, nesting: .Rules, symbols: .Targets
+            around: .Build
         }
         .Css | .Scss => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Brackets, symbols: .Selectors
+            around: .Nothing
         }
         .Ini | .Toml => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Brackets, symbols: .Tables
+            around: .Nothing
         }
         .Yaml => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Colon, symbols: .Keys
+            around: .Nothing
         }
         .Shell => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Shell, symbols: .Shell
+            around: .Nothing
         }
         .Sql => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Brackets, symbols: .Created
+            around: .Nothing
         }
         .Python => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Python, symbols: .Keywords
+            around: .Nothing
         }
         .Rust => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .C | .Cpp | .ObjectiveC => Facts {
             grammar: .None
-            around: .Nothing, nesting: .Brackets, symbols: .Typed
+            around: .Nothing
         }
         .Json => Facts {
             grammar: .Some(Grammar {
                 keywords: .None, types: .None, constants: .Usual
                 comments: .Slashes, quotes: .Json, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Nothing
+            around: .Nothing
         }
         .Blood => Facts {
             grammar: .Some(Grammar {
                 keywords: .BloodWords, types: .BloodTypes, constants: .Usual
                 comments: .LineSlashes, quotes: .Blood, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .CSharp => Facts {
             grammar: .Some(Grammar {
                 keywords: .CSharpWords, types: .CSharpTypes, constants: .Usual
                 comments: .Slashes, quotes: .CSharp, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Typed
+            around: .Nothing
         }
         .Dart => Facts {
             grammar: .Some(Grammar {
                 keywords: .DartWords, types: .DartTypes, constants: .Usual
                 comments: .NestedSlashes, quotes: .Dart, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Typed
+            around: .Nothing
         }
         .Go => Facts {
             grammar: .Some(Grammar {
                 keywords: .GoWords, types: .GoTypes, constants: .Usual
                 comments: .Slashes, quotes: .Go, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .GraphQl => Facts {
             grammar: .Some(Grammar {
                 keywords: .GraphQlWords, types: .None, constants: .Usual
                 comments: .Number, quotes: .Triple, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .Java => Facts {
             grammar: .Some(Grammar {
                 keywords: .JavaWords, types: .JavaTypes, constants: .Usual
                 comments: .Slashes, quotes: .Triple, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Typed
+            around: .Nothing
         }
         .JavaScript | .Jsx | .Tsx | .TypeScript => Facts {
             grammar: .Some(Grammar {
                 keywords: .JavaScriptWords, types: .None, constants: .Usual
                 comments: .Slashes, quotes: .Script, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Script
+            around: .Nothing
         }
         .Kotlin => Facts {
             grammar: .Some(Grammar {
                 keywords: .KotlinWords, types: .None, constants: .Usual
                 comments: .NestedSlashes, quotes: .Kotlin, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .Lua => Facts {
             grammar: .Some(Grammar {
                 keywords: .LuaWords, types: .None, constants: .Usual
                 comments: .Dashes, quotes: .Lua, later: .None
             })
-            around: .Nothing, nesting: .Lua, symbols: .Keywords
+            around: .Nothing
         }
         .Php => Facts {
             grammar: .Some(Grammar {
                 keywords: .PhpWords, types: .PhpTypes, constants: .AnyCase
                 comments: .SlashesOrNumber, quotes: .Php, later: .Php
             })
-            around: .Snippet, nesting: .Brackets, symbols: .Keywords
+            around: .Snippet
         }
         .Protobuf => Facts {
             grammar: .Some(Grammar {
                 keywords: .ProtobufWords, types: .ProtobufTypes, constants: .Usual
                 comments: .Slashes, quotes: .Plain, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .Ruby => Facts {
             grammar: .Some(Grammar {
                 keywords: .RubyWords, types: .None, constants: .Usual
                 comments: .Number, quotes: .Ruby, later: .Ruby
             })
-            around: .Nothing, nesting: .Ruby, symbols: .Keywords
+            around: .Nothing
         }
         .Scala => Facts {
             grammar: .Some(Grammar {
                 keywords: .ScalaWords, types: .None, constants: .Usual
                 comments: .NestedSlashes, quotes: .Scala, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .Swift => Facts {
             grammar: .Some(Grammar {
                 keywords: .SwiftWords, types: .None, constants: .Nil
                 comments: .NestedSlashes, quotes: .Swift, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
         .Zig => Facts {
             grammar: .Some(Grammar {
                 keywords: .ZigWords, types: .ZigTypes, constants: .Usual
                 comments: .LineSlashes, quotes: .Zig, later: .None
             })
-            around: .Nothing, nesting: .Brackets, symbols: .Keywords
+            around: .Nothing
         }
     }
 }
