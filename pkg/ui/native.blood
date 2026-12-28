@@ -231,7 +231,7 @@ pub struct ControlLook {
 }
 
 /// A push button of AppKit: a gray one, the default one in the accent color, a dangerous one, a piece of glass, or a flat
-/// one that shows its button only under the pointer. Flat and glass ones with only a symbol are round.
+/// one that shows its button only under the pointer. Flat and glass ones are round, and capsules with words.
 @derive(Copy, Eq) pub enum PushKind { Gray, Default, Danger, Glass, GlassDefault, Flat }
 
 /// Whether a segmented control chooses one of its parts, or only sends which was pressed. In `native_toggles` each is

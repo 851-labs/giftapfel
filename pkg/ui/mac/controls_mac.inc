@@ -543,8 +543,11 @@ static NSImage *control_symbol(NSString *title, CGFloat points) {
 static bool lit_part(NSInteger flags, NSUInteger i) { return i < 24 && (flags >> (33 + i)) & 1; }
 static NSImage *colored_symbol(NSImage *image, NSColor *color) {
     if (!color || !image) return image;
+    // A palette of one color would apply its alpha twice, and this alone would make some layers of a symbol fainter.
+    NSImageSymbolConfiguration *paint = [[NSImageSymbolConfiguration configurationWithHierarchicalColor:color]
+        configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationPreferringMonochrome]];
     // A configuration replaces the one before, which has the size.
-    NSImageSymbolConfiguration *paint = [NSImageSymbolConfiguration configurationWithPaletteColors:@[color]], *was = image.symbolConfiguration;
+    NSImageSymbolConfiguration *was = image.symbolConfiguration;
     return [image imageWithSymbolConfiguration:was ? [was configurationByApplyingConfiguration:paint] : paint];
 }
 
@@ -559,6 +562,7 @@ static UiButtonLook button_look(NSString *size) {
 
 // Gives a button its symbol and title. `item` is the one that a pull-down button shows.
 static void dress_button(NSButton *b, NSMenuItem *item, NSString *title, UiButtonLook look, NSColor *color, CGFloat points, bool round) {
+    b.imageHugsTitle = YES;
     NSImage *image = control_symbol(title, look.points > 0 ? look.points : points);
     NSString *words = !image ? title : look.titled ? spoken_title(title) : @"";
     // A color by itself doesn't get faint when the button is off.
@@ -571,7 +575,7 @@ static void dress_button(NSButton *b, NSMenuItem *item, NSString *title, UiButto
     }
     b.imagePosition = !image ? NSNoImage : words.length > 0 ? NSImageLeading : NSImageOnly;
     b.toolTip = image && words.length == 0 ? spoken_title(title) : nil;
-    if (@available(macOS 26.0, *)) b.borderShape = round && image && words.length == 0 ? NSControlBorderShapeCircle : NSControlBorderShapeAutomatic;
+    if (@available(macOS 26.0, *)) b.borderShape = !round ? NSControlBorderShapeAutomatic : image && words.length == 0 ? NSControlBorderShapeCircle : NSControlBorderShapeCapsule;
 }
 static void show_words(UiControlBox *box) {
     NSArray<NSString *> *w = [[[NSString alloc] initWithData:box.wanted encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\x1f"];
