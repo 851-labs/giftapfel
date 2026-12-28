@@ -10,41 +10,18 @@ priv const ACCOUNT: f32 = 52.0
 fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
     let k = pane_inks(v)
     let p = kit.palette_of(v.look()).on_pane()
-    // Rows fade out as they come under the field, which has no glass that would blur them behind its words.
+    // Rows fade out as they come under the field, which is clear, so its words would stand on theirs.
     let top = giftapfel.BAR + 2.0
     let g = v.open_col("side", ui.Box { h: .Fill })
     let under = v.open_stack("under", ui.Box { h: .Fill })
     let spec = kit.scroll.Spec { over_top: top + 36.0, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } }
     kit.scroll.area(mut v, "list", p, ui.Box { h: .Fill }, spec) { mut v => places(s, w, k, mut v) }
     giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: top + 21.0, shown: 0.0 }, giftapfel.EdgeStop { at: top + 35.0, shown: 1.0 }])
-    kit.place(mut v, "field", ui.Rect.new(10.0, top, w - 20.0, 28.0)) { mut v => search(s, w - 20.0, k, mut v) }
+    kit.place(mut v, "field", ui.Rect.new(10.0, top, w - 20.0, 28.0)) { mut v =>
+        v.native_search("words", "Search", s.typed, "Search", ui.ControlLook { size: .Large, w: .Some(w - 20.0) }) { move t => .Typed(move t) }
+    }
     v.end(move under)
     account(mut v, w, k)
-    v.end(move g)
-}
-
-/// The search field, as AppKit draws it on a sidebar: a clear fill with a thin edge.
-priv fn search(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
-    let (fill, edge) = if k.dark { (ui.Color.from_rgb(0xFFFFFF, 0.175), ui.Color.from_rgb(0x000000, 0.35)) } else { (ui.Color.from_rgb(0x000000, 0.06), ui.Color.from_rgb(0x000000, 0.09)) }
-    let focused = v.is_focused(v.scope_id().child("search").child("words"))
-    let look = v.look()
-    let ring = ui.clamp01(v.spring("ring", if focused && look.key { 1.0 } else { 0.0 }, motion.SETTLE))
-    let g = v.open_stack("search", ui.Box { w: .Fixed(w), h: .Fixed(28.0) })
-    v.paint_rect(ui.PaintRect { at: ui.Rect.new(-0.5, -0.5, w + 1.0, 29.0), fill: ui.Color.clear(), radius: 14.5, border_w: 0.5, border_color: edge })
-    v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 28.0), fill, radius: 14.0 })
-    if ring > 0.0 {
-        let out = 3.0 + 5.0 * (1.0 - ring)
-        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0 - out, 0.0 - out, w + out * 2.0, 28.0 + out * 2.0), fill: ui.Color.clear(), radius: 14.0 + out, border_w: 3.0, border_color: k.accent.with_alpha(0.45 * ring) })
-    }
-    let look = ui.Style { font: regular(13.0), color: .Some(if s.typed.is_empty() { k.second } else { k.label }), pad: ui.Insets { left: 28.0, right: 26.0, top: 6.0, bottom: 6.0 }, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()) }
-    v.field("words", "Search", s.typed, ui.FieldSpec { h: .Fill, style: v.style(look) }) { move t => .Typed(t) }
-    v.describe_role(.SearchField)
-    if !s.typed.is_empty() { v.on_key(.Escape, ui.Mods {}, .Typed("")) }
-    let glass = v.open_row("glass", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 8.0, right: 5.0 }, style: v.style(ui.Style { blocks_input: false }) })
-    symbol(mut v, "symbol", "magnifyingglass", 16.0, 13.0, ui.SYMBOL_MEDIUM, k.second)
-    v.space()
-    if !s.typed.is_empty() { tap(mut v, "clear", "Clear", "xmark.circle.fill", Tap { w: 18.0, h: 18.0, size: 13.0, weight: ui.SYMBOL_REGULAR, ink: k.second, light: ui.Color.clear() }, .Typed("")) }
-    v.end(move glass)
     v.end(move g)
 }
 

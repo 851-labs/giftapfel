@@ -66,7 +66,7 @@ priv fn next_row(s: State, key: str, i: u64, n: u64, next: bool, w: f32, k: Inks
     v.end(move c)
     if near && next {
         let e = v.open_row("end", ui.Box { w: .Fixed(36.0), justify: .End })
-        tap(mut v, "out", "Remove", "xmark", Tap { w: 24.0, h: 24.0, size: 11.0, ink: k.second, light: k.hover }, .TakeOut(i))
+        tap(mut v, "out", "Remove", "xmark", Tap { h: 24.0, size: 11.0, ink: k.second }, .TakeOut(i))
         v.end(move e)
     } else if key == "now" {
         let e = v.open_row("end", ui.Box { w: .Fixed(36.0), justify: .End })

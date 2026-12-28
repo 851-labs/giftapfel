@@ -56,7 +56,7 @@ priv fn head(mut v: ui.View<Msg>, h: Head, w: f32, k: Inks) {
     push(mut v, "play", "Play", "play.fill", 104.0, k, .Play(h.from, 0))
     push(mut v, "shuffle", "Shuffle", "shuffle", 104.0, k, .Shuffled(h.from))
     v.space()
-    tap(mut v, "more", "More", "ellipsis", Tap { w: 32.0, h: 32.0, ink: k.accent, light: k.hover, menu: true }, .MoreOf(h.from))
+    tap(mut v, "more", "More", "ellipsis", Tap { h: 32.0, ink: k.accent, menu: true }, .MoreOf(h.from))
     v.end(move b)
     v.end(move c)
     v.end(move g)

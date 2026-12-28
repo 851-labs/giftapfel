@@ -46,11 +46,11 @@ priv fn backdrop(s: State, a: Album, w: f32, h: f32, mut v: ui.View<Msg>) {
 
 priv fn top_row(s: State, w: f32, mut v: ui.View<Msg>) {
     let white = ui.Color.from_rgb(0xFFFFFF, 0.9)
-    let t = Tap { w: 32.0, h: 32.0, size: 15.0, ink: white, light: white.with_alpha(0.16) }
+    let t = Sign { w: 32.0, h: 32.0, size: 15.0, ink: white, light: white.with_alpha(0.16) }
     let g = v.open_row("top", ui.Box { h: .Fixed(giftapfel.BAR), align: .Center, gap: 4.0, pad: ui.Insets { left: giftapfel.LIGHTS, right: 14.0 } })
     v.space()
-    if w > 720.0 { tap(mut v, "words", "Lyrics", if s.words { "quote.bubble.fill" } else { "quote.bubble" }, t, .Words) }
-    tap(mut v, "close", "Close", "chevron.down", t, .Full(false))
+    if w > 720.0 { sign(mut v, "words", "Lyrics", if s.words { "quote.bubble.fill" } else { "quote.bubble" }, t, .Words) }
+    sign(mut v, "close", "Close", "chevron.down", t, .Full(false))
     v.end(move g)
     v.key(.Escape, ui.Mods {}, .Full(false))
 }
@@ -75,25 +75,25 @@ priv fn controls(s: State, song: Song, a: Album, side: f32, mut v: ui.View<Msg>)
     line(mut v, "artist", "${a.artist} — ${a.title}", regular(15.0), second, w - 40.0)
     v.end(move t)
     v.space()
-    let round = Tap { w: 30.0, h: 30.0, size: 14.0, ink: white, light: faint, menu: true }
-    tap(mut v, "more", "More", "ellipsis", round, if s.song() is .Some(n) { .MoreOf(.One(n)) } else { .Nothing })
+    let round = Sign { w: 30.0, h: 30.0, size: 14.0, ink: white, light: faint, menu: true }
+    sign(mut v, "more", "More", "ellipsis", round, if s.song() is .Some(n) { .MoreOf(.One(n)) } else { .Nothing })
     v.end(move r)
     v.spacer("b", .Fixed(1.0), .Fixed(12.0))
     scrubber(s, "scrubber", w, 18.0, white.with_alpha(0.85), faint, second, mut v)
     v.spacer("c", .Fixed(1.0), .Fixed(14.0))
     let q: view Queue = s.player.queue
-    let small = Tap { w: 34.0, h: 34.0, size: 15.0, ink: second, light: faint }
-    let big = Tap { w: 48.0, h: 48.0, size: 23.0, weight: ui.SYMBOL_MEDIUM, ink: white, light: faint }
+    let small = Sign { w: 34.0, h: 34.0, size: 15.0, ink: second, light: faint }
+    let big = Sign { w: 48.0, h: 48.0, size: 23.0, weight: ui.SYMBOL_MEDIUM, ink: white, light: faint }
     let b = v.open_row("buttons", ui.Box { w: .Fixed(w), align: .Center })
-    tap(mut v, "shuffle", "Shuffle", "shuffle", Tap { ink: if q.shuffle { white } else { second }, ..small }, .Shuffle)
+    sign(mut v, "shuffle", "Shuffle", "shuffle", Sign { ink: if q.shuffle { white } else { second }, ..small }, .Shuffle)
     v.space()
-    tap(mut v, "previous", "Previous", "backward.fill", big, .Previous)
+    sign(mut v, "previous", "Previous", "backward.fill", big, .Previous)
     v.spacer("d", .Fixed(14.0), .Fixed(1.0))
-    tap(mut v, "play", if s.player.playing { "Pause" } else { "Play" }, if s.player.playing { "pause.fill" } else { "play.fill" }, Tap { w: 56.0, h: 56.0, size: 34.0, ..big }, .PlayOrPause)
+    sign(mut v, "play", if s.player.playing { "Pause" } else { "Play" }, if s.player.playing { "pause.fill" } else { "play.fill" }, Sign { w: 56.0, h: 56.0, size: 34.0, ..big }, .PlayOrPause)
     v.spacer("e", .Fixed(14.0), .Fixed(1.0))
-    tap(mut v, "next", "Next", "forward.fill", big, .Next)
+    sign(mut v, "next", "Next", "forward.fill", big, .Next)
     v.space()
-    tap(mut v, "repeat", "Repeat", if q.repeat is .One { "repeat.1" } else { "repeat" }, Tap { ink: if q.repeat is .Off { second } else { white }, ..small }, .Repeat)
+    sign(mut v, "repeat", "Repeat", if q.repeat is .One { "repeat.1" } else { "repeat" }, Sign { ink: if q.repeat is .Off { second } else { white }, ..small }, .Repeat)
     v.end(move b)
 }
 
@@ -144,3 +144,28 @@ priv fn lines_of(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32) -> u64 {
     }
     n
 }
+
+/// How a symbol in the player looks. `menu` says that it opens a menu, which then lies under it.
+@derive(Copy) priv struct Sign { w: f32 = 28.0, h: f32 = 28.0, size: f32 = 15.0, weight: u8 = ui.SYMBOL_MEDIUM, ink: ui.Color, light: ui.Color, enabled: bool = true, menu: bool = false }
+
+/// A plain symbol as a button, with a light of its own under the pointer. It is drawn: the player comes up over the whole
+/// window, and a control of AppKit in it would stay behind.
+priv fn sign(mut v: ui.View<Msg>, key: str, label: str, name: str, t: Sign, move msg: Msg) {
+    let id = v.scope_id().child(key)
+    let on = t.enabled && v.is_hovered(id)
+    let down = on && v.is_pressed(id)
+    let shine = ui.clamp01(v.spring("${key} light", if on { 1.0 } else { 0.0 }, motion.SETTLE))
+    let size = 1.0 - 0.1 * v.spring("${key} press", if down { 1.0 } else { 0.0 }, motion.POP)
+    let look = ui.Style { corners: .Capsule, bg: .Some(t.light.scale_alpha(shine)) }
+    let g = v.open_col(key, ui.Box { w: .Fixed(t.w), h: .Fixed(t.h), align: .Center, justify: .Center, style: v.style(look) })
+    v.system_symbol_styled("symbol", name, std.num.min(t.w, t.h), t.size, t.weight, .StyleInk
+        v.style(ui.Style { color: .Some(if t.enabled { t.ink } else { t.ink.scale_alpha(0.35) }), scale: size }))
+    v.decorative()
+    v.end(move g)
+    if t.enabled && t.menu { v.opens_menu(.PullDown, msg.clone()) }
+    if t.enabled { v.on_click(move msg) }
+    v.describe_role(.Button)
+    v.describe_name(label)
+    v.keep_focus()
+}
+

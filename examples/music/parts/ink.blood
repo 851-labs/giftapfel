@@ -69,41 +69,21 @@ fn symbol(mut v: ui.View<Msg>, key: str, name: str, box: f32, size: f32, weight:
 }
 
 /// How a button with one symbol looks. `menu` says that it opens a menu, which then lies under it.
-@derive(Copy) struct Tap { w: f32 = 28.0, h: f32 = 28.0, size: f32 = 15.0, weight: u8 = ui.SYMBOL_MEDIUM, ink: ui.Color, light: ui.Color, enabled: bool = true, menu: bool = false }
+@derive(Copy) struct Tap { h: f32 = 28.0, size: f32 = 15.0, ink: ui.Color, enabled: bool = true, menu: bool = false }
 
-/// A button with one symbol and a light of its own under the pointer.
-fn tap(mut v: ui.View<Msg>, key: str, label: str, name: str, t: Tap, move msg: Msg) {
-    let id = v.scope_id().child(key)
-    let on = t.enabled && v.is_hovered(id)
-    let down = on && v.is_pressed(id)
-    let shine = ui.clamp01(v.spring("${key} light", if on { 1.0 } else { 0.0 }, motion.SETTLE))
-    let size = 1.0 - 0.1 * v.spring("${key} press", if down { 1.0 } else { 0.0 }, motion.POP)
-    let look = ui.Style { corners: .Capsule, bg: .Some(t.light.scale_alpha(shine)) }
-    let g = v.open_col(key, ui.Box { w: .Fixed(t.w), h: .Fixed(t.h), align: .Center, justify: .Center, style: v.style(look) })
-    v.system_symbol_styled("symbol", name, std.num.min(t.w, t.h), t.size, t.weight, .StyleInk
-        v.style(ui.Style { color: .Some(if t.enabled { t.ink } else { t.ink.scale_alpha(0.35) }), scale: size }))
-    v.decorative()
-    v.end(move g)
-    if t.enabled && t.menu { v.opens_menu(.PullDown, msg.clone()) }
-    if t.enabled { v.on_click(move msg) }
-    v.describe_role(.Button)
-    v.describe_name(label)
-    v.keep_focus()
+/// A round button with one symbol: AppKit's flat one.
+fn tap(mut v: ui.View<Msg>, key: str, label: str, name: str, t: Tap, msg: Msg) { round_button(mut v, key, label, name, .Flat, t, msg) }
+
+/// A button of glass on a picture.
+fn on_picture(mut v: ui.View<Msg>, key: str, label: str, name: str, t: Tap, msg: Msg) { round_button(mut v, key, label, name, .Glass, t, msg) }
+
+priv fn round_button(mut v: ui.View<Msg>, key: str, label: str, name: str, kind: ui.PushKind, t: Tap, msg: Msg) {
+    let look = ui.ControlLook { h: .Some(t.h), w: .Some(t.h), symbol: .Some(t.size), tint: .Some(t.ink), enabled: t.enabled, menus: if t.menu { 1 } else { 0 } }
+    v.native_button(key, "sf:${name} ${label}", kind, look) { msg.clone() }
 }
 
-/// A filled capsule with a symbol and a word, for Play and Shuffle.
-fn push(mut v: ui.View<Msg>, key: str, label: str, name: str, w: f32, k: Inks, move msg: Msg) {
-    let look = ui.Style {
-        corners: .Capsule, bg: .Some(k.accent), pressed_bg: .Some(ui.Color.mix_srgb(k.accent, ui.Color.from_rgb(0x000000, 1.0), 0.16))
-        hover_bg: .Some(ui.Color.mix_srgb(k.accent, ui.Color.from_rgb(0xFFFFFF, 1.0), 0.08))
-    }
-    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
-    let g = v.open_row(key, ui.Box { w: .Fixed(w), h: .Fixed(32.0), gap: 5.0, align: .Center, justify: .Center, style: v.style(look) })
-    symbol(mut v, "symbol", name, 16.0, 12.0, ui.SYMBOL_BOLD, white)
-    v.text("label", label, v.style(ui.Style { font: semibold(13.0), color: .Some(white) }))
-    v.end(move g)
-    v.on_click(move msg)
-    v.describe_role(.Button)
-    v.describe_name(label)
-    v.keep_focus()
+/// A button in the app's red with a symbol and a word, for Play and Shuffle.
+fn push(mut v: ui.View<Msg>, key: str, label: str, name: str, w: f32, k: Inks, msg: Msg) {
+    let look = ui.ControlLook { h: .Some(32.0), titled: true, tint: .Some(k.accent), w: .Some(w) }
+    v.native_button(key, "sf:${name} ${label}", .GlassDefault, look) { msg.clone() }
 }

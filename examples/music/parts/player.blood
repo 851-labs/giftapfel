@@ -6,13 +6,13 @@ priv const LOW: f32 = 18.0
 priv const WIDEST: f32 = 820.0
 
 /// Inks on glass. They are clear, so that the glass shines through.
-@derive(Copy) struct OnGlass { first: ui.Color, second: ui.Color, faint: ui.Color, light: ui.Color }
+@derive(Copy) struct OnGlass { first: ui.Color, second: ui.Color, faint: ui.Color }
 fn on_glass(v: ui.View<Msg>) -> OnGlass {
     let look = v.look()
     let full: u32 = if look.dark { 0xFFFFFF } else { 0x000000 }
     OnGlass {
         first: giftapfel.glass_ink(look), second: ui.Color.from_rgb(full, if look.dark { 0.62 } else { 0.55 })
-        faint: ui.Color.from_rgb(full, if look.dark { 0.20 } else { 0.14 }), light: ui.Color.from_rgb(full, if look.dark { 0.12 } else { 0.07 })
+        faint: ui.Color.from_rgb(full, if look.dark { 0.20 } else { 0.14 })
     }
 }
 
@@ -38,15 +38,15 @@ priv fn parts(s: State, w: f32, mut v: ui.View<Msg>) {
     let g = on_glass(v)
     let q: view Queue = s.player.queue
     let (roomy, sound) = (w > 470.0, w > 610.0)
-    let b = Tap { w: 34.0, h: 34.0, size: 15.0, weight: ui.SYMBOL_MEDIUM, ink: g.first, light: g.light }
-    let small = Tap { w: 30.0, h: 30.0, size: 13.0, ..b }
+    let b = Tap { h: 34.0, ink: g.first }
+    let small = Tap { h: 30.0, size: 13.0, ..b }
     let used: f32 = 34.0 * 2.0 + 38.0 + 14.0 + 14.0 + 60.0
     if roomy {
         used += 60.0
         tap(mut v, "shuffle", "Shuffle", "shuffle", Tap { ink: if q.shuffle { k.accent } else { g.second }, ..small }, .Shuffle)
     }
     tap(mut v, "previous", "Previous", "backward.fill", b, .Previous)
-    tap(mut v, "play", if s.player.playing { "Pause" } else { "Play" }, if s.player.playing { "pause.fill" } else { "play.fill" }, Tap { w: 38.0, h: 38.0, size: 21.0, ..b }, .PlayOrPause)
+    tap(mut v, "play", if s.player.playing { "Pause" } else { "Play" }, if s.player.playing { "pause.fill" } else { "play.fill" }, Tap { h: 38.0, size: 21.0, ..b }, .PlayOrPause)
     tap(mut v, "next", "Next", "forward.fill", b, .Next)
     if roomy {
         let sign = if q.repeat is .One { "repeat.1" } else { "repeat" }
@@ -59,7 +59,7 @@ priv fn parts(s: State, w: f32, mut v: ui.View<Msg>) {
     let open = s.chrome.shows_inspector()
     tap(mut v, "lyrics", "Lyrics", "quote.bubble", Tap { ink: if open && s.side is .Lyrics { k.accent } else { g.first }, ..small }, .Side(.Lyrics))
     tap(mut v, "queue", "Up Next", "list.bullet", Tap { ink: if open && s.side is .Queue { k.accent } else { g.first }, ..small }, .Side(.Queue))
-    if sound { volume(s, "volume", 88.0, small, mut v) }
+    if sound { volume(s, "volume", 88.0, small, k, mut v) }
 }
 
 /// The cover, the title and the scrubber.
@@ -114,11 +114,11 @@ fn scrubber(s: State, key: str, w: f32, h: f32, fill: ui.Color, under: ui.Color,
 }
 
 /// The volume: a speaker that turns it off, and AppKit's slider.
-priv fn volume(s: State, key: str, w: f32, t: Tap, mut v: ui.View<Msg>) {
+priv fn volume(s: State, key: str, w: f32, t: Tap, k: Inks, mut v: ui.View<Msg>) {
     let at = s.player.volume
     let g = v.open_row(key, ui.Box { w: .Fixed(w + 34.0), h: .Fixed(28.0), align: .Center, gap: 4.0 })
     let sign = if at <= 0.0 { "speaker.slash.fill" } else if at < 0.34 { "speaker.wave.1.fill" } else if at < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" }
     tap(mut v, "mute", "Mute", sign, t, .Mute)
-    v.native_slider("line", "Volume", at, 0.0, 1.0, ui.ControlLook { size: .Small, w: .Some(w) }) { x => .Volume(x) }
+    v.native_slider("line", "Volume", at, 0.0, 1.0, ui.ControlLook { size: .Small, w: .Some(w), tint: .Some(k.accent) }) { x => .Volume(x) }
     v.end(move g)
 }
