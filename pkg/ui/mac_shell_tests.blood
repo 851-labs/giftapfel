@@ -1055,7 +1055,7 @@ int main(void) {
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
 
         uint64_t h = blood_ui_open(96u, 64u, (const uint8_t *)"close-guard", 11u,
-                                   UI_WINDOW_STANDARD | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
+                                   UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
         if (!h) return 1;
         CloseProbe wp = { .host = h, .adopted = 0u, .closed = 0u };
         pthread_t t;
@@ -1149,7 +1149,7 @@ int main(void) {
         // 1 hidden windowed shell -> [NSApp terminate:nil] returns promptly without deadlocking,
         // and yields EV_QUIT(UI_QUIT_APP, a == 0).
         uint64_t h = blood_ui_open(96u, 64u, (const uint8_t *)"win-life", 8u,
-                                   UI_WINDOW_STANDARD | UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
+                                   UI_WINDOW_START_HIDDEN | UI_WINDOW_SCALE_1X);
         if (!h) return 6;
         if (NSWindow.allowsAutomaticWindowTabbing != NO) return 7;
         if (NSApp.delegate == nil) return 8;

@@ -91,8 +91,6 @@ priv fn host_abi_probe_c() -> str {
     s.push("_Static_assert(_Generic((UiA11yNode *)0, A11yNode *: 1, default: 0), \"UiA11yNode alias\");\n")
     s.push("_Static_assert(sizeof(UiImeCursor) == 32 && _Alignof(UiImeCursor) == 4 && offsetof(UiImeCursor, pad) == 28, \"UiImeCursor\");\n")
     s.push("_Static_assert(_Generic((UiImeCursor *)0, ImeCursor *: 1, default: 0), \"UiImeCursor alias\");\n")
-    s.push("_Static_assert(UI_WINDOW_STANDARD == ${ui.SurfaceMode.Standard {}.open_bits()}u, \"UI_WINDOW_STANDARD\");\n")
-    s.push("_Static_assert(UI_WINDOW_KIND_MASK == 0x7Fu, \"UI_WINDOW_KIND_MASK\");\n")
     s.push("_Static_assert(UI_WINDOW_START_HIDDEN == ${ui.WINDOW_START_HIDDEN}u, \"UI_WINDOW_START_HIDDEN\");\n")
     s.push("_Static_assert(UI_WINDOW_HEADLESS_DAEMON == ${ui.WINDOW_HEADLESS_DAEMON}u, \"UI_WINDOW_HEADLESS_DAEMON\");\n")
     s.push("_Static_assert(UI_WINDOW_UNIFIED_TOOLBAR == ${ui.WINDOW_UNIFIED_TOOLBAR}u, \"UI_WINDOW_UNIFIED_TOOLBAR\");\n")

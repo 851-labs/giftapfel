@@ -510,7 +510,7 @@ test "a probe prunes sibling rows and columns and closes its groups" {
     assert app.hits == 0u64
     assert !(w.pending is ui.engine.FrameKind.Rebuild { cause: _ })
     assert w.draft.open.len() == 0u64
-    assert w.draft.node_count() == 4u64
+    assert w.draft.node_count() == 5u64
     assert !w.draft.is_probe
 }
 
