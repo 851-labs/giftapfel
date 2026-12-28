@@ -348,6 +348,11 @@ priv fn resolve_hover_node(decl: ui.engine.Decl, eph: ui.engine.Ephemera, st: ui
     (node_state, p_alpha * st.opacity_window.apply(eff_op), has_fx)
 }
 
+/// Farther than any window reaches.
+priv const FAR: f32 = 100000.0
+@budget(max_heap_allocs: 0)
+priv fn is_glass_kind(k: ui.engine.Kind) -> bool { if k is ui.engine.Kind.Surface { slot } { slot >> 24 == 3 || slot >> 24 == 4 } else { false } }
+
 /// Phase 3 seals Shown for both the scheduler and synchronous live resize.
 /// Projection, accessibility and native encoding only borrow the sealed result.
 /// What this frame shows at its present time `t_ns`. Reads `decl`, `laid`, `eph` and
@@ -381,6 +386,9 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
     let hover_ix: u64 = std.u64.MAX
     let press_ix: u64 = std.u64.MAX
     let any_hover_fx = false
+    // The boxes around the row that cut what lies over glass, and where (`Style.overlay_from`).
+    let cuts: [(u64, f32); 4] = [(0, 0.0); 4]
+    let cut_n: u64 = 0u64
     for i in 0..n {
         let id = decl.id[i]
         let l = laid.target[i]
@@ -564,6 +572,22 @@ pub fn commit(decl: ui.engine.Decl, laid: ui.engine.Laid, eph: ui.engine.Ephemer
             }
             if next_fade != cur_fade { st[0u64].fade_exit = next_fade }
             st[0u64].exit_group = group
+        }
+        while cut_n > 0u64 && cuts[cut_n - 1u64].0 <= i { cut_n -= 1u64 }
+        if cut_n > 0u64 && (shown.style[i].overlay || is_glass_kind(decl.kind[i])) {
+            let y = cuts[cut_n - 1u64].1
+            let under = ui.Rect { x: 0.0 - FAR, y, w: FAR * 2.0, h: FAR }
+            let (c, cr) = clip_rounded_to(shown.clip[i], shown.clip_radii[i], under, ui.engine.ClipCorners {})
+            shown.clip[i] = c
+            shown.clip_radii[i] = cr
+        }
+        let from = shown.style[i].overlay_from
+        if from > 0.0 && cut_n < 4u64 {
+            let y = r.y + from
+            // A box in another one is cut by both.
+            if cut_n > 0u64 { y = std.f32.max(y, cuts[cut_n - 1u64].1) }
+            cuts[cut_n] = (decl.end[i].to_u64(), y)
+            cut_n += 1u64
         }
         let (node_state, alpha, has_fx) = resolve_hover_node(decl, eph, shown.style[i], i, n, op, p_alpha, show_focus, mut hover_ix, mut press_ix)
         if has_fx { any_hover_fx = true }

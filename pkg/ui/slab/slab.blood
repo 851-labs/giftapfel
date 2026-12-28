@@ -472,6 +472,9 @@ pub struct Style {
     /// presented bounds inset inward by `nonneg_f32(border_w)` with concentric radii.
     clip_children: bool = false
     overlay: bool = false
+    /// For content that scrolls under a toolbar: native glass in it, and overlays, which lie above the toolbar's blur,
+    /// are cut this far below the top of the box. 0 cuts nothing.
+    overlay_from: f32 = 0.0
     /// On an `overlay` container, whether it acts as a hit- and focus-blocking modal backdrop.
     blocks_input: bool = true
     /// On the Mac, the opacity (0..1) of a blur of all that was drawn before the box, with its `bg` over it
