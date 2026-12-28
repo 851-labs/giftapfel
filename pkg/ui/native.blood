@@ -199,7 +199,8 @@ pub struct ControlLook {
 /// A push button of AppKit: a gray one, the default one in the accent color, a dangerous one, or a piece of glass.
 @derive(Copy, Eq) pub enum PushKind { Gray, Default, Danger, Glass, GlassDefault }
 
-/// Whether a segmented control chooses one of its parts, each by itself, or only sends which was pressed.
+/// Whether a segmented control chooses one of its parts, or only sends which was pressed. In `native_toggles` each is
+/// on or off by itself.
 @derive(Copy, Eq) pub enum SegmentKind { One, Momentary }
 
 /// The kinds as the host counts them (`UI_CONTROL_*`).
@@ -248,6 +249,12 @@ priv fn View.control_text<Msg>(mut v: ui.View<Msg>, text: str, k: ui.ControlLook
     std.f32.ceil(v.measure_text(text, ui.Font { scale: k.size.points() / 13.0 }))
 }
 
+/// A part with a symbol is about as wide as it is high, as AppKit has it.
+priv fn View.segment_width<Msg>(mut v: ui.View<Msg>, title: str, k: ui.ControlLook) -> f32 {
+    if !title.starts_with("sf:") { return k.size.height() + v.control_text(title, k) }
+    match k.size { .Mini => 20.0, .Small => 24.0, .Regular => 27.0, .Large => 28.0, .ExtraLarge => 40.0 }
+}
+
 /// AppKit's segmented control. A title that begins with `sf:` is the SF Symbol of that name.
 pub fn View.native_segments<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, titles: [str], picked: Option<u64>, kind: ui.SegmentKind, look: ui.ControlLook
@@ -256,12 +263,34 @@ pub fn View.native_segments<Msg>(
     let own: f32 = 0.0
     let words = ""
     for t in titles {
-        own = own + look.size.height() + if t.starts_with("sf:") { look.size.points() + 4.0 } else { v.control_text(t, look) }
+        own = own + v.segment_width(t, look)
         words = "${words}${SEP}${t}"
     }
     let at: i64 = match picked { .Some(i) => i.to_i64(), .None => -1 }
     v.native(key, label, .Segments, if kind is .Momentary { 1 } else { 0 }, at, look, look.width(own), look.size.height(), words)
     v.on_input { move e => if used(e) is .Some(x) { if x < 0 { .Take } else { .Send(send(x.to_u64())) } } else { .Pass } }
+}
+
+/// AppKit's segmented control whose parts are on or off by themselves, such as Bold and Italic. It has 31 parts at
+/// most. `send` gets the part that changed and what it is now.
+pub fn View.native_toggles<Msg>(
+    mut v: ui.View<Msg>, key: str, label: str, titles: [str], on: [bool], look: ui.ControlLook, send: |u64, bool| -> Msg
+) {
+    let own: f32 = 0.0
+    let words = ""
+    let was: i64 = 0
+    for i in 0..titles.len {
+        let t = titles[i]
+        own = own + v.segment_width(t, look)
+        words = "${words}${SEP}${t}"
+        if i < on.len && on[i] { was = was | (1i64 << i.to_i64()) }
+    }
+    v.native(key, label, .Segments, 2, was, look, look.width(own), look.size.height(), words)
+    v.on_input { move e => if used(e) is .Some(now) {
+        let i: u64 = 0
+        while i < 31 && ((now ^ was) >> i.to_i64()) & 1 == 0 { i += 1 }
+        if i == 31 { .Take } else { .Send(send(i, (now >> i.to_i64()) & 1 == 1)) }
+    } else { .Pass } }
 }
 
 /// AppKit's switch.

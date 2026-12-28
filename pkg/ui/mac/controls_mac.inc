@@ -118,7 +118,12 @@ UI_TRACKING_CONTROL(UiStepper, NSStepper)
 }
 - (void)used:(id)sender {
     int64_t value = 0;
-    if ([sender isKindOfClass:NSSegmentedControl.class]) value = ((NSSegmentedControl *)sender).selectedSegment;
+    if ([sender isKindOfClass:NSSegmentedControl.class]) {
+        NSSegmentedControl *c = sender;
+        if (c.trackingMode == NSSegmentSwitchTrackingSelectAny) {
+            for (NSInteger i = 0; i < MIN(c.segmentCount, 31); i++) if ([c isSelectedForSegment:i]) value |= (int64_t)1 << i;
+        } else value = c.selectedSegment;
+    }
     else if ([sender isKindOfClass:NSSwitch.class]) value = ((NSSwitch *)sender).state == NSControlStateValueOn;
     else if ([sender isKindOfClass:NSPopUpButton.class]) {
         NSPopUpButton *b = sender;
@@ -180,7 +185,8 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     switch (kind) {
     case UI_CONTROL_SEGMENTS: {
         UiSegments *s = [[UiSegments alloc] init];
-        s.trackingMode = how == 1 ? NSSegmentSwitchTrackingMomentary : NSSegmentSwitchTrackingSelectOne;
+        s.trackingMode = how == 1 ? NSSegmentSwitchTrackingMomentary
+            : how == 2 ? NSSegmentSwitchTrackingSelectAny : NSSegmentSwitchTrackingSelectOne;
         c = s;
         break;
     }
@@ -302,7 +308,12 @@ static void show_words(UiControlBox *box) {
                 [s setImage:image forSegment:(NSInteger)i];
             }
         }
-        if (how != 1 && s.selectedSegment != (NSInteger)value) s.selectedSegment = (NSInteger)value;
+        if (how == 2) {
+            for (NSInteger i = 0; i < MIN(s.segmentCount, 31); i++) {
+                BOOL on = ((int64_t)value >> i) & 1;
+                if ([s isSelectedForSegment:i] != on) [s setSelected:on forSegment:i];
+            }
+        } else if (how != 1 && s.selectedSegment != (NSInteger)value) s.selectedSegment = (NSInteger)value;
         break;
     }
     case UI_CONTROL_SWITCH: {
@@ -404,6 +415,14 @@ static void place_control(MacShell *s, uint64_t host, const NativePane *p, const
     }
     if (box.clipsToBounds != clipped) box.clipsToBounds = clipped;
     if (!NSEqualRects(box.frame, shown)) box.frame = shown;
+    if ([box.control isKindOfClass:UiSegments.class]) {
+        // Parts with symbols alone don't grow with the control, so they are told to share its width.
+        NSSegmentedControl *c = (NSSegmentedControl *)box.control;
+        CGFloat each = floor(f.size.width / MAX(c.segmentCount, 1));
+        bool symbols = c.segmentCount > 0;
+        for (NSInteger i = 0; i < c.segmentCount; i++) symbols = symbols && [c imageForSegment:i];
+        for (NSInteger i = 0; symbols && i < c.segmentCount; i++) if ([c widthForSegment:i] != each) [c setWidth:each forSegment:i];
+    }
     NSRect inside = [box.control frameForAlignmentRect:NSMakeRect(f.origin.x - shown.origin.x, f.origin.y - shown.origin.y, f.size.width, f.size.height)];
     if (!NSEqualRects(box.control.frame, inside)) box.control.frame = inside;
     CGFloat alpha = clamp01(p->alpha);
