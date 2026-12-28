@@ -127,7 +127,12 @@ priv fn State.do_act(mut s: State, thread: u64, act: Act) {
     match act {
         .Read => { let unread = !t.unread(s.all); for i in t.letters { s.all[i].unread = unread && i == t.top } }
         .Flag => { let flag: u8 = if t.flag(s.all) > 0 { 0 } else { 1 }; for i in t.letters { s.all[i].flag = if i == t.top { flag } else { 0 } } }
-        .Trash => { for i in t.letters { s.all[i].folder = .Trash }; s.fill(true); s.read() }
+        .Trash => { for i in t.letters { s.all[i].folder = .Trash }
+            let before: Option<u64> = if s.shown() is .Some(row) { .Some(s.rows[row].id) } else { .None }
+            s.fill(true)
+            let after: Option<u64> = if s.shown() is .Some(row) { .Some(s.rows[row].id) } else { .None }
+            if before != after { s.read() }
+        }
     }
 }
 
