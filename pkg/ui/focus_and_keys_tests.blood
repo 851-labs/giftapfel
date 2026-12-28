@@ -1,7 +1,7 @@
 // S-tier input, focus, animation, document ownership, and window capacity contracts.
-namespace ui.s_tier_input_tests
+namespace ui.focus_and_keys_tests
 
-// ---- P0-6: Effect.Animate writes a real property track and schedules frames ----
+// ---- Effect.Animate writes a real property track and schedules frames ----
 
 @derive(Eq, Show, Copy)
 enum AnimMsg { Go }
@@ -26,7 +26,7 @@ priv fn anim_app_on(mut s: AnimApp, move msg: AnimMsg, move cmds: ui.Cmds<AnimMs
     cmds
 }
 
-test "P0-6: Cmds.animate moves the addressed property track and keeps the window wanting frames" {
+test "Cmds.animate moves the addressed property track and keeps the window wanting frames" {
     let app = AnimApp {}
     let w = ui.Scene.open<AnimMsg>(32, 200.0, 100.0)
     let sh = ui.FakeShell {}
@@ -45,7 +45,7 @@ test "P0-6: Cmds.animate moves the addressed property track and keeps the window
     assert x > 0.0 && x < 32.0
 }
 
-// ---- P1-11: Effect.Focus admits live controls and clears stale editing state ----
+// ---- Effect.Focus admits live controls and clears stale editing state ----
 
 @derive(Eq, Show, Copy)
 enum FocusEffectMsg { FocusOk, FocusDead }
@@ -79,7 +79,7 @@ priv fn focus_effect_app_on(mut s: FocusEffectApp, move msg: FocusFieldMsg, move
     cmds
 }
 
-test "P1-11: Effect.Focus clears field editing, admits only live buttons, and restores Space activation" {
+test "Effect.Focus clears field editing, admits only live buttons, and restores Space activation" {
     let app = FocusEffectApp {}
     let w = ui.Scene.open<FocusFieldMsg>(32, 200.0, 100.0)
     let sh = ui.Window.headless(.Dark)
@@ -99,7 +99,7 @@ test "P1-11: Effect.Focus clears field editing, admits only live buttons, and re
     assert w.eph.focus.is_none()
 }
 
-// ---- P0-3: declarative field accepts typed input and paints placeholder, selection, caret, scroll ----
+// ---- declarative field accepts typed input and paints placeholder, selection, caret, scroll ----
 
 enum QueryMsg { Changed { change: ui.FieldChange } }
 
@@ -132,7 +132,7 @@ priv fn run_bytes(decl: ui.engine.Decl, run: ui.engine.TextRun, text: str) -> bo
     true
 }
 
-test "P0-3: styled View.field renders placeholder and routes typed input, Shift selection, caret and scroll through Window.input" {
+test "styled View.field renders placeholder and routes typed input, Shift selection, caret and scroll through Window.input" {
     let app = QueryApp {}
     let w = ui.Scene.open<QueryMsg>(64, 26.0, 60.0)
     w.prefer(.Instant)
@@ -180,7 +180,7 @@ test "P0-3: styled View.field renders placeholder and routes typed input, Shift 
     assert clipped_run
 }
 
-// ---- P1-15: Window.reserve grows capacity while preserving live window state ----
+// ---- Window.reserve grows capacity while preserving live window state ----
 
 @derive(Eq, Show, Copy)
 enum ReserveMsg { Grow, ArmTimer, Timer }
@@ -208,7 +208,7 @@ priv fn reserve_app_on(mut s: ReserveApp, move msg: ReserveMsg, move cmds: ui.Cm
     cmds
 }
 
-test "P1-15: Window.reserve preserves springs, timers, authority rights, focus and A11y while rendering 160 nodes" {
+test "Window.reserve preserves springs, timers, authority rights, focus and A11y while rendering 160 nodes" {
     let app = ReserveApp {}
     let w = ui.Scene.open<ReserveMsg>(32, 240.0, 400.0)
     let sh = ui.Window.headless(.Dark)
@@ -243,9 +243,9 @@ test "P1-15: Window.reserve preserves springs, timers, authority rights, focus a
     assert app.fired == 1u64
 }
 
-// ---- Finding 3: View.field pointer hit-testing (grapheme clusters, shaped stops, and scroll) ----
+// ---- View.field pointer hit-testing (grapheme clusters, shaped stops, and scroll) ----
 
-test "Finding 3: View.field populates laid.line, lands pointer clicks on exact grapheme/shaped-stop boundaries, and widens scrolled runs" {
+test "View.field populates laid.line, lands pointer clicks on exact grapheme/shaped-stop boundaries, and widens scrolled runs" {
     // 1. Multi-byte + ZWJ grapheme cluster hit-testing without a host
     let app = QueryApp { query: ui.TextField { value: "Aé👩‍💻Z" } }
     let w = ui.Scene.open<QueryMsg>(64, 240.0, 60.0)
@@ -328,7 +328,7 @@ test "Finding 3: View.field populates laid.line, lands pointer clicks on exact g
     }
 }
 
-// ---- Finding 5: Effect.Animate persists across mid-flight and post-settlement rebuild + paint ----
+// ---- Effect.Animate persists across mid-flight and post-settlement rebuild + paint ----
 
 @derive(Eq, Show, Copy)
 enum PersistAnimMsg { Start, Bump }
@@ -364,7 +364,7 @@ priv fn persist_anim_app_on(mut s: PersistAnimApp, move msg: PersistAnimMsg, mov
     cmds
 }
 
-test "Finding 5: Effect.Animate reaches target and persists across mid-flight and post-settlement rebuild + paint" {
+test "Effect.Animate reaches target and persists across mid-flight and post-settlement rebuild + paint" {
     let app = PersistAnimApp {}
     let w = ui.Scene.open<PersistAnimMsg>(32, 240.0, 120.0)
     let sh = ui.Window.headless(.Dark)
@@ -423,7 +423,7 @@ test "Finding 5: Effect.Animate reaches target and persists across mid-flight an
     assert std.perf.heap_allocs() == allocs0
 }
 
-// ---- Re-review P1-2: RTL shaped stops & center/right aligned field hit-testing + chrome ----
+// ---- RTL shaped stops & center/right aligned field hit-testing + chrome ----
 
 struct AlignedFieldApp {
     center_q: ui.TextField = ui.TextField {}
@@ -454,7 +454,7 @@ priv fn aligned_field_app_on(mut s: AlignedFieldApp, move msg: QueryMsg, move cm
     cmds
 }
 
-test "Re-review P1-2: View.field handles RTL min/max stop bounds and Center/Right alignment offsets for hit-testing and chrome" {
+test "View.field handles RTL min/max stop bounds and Center/Right alignment offsets for hit-testing and chrome" {
     // 1. Direct RTL stop-table invariants (reversed visual x, including pre-scrolled negative offsets):
     let rtl_stops = [
         ui.authority.GlyphStop { byte: 0u64, x: 48.0 },
@@ -552,7 +552,7 @@ test "Re-review P1-2: View.field handles RTL min/max stop bounds and Center/Righ
     }
 }
 
-// ---- Re-review P1-4: Effect.Animate on newly inserted child is never overwritten by insertion tracks ----
+// ---- Effect.Animate on newly inserted child is never overwritten by insertion tracks ----
 
 @derive(Eq, Show, Copy)
 enum InsertAnimMsg { Spawn, Bump }
@@ -587,7 +587,7 @@ priv fn insert_anim_app_on(mut s: InsertAnimApp, move msg: InsertAnimMsg, move c
     cmds
 }
 
-test "Re-review P1-4: explicit Effect.Animate on a newly inserted child preserves pinned Alpha and Y tracks while unpinned siblings still auto-enter" {
+test "explicit Effect.Animate on a newly inserted child preserves pinned Alpha and Y tracks while unpinned siblings still auto-enter" {
     let app = InsertAnimApp {}
     let w = ui.Scene.open<InsertAnimMsg>(32, 240.0, 140.0)
     let sh = ui.Window.headless(.Dark)
@@ -627,7 +627,7 @@ test "Re-review P1-4: explicit Effect.Animate on a newly inserted child preserve
     assert (w.slab.shown.presented[p_ix2].y - w.slab.shown.laid[p_ix2].y - 30.0).abs() < 0.01
 }
 
-// ---- Final P1-1: Window.reserve preserves confirmed latch routes & deferred receipts on an idle window ----
+// ---- Window.reserve preserves confirmed latch routes & deferred receipts on an idle window ----
 
 enum IdleReserveMsg { Click, Next, Edited { change: ui.FieldChange } }
 
@@ -656,7 +656,7 @@ priv fn idle_reserve_app_on(mut s: IdleReserveApp, move msg: IdleReserveMsg, mov
     cmds
 }
 
-test "Final P1-1: Window.reserve on an idle window preserves confirmed button clicks, field hit/edits, and deferred presentation receipts" {
+test "Window.reserve on an idle window preserves confirmed button clicks, field hit/edits, and deferred presentation receipts" {
     let app = IdleReserveApp {}
     app.field.set("abcd")
     let w = ui.Scene.open<IdleReserveMsg>(16, 240.0, 120.0)
@@ -717,9 +717,9 @@ test "Final P1-1: Window.reserve on an idle window preserves confirmed button cl
     assert w.latch.routes().stamp == s3.stamp
 }
 
-// ---- Final P1-2: Deferred-presentation field hit-testing reads confirmed route geometry ----
+// ---- Deferred-presentation field hit-testing reads confirmed route geometry ----
 
-test "Final P1-2: resizing a right-aligned field and dropping the unconfirmed frame still hit-tests the visible confirmed text" {
+test "resizing a right-aligned field and dropping the unconfirmed frame still hit-tests the visible confirmed text" {
     let app = AlignedFieldApp {}
     app.right_q.set("ABCD")
     let w = ui.Scene.open<QueryMsg>(64, 240.0, 100.0)
@@ -766,7 +766,7 @@ test "Final P1-2: resizing a right-aligned field and dropping the unconfirmed fr
     assert (w.eph.caret ?? ui.engine.Caret { field: rid, at: 99u32 }).at == 3u32
 }
 
-// ---- Re-review Final P1-1: Window.reserve grows w.authority so 64 distinct buttons route and click ----
+// ---- Window.reserve grows w.authority so 64 distinct buttons route and click ----
 
 @derive(Copy)
 struct Reserve64ButtonsApp {
@@ -793,7 +793,7 @@ priv fn reserve64_buttons_app_on(mut s: Reserve64ButtonsApp, move msg: u64, move
     cmds
 }
 
-test "Re-review Final P1-1: Window opened at cap 16 and grown via reserve(128) routes and clicks all 64 distinct buttons" {
+test "Window opened at cap 16 and grown via reserve(128) routes and clicks all 64 distinct buttons" {
     let app = Reserve64ButtonsApp { count: 1u64 }
     let w = ui.Scene.open<u64>(16, 160.0, 700.0)
     w.prefer(.Instant)
@@ -834,9 +834,9 @@ test "Re-review Final P1-1: Window opened at cap 16 and grown via reserve(128) r
     assert app.clicked_mask == 0xFFFF_FFFF_FFFF_FFFFu64
 }
 
-// ---- Re-review Final P1-2: Stale displayed text_rev never mixes DisplayedField with unconfirmed stops/width ----
+// ---- Stale displayed text_rev never mixes DisplayedField with unconfirmed stops/width ----
 
-test "Re-review Final P1-2: right-aligned '1111' with dropped appended '1111' submission never jumps to byte 5 on click" {
+test "right-aligned '1111' with dropped appended '1111' submission never jumps to byte 5 on click" {
     let app = AlignedFieldApp {}
     app.right_q.set("1111")
     let w = ui.Scene.open<QueryMsg>(64, 240.0, 100.0)
@@ -924,7 +924,7 @@ test "Re-review Final P1-2: right-aligned '1111' with dropped appended '1111' su
     w.input_with(mut app, ui.Input.Up { x: x_after_first_4, y: ry1 }, aligned_field_app_draw, aligned_field_app_on)
     assert (w.eph.caret ?? ui.engine.Caret { field: rid, at: 99u32 }).at == 1u32
 }
-// ---- Round 21: Effect.Focus on View.field places caret/selection and Shift+Space inserts space ----
+// ---- Effect.Focus on View.field places caret/selection and Shift+Space inserts space ----
 
 @derive(Eq, Show, Copy)
 enum FieldFocusCmd {
@@ -992,7 +992,7 @@ priv fn field_focus_app_on(mut s: FieldFocusApp, move msg: FieldFocusMsg, move c
     cmds
 }
 
-test "Round 21: Effect.Focus on View.field places caret and selection, paints chrome, and enables typing while clearing on button/none/disabled/unpresented" {
+test "Effect.Focus on View.field places caret and selection, paints chrome, and enables typing while clearing on button/none/disabled/unpresented" {
     let app = FieldFocusApp {}
     app.main.set("Hi")
     let w = ui.Scene.open<FieldFocusMsg>(64, 240.0, 160.0)
@@ -1071,7 +1071,7 @@ test "Round 21: Effect.Focus on View.field places caret and selection, paints ch
     assert app.late.value == "ok" && app.fired == 0u64
 }
 
-test "Round 21: Shift+Space inserts space in focused single-line View.field while preserving button Shift+Space behavior" {
+test "Shift+Space inserts space in focused single-line View.field while preserving button Shift+Space behavior" {
     let app = FieldFocusApp {}
     app.main.set("Hello")
     let w = ui.Scene.open<FieldFocusMsg>(64, 240.0, 160.0)
@@ -1101,7 +1101,7 @@ test "Round 21: Shift+Space inserts space in focused single-line View.field whil
     assert app.fired == 1u64
 }
 
-// ---- PR B: Focus ordering, batch boundary, submission coalescing, and selection intent ----
+// ---- Focus ordering, batch boundary, submission coalescing, and selection intent ----
 
 @derive(Eq, Show, Copy)
 enum FlowCmd {
@@ -1278,7 +1278,7 @@ fn node_center(w: ui.Scene<FlowMsg>, id: ui.Id) -> (f32, f32) {
     (r.x + r.w * 0.5, r.y + r.h * 0.5)
 }
 
-test "PR B: reveal focus resolves pre-chrome on first eligible frame, supports fade_enter, and cancels on clear, remount, disable, or click" {
+test "reveal focus resolves pre-chrome on first eligible frame, supports fade_enter, and cancels on clear, remount, disable, or click" {
     let app = FlowApp {}
     let w = ui.Scene.open<FlowMsg>(64, 240.0, 220.0)
     w.prefer(.Instant)
@@ -1365,7 +1365,7 @@ test "PR B: reveal focus resolves pre-chrome on first eligible frame, supports f
     assert w.eph.focus == late_id
 }
 
-test "PR B: deferred mode gates provisional focus on matching Displayed and discards dropped or superseded proposals" {
+test "deferred mode gates provisional focus on matching Displayed and discards dropped or superseded proposals" {
     let app = FlowApp {}
     let w = ui.Scene.open<FlowMsg>(64, 240.0, 220.0)
     w.prefer(.Instant)
@@ -1427,7 +1427,7 @@ test "PR B: deferred mode gates provisional focus on matching Displayed and disc
     assert w.confirm_present(s8, .Displayed) && w.eph.focus.is_none()
 }
 
-test "PR B: route_event_step steps routes across timer->key and click->Enter batch boundaries" {
+test "route_event_step steps routes across timer->key and click->Enter batch boundaries" {
     provide { ui.WindowHost } {
         let app = FlowApp {}
         let w = ui.Scene.open<FlowMsg>(64, 240.0, 220.0)
@@ -1474,7 +1474,7 @@ test "PR B: route_event_step steps routes across timer->key and click->Enter bat
     }
 }
 
-test "PR B: submission coalesces joined kind and OR of surfaces_dirty through Idle, keeps offscreen distinct, and preserves on pre-call failure" {
+test "submission coalesces joined kind and OR of surfaces_dirty through Idle, keeps offscreen distinct, and preserves on pre-call failure" {
     provide { ui.WindowHost } {
         // Pre-call failure (handle == 0) preserves coalesced kind and sync_surfaces across Idle.
         let app = FlowApp { show_surface: true }
@@ -1541,7 +1541,7 @@ test "PR B: submission coalesces joined kind and OR of surfaces_dirty through Id
     }
 }
 
-test "PR B: declared selection preserves local caret and preedit on unchanged rebuild, syncs external changes, defers during capture/IME, and rechecks owner" {
+test "declared selection preserves local caret and preedit on unchanged rebuild, syncs external changes, defers during capture/IME, and rechecks owner" {
     let app = FlowApp { show_other: true }
     app.main.set("Hello World")
     app.other.set("XYZ")
@@ -1729,7 +1729,7 @@ priv fn slide_app_on(mut s: SlideApp, move msg: SlideMsg, move cmds: ui.Cmds<Sli
     cmds
 }
 
-test "PR B: route_event_step does not step unpresented geometry before queued pointer clicks" {
+test "route_event_step does not step unpresented geometry before queued pointer clicks" {
     provide { ui.WindowHost } {
         let app = SlideApp {}
         let w = ui.Scene.open<SlideMsg>(32, 240.0, 80.0)
@@ -2520,13 +2520,13 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         // Core regression: LiveRelayoutPool + live_relayout_dispatch runs without a native host.
         let sh = ui.Window.headless(ui.tokens.Theme.Dark)
         sh.core.handle = 101u64
-        let w = ui.Scene.open<ui.s_tier_input_tests.LiveOccludeMsg>(128, 800.0, 600.0)
+        let w = ui.Scene.open<ui.focus_and_keys_tests.LiveOccludeMsg>(128, 800.0, 600.0)
         w.prefer(.Instant)
-        let app = ui.s_tier_input_tests.LiveOccludeApp {}
+        let app = ui.focus_and_keys_tests.LiveOccludeApp {}
         let ctrl = ui.key("root").child("s").child("action")
-        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.s_tier_input_tests.live_occlude_app_draw)
-        w.input_with(mut app, .Focus { id: ctrl }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
-        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.s_tier_input_tests.live_occlude_app_draw)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.focus_and_keys_tests.live_occlude_app_draw)
+        w.input_with(mut app, .Focus { id: ctrl }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.focus_and_keys_tests.live_occlude_app_draw)
         assert w.eph.focus == ctrl && w.pending is .Idle
         assert w.slab.shown.focus_visible
         let .Some(ctrl_ix) = w.slab.shown.find(ctrl) else { assert false; return }
@@ -2534,9 +2534,9 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         assert w.a11y.focus == ctrl
         assert (w.slab.shown.state[ctrl_ix] & ui.engine.FOCUS) != 0u8
         assert w.routing.displayed.top_modal is .None && !w.routing.displayed.is_occluded(ctrl)
-        w.input_with(mut app, .Key { key: .Right }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        w.input_with(mut app, .Key { key: .Right }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert app.value == 30.0
-        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.s_tier_input_tests.live_occlude_app_draw)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.focus_and_keys_tests.live_occlude_app_draw)
         assert w.pending is .Idle
 
         let pool = ui.LiveRelayoutPool.empty()
@@ -2557,9 +2557,9 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         assert (w.slab.shown.state[ctrl_ix] & ui.engine.FOCUS) != 0u8
         assert w.routing.displayed.top_modal is .None && !w.routing.displayed.is_occluded(ctrl)
         assert w.pending is .Idle
-        w.input_with(mut app, .Key { key: .Right }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        w.input_with(mut app, .Key { key: .Right }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert app.value == 40.0
-        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.s_tier_input_tests.live_occlude_app_draw)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.focus_and_keys_tests.live_occlude_app_draw)
         assert w.pending is .Idle
 
         // Narrower occluding resize: the right-pinned overlay covers the left slider without filling the viewport.
@@ -2576,9 +2576,9 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         assert (w.slab.shown.state[ctrl_ix] & ui.engine.FOCUS) == 0u8
         assert w.routing.displayed.top_modal is .None && w.routing.displayed.is_occluded(ctrl)
         assert w.pending is .Idle
-        w.input_with(mut app, .Key { key: .Right }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        w.input_with(mut app, .Key { key: .Right }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert app.value == 40.0
-        w.input_with(mut app, .Key { key: .End }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        w.input_with(mut app, .Key { key: .End }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert app.value == 40.0 && app.root_ends == 1u64
         pool.close()
         sh.core.handle = 0u64
@@ -2588,13 +2588,13 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         let hsh = ui.Window.open(800.0, 600.0, "live-occluded-key", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         assert hsh.is_open()
         defer hsh.close()
-        let hw = ui.Scene.open<ui.s_tier_input_tests.LiveOccludeMsg>(128, 800.0, 600.0)
+        let hw = ui.Scene.open<ui.focus_and_keys_tests.LiveOccludeMsg>(128, 800.0, 600.0)
         hw.prefer(.Instant)
-        let happ = ui.s_tier_input_tests.LiveOccludeApp {}
+        let happ = ui.focus_and_keys_tests.LiveOccludeApp {}
         let hctrl = ui.key("root").child("s").child("action")
-        let _ = hw.step_host_with(happ, mut hsh, ui.s_tier_input_tests.live_occlude_app_draw)
-        hw.input_with(mut happ, .Focus { id: hctrl }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
-        let _ = hw.step_host_with(happ, mut hsh, ui.s_tier_input_tests.live_occlude_app_draw)
+        let _ = hw.step_host_with(happ, mut hsh, ui.focus_and_keys_tests.live_occlude_app_draw)
+        hw.input_with(mut happ, .Focus { id: hctrl }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
+        let _ = hw.step_host_with(happ, mut hsh, ui.focus_and_keys_tests.live_occlude_app_draw)
         assert hw.eph.focus == hctrl && hw.pending is .Idle
         assert hw.slab.shown.focus_visible
         let .Some(hctrl_ix) = hw.slab.shown.find(hctrl) else { assert false; return }
@@ -2602,9 +2602,9 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         assert hw.a11y.focus == hctrl
         assert (hw.slab.shown.state[hctrl_ix] & ui.engine.FOCUS) != 0u8
         assert hw.routing.displayed.top_modal is .None && !hw.routing.displayed.is_occluded(hctrl)
-        hw.input_with(mut happ, .Key { key: .Right }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        hw.input_with(mut happ, .Key { key: .Right }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert happ.value == 30.0
-        let _ = hw.step_host_with(happ, mut hsh, ui.s_tier_input_tests.live_occlude_app_draw)
+        let _ = hw.step_host_with(happ, mut hsh, ui.focus_and_keys_tests.live_occlude_app_draw)
         assert hw.pending is .Idle
 
         let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(1, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
@@ -2623,9 +2623,9 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         assert (hw.slab.shown.state[hctrl_ix] & ui.engine.FOCUS) != 0u8
         assert hw.routing.displayed.top_modal is .None && !hw.routing.displayed.is_occluded(hctrl)
         assert hw.pending is .Idle
-        hw.input_with(mut happ, .Key { key: .Right }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        hw.input_with(mut happ, .Key { key: .Right }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert happ.value == 40.0
-        let _ = hw.step_host_with(happ, mut hsh, ui.s_tier_input_tests.live_occlude_app_draw)
+        let _ = hw.step_host_with(happ, mut hsh, ui.focus_and_keys_tests.live_occlude_app_draw)
         assert hw.pending is .Idle
 
         // Narrower resize: the right-pinned overlay covers the left slider without filling the viewport.
@@ -2645,14 +2645,14 @@ test "Window.poll_window live relayout clears focus occluded by a partial blocki
         assert hw.pending is .Idle
 
         // The cleared slider no longer consumes Right and its End no longer shadows the root shortcut.
-        hw.input_with(mut happ, .Key { key: .Right }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        hw.input_with(mut happ, .Key { key: .Right }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert happ.value == 40.0
-        hw.input_with(mut happ, .Key { key: .End }, ui.s_tier_input_tests.live_occlude_app_draw, ui.s_tier_input_tests.live_occlude_app_on)
+        hw.input_with(mut happ, .Key { key: .End }, ui.focus_and_keys_tests.live_occlude_app_draw, ui.focus_and_keys_tests.live_occlude_app_on)
         assert happ.value == 40.0 && happ.root_ends == 1u64
     }
 }
 
-namespace ui.s_tier_input_tests
+namespace ui.focus_and_keys_tests
 
 @derive(Copy)
 enum DupOnKeyMsg { Click, First, Second }

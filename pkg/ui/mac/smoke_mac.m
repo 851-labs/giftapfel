@@ -4646,7 +4646,7 @@ int main(int argc, char **argv) {
         && pic > 30000 && coloured > 30000 && words > 500 && chalk > 200 && lines > 500
         && measure_ok && icons_ok &&
         metrics_ok && exact_size_ok && colon_ok && text_cache_ok && label_cache_ok;
-    printf("text_phase1: font_metrics=%s exact_size=%s tabular_colon=%s frame_cache=%s raster_scratch=%s label_cache=%s\n",
+    printf("text_checks: font_metrics=%s exact_size=%s tabular_colon=%s frame_cache=%s raster_scratch=%s label_cache=%s\n",
            metrics_ok ? "ok" : "FAILED", exact_size_ok ? "ok" : "FAILED", colon_ok ? "ok" : "FAILED",
            text_cache_ok ? "ok" : "FAILED", text_cache_ok ? "ok" : "FAILED", label_cache_ok ? "ok" : "FAILED");
     printf("smoke_mac: family=%llu file=%llu missing=%llu image=%llu replace=%llu spare=%llu freed=%llu short=%llu fullscreen=%llu keys=%u ticks=%u frames=%u png=%zux%zu image_px=%zu coloured=%zu title_px=%zu chalk_px=%zu stroke_px=%zu measure=%s icons=%s icon_px=%zu/%zu/%zu hooks=%s text_shift=%s -> %s\n",

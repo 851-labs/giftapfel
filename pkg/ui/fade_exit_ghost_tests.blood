@@ -1,4 +1,4 @@
-/// Regression tests for `fade_exit` exit ghosts preserving `.Text`, `.Button`, and `.Icon`
+/// `fade_exit` exit ghosts preserving `.Text`, `.Button`, and `.Icon`
 /// content, skipping `.Spacer`/`.Surface`/empty/prewarm leaves, dropping ghosts cleanly on
 /// re-entry, respecting `ghost_cap` eviction, and staying allocation-free on warm steady frames.
 namespace ui.fade_exit_ghost_tests

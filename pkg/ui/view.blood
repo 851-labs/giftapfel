@@ -625,7 +625,7 @@ priv fn open_box_id<Msg>(mut v: ui.View<Msg>, id: ui.Id, kind: ui.engine.Kind, g
     v.decl.min_h.push(ui.nonneg_f32(b.min_h))
     v.decl.max_h.push(ui.nonneg_f32(b.max_h))
     v.decl.snap.push(b.snap)
-    v.decl.pad.push(if b.pad.specified { txc_insets(b.pad) } else { ui.Insets.unset() })
+    v.decl.pad.push(if b.pad.specified { finite_insets(b.pad) } else { ui.Insets.unset() })
     v.decl.msg.push(Option<u32>.None)
     v.decl.text_at.push(v.decl.bytes.len().to_u32())
     v.decl.text_len.push(0u32)
@@ -2313,7 +2313,7 @@ priv fn decl_node_overlay(d: ui.engine.Decl, node: u64) -> bool {
 }
 
 @budget(max_heap_allocs: 0)
-priv fn txc_insets(pad: ui.Insets) -> ui.Insets {
+priv fn finite_insets(pad: ui.Insets) -> ui.Insets {
     ui.Insets {
         left: ui.nonneg_f32(pad.left)
         top: ui.nonneg_f32(pad.top)
@@ -2329,7 +2329,7 @@ priv fn txc_insets(pad: ui.Insets) -> ui.Insets {
 /// `OpacityWindow.normalize`); returns `StyleId.none()` when the normalized style equals
 /// `Style.plain()`.
 pub fn View.style<Msg>(mut v: ui.View<Msg>, s: ui.Style) -> ui.StyleId {
-    let pad = if s.pad.specified { txc_insets(s.pad) } else { ui.Insets.unset() }
+    let pad = if s.pad.specified { finite_insets(s.pad) } else { ui.Insets.unset() }
     let clean = ui.Style {
         pad
         radius: ui.nonneg_f32(s.radius)

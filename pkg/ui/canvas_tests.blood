@@ -357,7 +357,7 @@ priv fn clip_canvas_on(mut s: ClipCanvasApp, move msg: ClipCanvasMsg, move cmds:
     cmds
 }
 
-test "P0-UI-4: Ctx records a local clip, culls, and carries alpha, overlay, nonneg width, and Rec.dropped" {
+test "Ctx records a local clip, culls, and carries alpha, overlay, nonneg width, and Rec.dropped" {
     let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
     let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, 100.0, 100.0), 0u64)
     c.set_clip(ui.Rect.new(0.0, 0.0, 50.0, 50.0))
@@ -430,7 +430,7 @@ test "P0-UI-4: Ctx records a local clip, culls, and carries alpha, overlay, nonn
     assert ct.tri_len() == 0u64 && ct.dropped == 0u64
 }
 
-test "P0-UI-4: slab Canvas propagates clip_ix, culling, empty clip, own clip_children, alpha fade, and overlay order into fb.strokes" {
+test "slab Canvas propagates clip_ix, culling, empty clip, own clip_children, alpha fade, and overlay order into fb.strokes" {
     let app = ClipCanvasApp { show_fade: false, direct_overlay: true, own_clip: true, zero_clip: false }
     let w = ui.Scene.open<ClipCanvasMsg>(64, 400.0, 400.0)
     let sh = ui.FakeShell {}
@@ -553,7 +553,7 @@ priv fn local_clip_paint(mut c: ui.canvas.Ctx) {
     c.line(ui.canvas.Pt.new(10.0, 10.0), ui.canvas.Pt.new(90.0, 10.0), ui.canvas.StrokeStyle.plain(white))
 }
 
-test "P0-3: a canvas local sub-clip inside a clipped parent keeps the intersected rect" {
+test "a canvas local sub-clip inside a clipped parent keeps the intersected rect" {
     let app = LocalClipApp {}
     let w = ui.Scene.open<LocalClipMsg>(16, 400.0, 400.0)
     let sh = ui.FakeShell {}
@@ -584,7 +584,7 @@ priv fn warm_clip_overlay(mut w: ui.Scene<ClipCanvasMsg>, mut app: ClipCanvasApp
     }
 }
 
-test "P0-UI-4: static canvas does not force 120 Hz repaints; clipped/overlay/fading canvases stay zero-alloc warm" {
+test "static canvas does not force 120 Hz repaints; clipped/overlay/fading canvases stay zero-alloc warm" {
     let meter = ui.canvas_tests.MeterApp { state: ui.canvas_tests.MonitorState.live() }
     let mw = ui.Scene.open<ui.canvas_tests.MeterMsg>(64, 400.0, 200.0)
     let sh = ui.FakeShell {}
@@ -616,7 +616,7 @@ test "Drift.Slide clamps window to [0, 1] and Drift.Spin handles extreme speeds 
     assert std.f32.is_finite(slow[2u64]) && slow[2u64] > 0.0
 }
 
-test "P2-2: Ctx.set_clip(Rect.new(0, 0, 0, 0)) maps to empty_clip instead of unclipped no-clip" {
+test "Ctx.set_clip(Rect.new(0, 0, 0, 0)) maps to empty_clip instead of unclipped no-clip" {
     let white = ui.Color.srgb(255u8, 255u8, 255u8, 1.0)
     let c = ui.canvas.Ctx.new(ui.Rect.new(0.0, 0.0, 100.0, 100.0), 0u64)
     c.set_clip(ui.Rect.new(0.0, 0.0, 0.0, 0.0))

@@ -1,31 +1,31 @@
-namespace ui.frame_buffers_phase1_tests
+namespace ui.frame_buffers_tests
 
 @derive(Copy)
-struct TxcApp {}
+struct BufferApp {}
 
-priv fn txc_app_draw(s: TxcApp, mut v: ui.View<u64>) {
+priv fn buffer_app_draw(s: BufferApp, mut v: ui.View<u64>) {
     let root_st = v.style(ui.Style { bg: .Some(ui.Theme.dark().surface), pad: ui.Insets.all(4.0), radius: 6.0, clip_children: true })
     v.col("root", ui.Box { style: root_st }, |mut v| {
-        v.text("label", "Hello txc", ui.StyleId.none())
+        v.text("label", "Hello", ui.StyleId.none())
         v.button_box("go", "Go", .Fixed(40.0), .Fixed(20.0), ui.StyleId.none(), 1u64)
     })
 }
 
 /// Compare every field of two packed, no-padding GPU records. Widening finite binary16 values
 /// to binary32 preserves all their bits, including -0.
-fn txc_same32(a: simd<f32, 4>, b: simd<f32, 4>) {
+fn same32(a: simd<f32, 4>, b: simd<f32, 4>) {
     let x = std.simd.f32x4.to_array(a)
     let y = std.simd.f32x4.to_array(b)
     for i in 0..4u64 { assert x[i].to_bits() == y[i].to_bits() }
 }
 
-fn txc_same16(a: simd<f16, 4>, b: simd<f16, 4>) {
+fn same16(a: simd<f16, 4>, b: simd<f16, 4>) {
     let x = std.simd.f16x4.to_array(a)
     let y = std.simd.f16x4.to_array(b)
     for i in 0..4u64 { assert x[i].to_f32().to_bits() == y[i].to_f32().to_bits() }
 }
 
-fn txc_same_frame(a: ui.engine.FrameBuffers, b: ui.engine.FrameBuffers) {
+fn same_frame(a: ui.engine.FrameBuffers, b: ui.engine.FrameBuffers) {
     assert a.quads.len() > 0u64 && a.quads.len() == b.quads.len()
     assert a.runs.len() > 0u64 && a.runs.len() == b.runs.len()
     assert a.tris.len() == b.tris.len() && a.icons.len() == b.icons.len()
@@ -34,20 +34,20 @@ fn txc_same_frame(a: ui.engine.FrameBuffers, b: ui.engine.FrameBuffers) {
     for i in 0..a.quads.len() {
         let x = a.quads[i]
         let y = b.quads[i]
-        txc_same32(x.rect, y.rect)
-        txc_same32(x.clip, y.clip)
+        same32(x.rect, y.rect)
+        same32(x.clip, y.clip)
         assert x.kind == y.kind && x.flags == y.flags
-        txc_same16(x.radii, y.radii)
-        txc_same16(x.border, y.border)
-        txc_same16(x.fill, y.fill)
-        txc_same16(x.second_ink, y.second_ink)
-        txc_same16(x.shadow, y.shadow)
+        same16(x.radii, y.radii)
+        same16(x.border, y.border)
+        same16(x.fill, y.fill)
+        same16(x.second_ink, y.second_ink)
+        same16(x.shadow, y.shadow)
     }
     for i in 0..a.runs.len() {
         let x = a.runs[i]
         let y = b.runs[i]
-        txc_same32(x.rect, y.rect)
-        txc_same32(x.clip, y.clip)
+        same32(x.rect, y.rect)
+        same32(x.clip, y.clip)
         assert x.byte_off == y.byte_off && x.byte_len == y.byte_len && x.size_milli == y.size_milli
         assert x.face == y.face && x.align == y.align
         for j in 0..4u64 { assert x.rgba[j] == y.rgba[j] }
@@ -57,13 +57,13 @@ fn txc_same_frame(a: ui.engine.FrameBuffers, b: ui.engine.FrameBuffers) {
         assert x.loose.to_bits() == y.loose.to_bits() && x.fade_y.to_bits() == y.fade_y.to_bits()
     }
     for i in 0..a.clips.len() {
-        txc_same32(a.clips[i].rect, b.clips[i].rect)
-        txc_same32(a.clips[i].radii, b.clips[i].radii)
+        same32(a.clips[i].rect, b.clips[i].rect)
+        same32(a.clips[i].radii, b.clips[i].radii)
     }
 }
 
 @budget(max_heap_allocs: 0)
-priv fn txc_empty_smoke() {
+priv fn empty_buffers() {
     let fb = ui.engine.FrameBuffers.empty()
     assert fb.quads.len() == 0u64 && fb.tris.len() == 0u64 && fb.icons.len() == 0u64
     assert fb.runs.len() == 0u64 && fb.glyphs.len() == 0u64 && fb.strokes.len() == 0u64
@@ -72,9 +72,9 @@ priv fn txc_empty_smoke() {
     assert fb.quads.len() == 0u64 && fb.runs.len() == 0u64 && fb.clips.len() == 0u64
 }
 
-test "txc FrameBuffers.empty reserves nothing, clears to a no-op, and ensure_for encodes like new" {
+test "FrameBuffers.empty reserves nothing, clears to a no-op, and ensure_for encodes like new" {
     let a0 = std.perf.heap_allocs()
-    txc_empty_smoke()
+    empty_buffers()
     assert std.perf.heap_allocs() == a0
 
     let probe = ui.engine.FrameBuffers.empty()
@@ -103,31 +103,31 @@ test "txc FrameBuffers.empty reserves nothing, clears to a no-op, and ensure_for
     probe.clips.push(ui.engine.clip_rect(ui.Rect.zero()))
     assert std.perf.heap_allocs() > b7
 
-    let app = TxcApp {}
+    let app = BufferApp {}
     let w = ui.Scene.open<u64>(16, 240.0, 120.0)
     w.prefer(.Instant)
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
-    let _ = w.step_with(app, mut sh, ui.OutlineText {}, txc_app_draw)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, buffer_app_draw)
     let grown = ui.engine.FrameBuffers.empty()
     grown.ensure_for(w.slab.v.decl, w.slab.shown)
     let fresh = ui.engine.FrameBuffers.new()
     ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, ui.tokens.Theme.Dark, mut grown)
     ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, ui.tokens.Theme.Dark, mut fresh)
-    txc_same_frame(grown, fresh)
+    same_frame(grown, fresh)
 }
 
 @budget(max_heap_allocs: 0)
-priv fn txc_empty_view_styles(mut v: ui.View<u64>) -> (ui.StyleId, ui.StyleId, ui.StyleId) {
+priv fn empty_view_styles(mut v: ui.View<u64>) -> (ui.StyleId, ui.StyleId, ui.StyleId) {
     let plain = v.style(ui.Style {})
     let card = v.style(ui.Style { bg: .Some(ui.Theme.dark().surface), pad: ui.Insets.all(2.0) })
     let dup = v.style(ui.Style { bg: .Some(ui.Theme.dark().surface), pad: ui.Insets.all(2.0) })
     (plain, card, dup)
 }
 
-test "txc View.style interns cleanly on a View with no node and zero heap allocations" {
+test "View.style interns cleanly on a View with no node and zero heap allocations" {
     let v = ui.View.new<u64>(8, 100.0, 80.0)
     let a0 = std.perf.heap_allocs()
-    let (plain, card, dup) = txc_empty_view_styles(mut v)
+    let (plain, card, dup) = empty_view_styles(mut v)
     assert std.perf.heap_allocs() == a0
     assert plain == ui.StyleId.none() && card.is_some() && dup == card
     assert v.decl.len() == 0u64 && v.decl.styles.len() == 2u64
@@ -136,13 +136,13 @@ test "txc View.style interns cleanly on a View with no node and zero heap alloca
 
     v.begin()
     let a1 = std.perf.heap_allocs()
-    let (plain2, card2, dup2) = txc_empty_view_styles(mut v)
+    let (plain2, card2, dup2) = empty_view_styles(mut v)
     assert std.perf.heap_allocs() == a1
     assert plain2 == ui.StyleId.none() && card2 == card && dup2 == card2
     assert v.decl.len() == 0u64 && v.decl.styles.len() == 2u64
 }
 
-test "txc View.style deduplicates identical styles, applies pad and clip upfront, and keeps earlier slots stable" {
+test "View.style deduplicates identical styles, applies pad and clip upfront, and keeps earlier slots stable" {
     let v = ui.View.new<u64>(16, 200.0, 120.0)
     v.begin()
     let card_style = ui.Style { bg: .Some(ui.Theme.dark().surface), radius: 8.0 }
@@ -203,7 +203,7 @@ test "button_box uses default padding only when omitted in upfront style" {
     }
 }
 
-test "txc View.style sanitizes Insets sides, dedupes NaN pads across siblings, and allocates zero warm" {
+test "View.style sanitizes Insets sides, dedupes NaN pads across siblings, and allocates zero warm" {
     let zero: f32 = 0.0
     let nan: f32 = zero / zero
     let inf: f32 = 1.0 / zero

@@ -955,7 +955,7 @@ pub fn dispatch_host_event_with<A, Msg: std.Clone + std.Storable>(
     true
 }
 
-/// Legacy `ui.App` wrapper around `begin_host_dispatch`; returns `true` when `ev` mapped to an
+/// `ui.App` wrapper around `begin_host_dispatch`; returns `true` when `ev` mapped to an
 /// input dispatch.
 pub fn dispatch_host_event<A: ui.App<Msg>, Msg: std.Clone>(
     ev: ui.engine.HostEvent,

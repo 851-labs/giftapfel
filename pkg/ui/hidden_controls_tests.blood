@@ -1,6 +1,6 @@
 /// Tests for motion ghost revival, A11y visibility/occlusion,
 /// zero-alloc HostText live resize, and live-resize EV_TICK timer/display-link handoff.
-namespace ui.s_tier_motion_a11y_tests
+namespace ui.hidden_controls_tests
 
 pub const FRAME_NS: u64 = 16666667u64
 
@@ -27,7 +27,7 @@ priv fn ghost_app_on(mut s: GhostApp, move msg: GhostMsg, move cmds: ui.Cmds<Gho
     cmds
 }
 
-test "P0-4: a returning ghost survives a non-animating Viewport rebuild at full opacity with no exit Alpha track" {
+test "a returning ghost survives a non-animating Viewport rebuild at full opacity with no exit Alpha track" {
     let app = GhostApp { show: true }
     let w = ui.Scene.open<GhostMsg>(32, 200.0, 100.0)
     let shell = ui.FakeShell {}
@@ -118,7 +118,7 @@ priv fn a11y_app_on(mut s: A11yApp, move msg: A11yMsg, move cmds: ui.Cmds<A11yMs
     cmds
 }
 
-test "P0-5: A11y excludes faded, clipped-out and modal-occluded controls, clips partial bounds, and updates on paint fade" {
+test "A11y excludes faded, clipped-out and modal-occluded controls, clips partial bounds, and updates on paint fade" {
     let app = A11yApp {}
     let w = ui.Scene.open<A11yMsg>(64, 400.0, 300.0)
     let shell = ui.FakeShell {}
@@ -178,7 +178,7 @@ priv fn full_window_modal_app_on(mut s: FullWindowModalApp, move msg: A11yMsg, m
     cmds
 }
 
-test "Finding 4: a full-window modal culls background controls behind it without hiding its containing ancestors or its own Confirm button" {
+test "a full-window modal culls background controls behind it without hiding its containing ancestors or its own Confirm button" {
     let app = FullWindowModalApp { second_modal: false }
     let w = ui.Scene.open<A11yMsg>(32, 400.0, 300.0)
     let shell = ui.FakeShell {}
@@ -282,7 +282,7 @@ priv fn assert_no_orphan_a11y_roots(a: ui.engine.Access, root: ui.Id) {
     }
 }
 
-test "Re-review P1-3: full-window modal culls offscreen background Scroll and List descendants without orphan A11y roots while partial popovers keep offscreen scroll rows navigable" {
+test "full-window modal culls offscreen background Scroll and List descendants without orphan A11y roots while partial popovers keep offscreen scroll rows navigable" {
     let app = make_modal_scroll_app()
     let w = ui.Scene.open<A11yMsg>(64, 400.0, 300.0)
     w.prefer(.Instant)
@@ -358,7 +358,7 @@ priv fn empty_event() -> ui.engine.HostEvent {
     ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 }
 }
 
-test "P1-12b: live-resize relayout uses HostText metrics identical to Window.step_host" {
+test "live-resize relayout uses HostText metrics identical to Window.step_host" {
     provide { ui.WindowHost } {
         let sh = ui.Window.open(300.0, 160.0, "s-tier-live", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
         assert sh.is_open()
@@ -406,7 +406,7 @@ priv fn timed_app_on(mut s: TimedApp, move msg: TimerMsg, move cmds: ui.Cmds<Tim
     cmds
 }
 
-test "P1-13: live-resize EV_TICK yields to pending Cmds.after timers and idle flushes the display link inactive" {
+test "live-resize EV_TICK yields to pending Cmds.after timers and idle flushes the display link inactive" {
     provide { ui.WindowHost } {
         let app = TimedApp {}
         let w = ui.Scene.open<TimerMsg>(32, 200.0, 100.0)
@@ -454,7 +454,7 @@ priv fn responsive_pin_app_on(mut s: ResponsivePinApp, move msg: ResponsivePinMs
     cmds
 }
 
-test "Final P1-3: pinned Alpha -> 0 track retires when node hides on viewport resize and returns at alpha == 1.0 with zero leaked tracks" {
+test "pinned Alpha -> 0 track retires when node hides on viewport resize and returns at alpha == 1.0 with zero leaked tracks" {
     let app = ResponsivePinApp {}
     let w = ui.Scene.open<ResponsivePinMsg>(32, 240.0, 100.0)
     let shell = ui.FakeShell {}
@@ -495,13 +495,13 @@ test "Final P1-3: pinned Alpha -> 0 track retires when node hides on viewport re
 
 namespace ui.engine
 
-test "P1-12a: 100 warm poll_window calls reuse one LiveRelayoutBox with zero heap allocations" {
+test "100 warm poll_window calls reuse one LiveRelayoutBox with zero heap allocations" {
     provide { ui.WindowHost } {
         let sh = ui.Window.headless(ui.tokens.Theme.Dark)
         sh.core.handle = 42u64
-        let app = ui.s_tier_motion_a11y_tests.LiveTextApp {}
-        let w = ui.Scene.open<ui.s_tier_motion_a11y_tests.LiveMsg>(32, 200.0, 100.0)
-        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.s_tier_motion_a11y_tests.live_text_app_draw)
+        let app = ui.hidden_controls_tests.LiveTextApp {}
+        let w = ui.Scene.open<ui.hidden_controls_tests.LiveMsg>(32, 200.0, 100.0)
+        let _ = w.step_with(app, mut sh, ui.OutlineText {}, ui.hidden_controls_tests.live_text_app_draw)
         let ev_buf: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(1, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
         // Warm up the persistent live relayout slot.
         {

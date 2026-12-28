@@ -9,7 +9,7 @@
 /// - `Window.release_stale` modal-backdrop occlusion focus clearing (while preserving offscreen
 ///   scroll focus, partial-backdrop non-covered focus, and in-modal focus)
 /// - `Role.Dialog` (10) & `Role.Embed` (11), `View.describe_dialog`, and `View.surface` a11y
-namespace ui.wave_b2_tests
+namespace ui.surface_tests
 
 @derive(Eq, Copy)
 enum SurfaceMsg { Noop }

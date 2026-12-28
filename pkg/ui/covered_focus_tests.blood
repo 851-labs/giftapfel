@@ -1,4 +1,4 @@
-namespace ui.engine_v2_review_tests
+namespace ui.covered_focus_tests
 
 @derive(Copy)
 struct Hatch { last: u64 = 0 }

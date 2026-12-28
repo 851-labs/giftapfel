@@ -637,7 +637,7 @@ priv fn warm_step_and_dispatch_simple_field(
     }
 }
 
-test "P1-1: fallible *_with draws and callbacks preserve SimpleFieldBook undo history and rev" {
+test "fallible *_with draws and callbacks preserve SimpleFieldBook undo history and rev" {
     let w = ui.Scene.open<WithMsg>(64u64, 320.0, 160.0)
     let sh = ui.FakeShell {}
     let st = WithState {}
@@ -718,7 +718,7 @@ test "P1-1: fallible *_with draws and callbacks preserve SimpleFieldBook undo hi
     w.close()
 }
 
-test "P1-1b: warmed Scene.step_with and dispatch_with with a mounted View.field allocate zero heap bytes" {
+test "warmed Scene.step_with and dispatch_with with a mounted View.field allocate zero heap bytes" {
     let w = ui.Scene.open<WithMsg>(64u64, 320.0, 160.0)
     w.prefer(.Instant)
     let sh = ui.FakeShell {}
@@ -774,7 +774,7 @@ priv fn retire_app_on(mut s: RetireApp, move msg: RetireMsg, move cmds: ui.Cmds<
     cmds
 }
 
-test "P1-2: Cmds.retire wipes SimpleFieldBook entries on empty re-declare while revoke preserves undo" {
+test "Cmds.retire wipes SimpleFieldBook entries on empty re-declare while revoke preserves undo" {
     let w = ui.Scene.open<RetireMsg>(64u64, 320.0, 160.0)
     let sh = ui.Window.headless(.Dark)
     let app = RetireApp {}
@@ -922,7 +922,7 @@ priv fn sf_scope_app_on(mut s: SfScopeApp, move msg: SfOuterMsg, move cmds: ui.C
     cmds
 }
 
-test "P1-3: caught child-scope failure rolls back child SimpleField entries without disarming outer pruning" {
+test "caught child-scope failure rolls back child SimpleField entries without disarming outer pruning" {
     let w = ui.Scene.open<SfOuterMsg>(64u64, 320.0, 160.0)
     let sh = ui.Window.headless(.Dark)
     let app = SfScopeApp {}
@@ -994,7 +994,7 @@ test "P1-3: caught child-scope failure rolls back child SimpleField entries with
     pv.finish_build()
 }
 
-test "P1-4: direct edit_field .Select mirrors into ephemera after local Left while respecting busy state and empty Undo" {
+test "direct edit_field .Select mirrors into ephemera after local Left while respecting busy state and empty Undo" {
     let w = ui.Scene.open<SimpleMsg>(64u64, 360.0, 200.0)
     let sh = ui.Window.headless(.Dark)
     let app = SimpleApp { bare: "hello" }
@@ -1095,7 +1095,7 @@ priv fn swap_app_on(mut s: SwapApp, move msg: SwapMsg, move cmds: ui.Cmds<SwapMs
     cmds
 }
 
-test "P1-2b: ancestor role swap col->scroll rebinds owner_gen instead of purging SimpleFieldBook" {
+test "ancestor role swap col->scroll rebinds owner_gen instead of purging SimpleFieldBook" {
     let w = ui.Scene.open<SwapMsg>(64u64, 320.0, 160.0)
     let sh = ui.Window.headless(.Dark)
     let app = SwapApp {}
@@ -1173,7 +1173,7 @@ priv fn step_pair_reconcile_boom(mut w: ui.Scene<PairMsg>, st: PairState, mut sh
     })
 }
 
-test "P1-3b: aborted draws roll back external-value reconciliation and standalone View.begin clears journal" {
+test "aborted draws roll back external-value reconciliation and standalone View.begin clears journal" {
     let w = ui.Scene.open<WithMsg>(64u64, 320.0, 160.0)
     let sh = ui.FakeShell {}
     let st = WithState { val: "cat" }
@@ -1317,7 +1317,7 @@ priv fn draw_nested_wrap_fail(
     })
 }
 
-test "P1-4b: View.scope defers SimpleFieldScope and request_consumed commit until after wrap succeeds" {
+test "View.scope defers SimpleFieldScope and request_consumed commit until after wrap succeeds" {
     // (a) Ordinary draw: wrap failure rolls back child fields, fresh entry, reconciliation, and seen marks,
     // while keeping outer pruning armed.
     let v = ui.View.empty<WrapOuterMsg>(240.0, 120.0)
@@ -1434,7 +1434,7 @@ priv fn retire_dummy_hot(handle: u64) {
     }
 }
 
-test "R4-P1: unwinding *_with draw preserves SimpleFieldBook inline without touching std.hot slots" {
+test "unwinding *_with draw preserves SimpleFieldBook inline without touching std.hot slots" {
     let w = ui.Scene.open<WithMsg>(64u64, 320.0, 160.0)
     defer w.close()
     let sh = ui.FakeShell {}
@@ -1499,7 +1499,7 @@ test "R4-P1: unwinding *_with draw preserves SimpleFieldBook inline without touc
     retire_dummy_hot(check_h)
 }
 
-test "R4-P2: outer View.scope stays disarmed after caught inner probe wrap failure when outer wrap fails" {
+test "outer View.scope stays disarmed after caught inner probe wrap failure when outer wrap fails" {
     let vn = ui.View.empty<WrapOuterMsg>(240.0, 120.0)
     vn.begin()
     vn.scope("outer", |move m: WrapOuterMsg| -> WrapOuterMsg { move m }, |mut v| {

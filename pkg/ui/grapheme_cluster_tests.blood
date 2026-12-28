@@ -24,8 +24,8 @@ priv fn assert_parity(s: str) {
     assert std.perf.heap_allocs() == a0
 }
 
-/// Forces `txa_next_cluster` onto its > 23-byte slow path (via a 24-byte `a` + 12 combining marks
-/// prefix or a 25-byte family prefix) so `txa_gc` and `txa_joins` are differentially verified
+/// Forces `next_utf8_cluster` onto its > 23-byte slow path (via a 24-byte `a` + 12 combining marks
+/// prefix or a 25-byte family prefix) so `the class table` and `the join rule` are differentially verified
 /// against `std.text.next_grapheme` across every UAX #29 class.
 priv fn assert_slow_path_parity(suffix: str) {
     // Prefix: 1 + 12*2 = 25 bytes (single cluster of 'a' + 12 combining marks, > 23B SSO window).

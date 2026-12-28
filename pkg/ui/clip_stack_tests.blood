@@ -1,6 +1,6 @@
 /// Parity and allocation tests for the cached projection parent-clip stack,
 /// fixed-depth accessibility inner-clip stack, and O(n) indexed `Tracks.sweep`.
-namespace ui.wave2_perf_tests
+namespace ui.clip_stack_tests
 
 @budget(max_heap_allocs: 0)
 priv fn tracks_sweep_zero_alloc(mut t: ui.engine.Tracks, now_ns: u64) {

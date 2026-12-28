@@ -1,6 +1,5 @@
-/// HostText layout metrics, headless bit-identity, mixed-size baseline
-/// alignment, and UAX #29 extended-grapheme overlong-word splitting.
-namespace ui.txa_tests
+/// The metrics of a line of the system's text, rows aligned at the baseline, and words too long for a line, which split between grapheme clusters.
+namespace ui.host_line_tests
 
 @derive(Eq, Show, Copy)
 pub enum Msg { Go }
@@ -60,7 +59,7 @@ impl ui.engine.TextSystem for MetricText {
     }
 }
 
-test "txa headless HostText line and wrap Ink matches the pre-metrics formula bit-for-bit" {
+test "headless HostText line and wrap Ink matches the pre-metrics formula bit-for-bit" {
     provide { ui.WindowHost } {
         let ht = ui.engine.HostText { handle: 0u64, fallback_adv: 8.0 }
         let text = bytes_of("ab\ncd")
@@ -79,7 +78,7 @@ test "txa headless HostText line and wrap Ink matches the pre-metrics formula bi
     }
 }
 
-test "txa a handle whose host answers no metrics falls back to headless Ink without allocating" {
+test "a handle whose host answers no metrics falls back to headless Ink without allocating" {
     provide { ui.WindowHost } {
         let ht = ui.engine.HostText { handle: 42u64, fallback_adv: 8.0 }
         let font = ui.Font { scale: 13.0 / 11.0 }
@@ -94,7 +93,7 @@ test "txa a handle whose host answers no metrics falls back to headless Ink with
     }
 }
 
-test "txa slab baseline rows align mixed font sizes and empty labels keep metric boxes" {
+test "slab baseline rows align mixed font sizes and empty labels keep metric boxes" {
     provide { ui.WindowHost } {
         let w = ui.Scene.open<Msg>(64, 200.0, 200.0)
         let shell = ui.FakeShell {}
@@ -112,7 +111,7 @@ test "txa slab baseline rows align mixed font sizes and empty labels keep metric
     }
 }
 
-test "txa baseline rows align arbitrary mixed-size FontMetrics from the text system" {
+test "baseline rows align arbitrary mixed-size FontMetrics from the text system" {
     let w = ui.Scene.open<Msg>(64, 200.0, 200.0)
     let shell = ui.FakeShell {}
     let _ = w.step_with(MixedPage {}, mut shell, MetricText {}, mixed_page_draw)
@@ -126,7 +125,7 @@ test "txa baseline rows align arbitrary mixed-size FontMetrics from the text sys
     assert l.line[5] == 0.0 && l.base[5] == 23.0 && l.nat[5].h == 31.0
 }
 
-test "txa overlong words split on UAX #29 extended grapheme clusters" {
+test "overlong words split on UAX #29 extended grapheme clusters" {
     provide { ui.WindowHost } {
         let ht = ui.engine.HostText { handle: 0u64, fallback_adv: 8.0 }
         let font = ui.Font.body()

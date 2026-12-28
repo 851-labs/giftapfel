@@ -1,4 +1,4 @@
-/// Regression tests for macOS CADisplayLink targetTimestamp conversion and EV_TICK/EV_RESIZE
+/// The conversion of CADisplayLink.targetTimestamp and EV_TICK/EV_RESIZE
 /// frame-clock monotonicity in `pkg/ui/mac/shell_mac.m`.
 namespace ui.mac_display_link_tests
 

@@ -312,20 +312,20 @@ test "a stroke instance is 64 bytes, its window and ink f16, and its meta four u
     assert ui.engine.abi_metal_header().contains("struct StrokeInst {\n    float4 ctrl;\n    float4 end_w;\n    half4 arc;\n    half4 ink;\n    uint4 meta;\n};")
 }
 
-priv fn txc_milli(pt: f32) -> u16 {
+priv fn size_milli(pt: f32) -> u16 {
     ui.engine.text_run(ui.Rect.zero(), ui.Rect.zero(), 0u32, 0u32, pt, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8).size_milli
 }
 
-test "txc size_pt_to_milli keeps exact 1/16 pt precision with no bucketing" {
-    assert txc_milli(20.3) == 325u16
-    assert txc_milli(13.0) == 208u16
-    assert txc_milli(0.01) == 1u16
-    assert txc_milli(4095.9375) == 65535u16
+test "size_pt_to_milli keeps exact 1/16 pt precision with no bucketing" {
+    assert size_milli(20.3) == 325u16
+    assert size_milli(13.0) == 208u16
+    assert size_milli(0.01) == 1u16
+    assert size_milli(4095.9375) == 65535u16
     let zero: f32 = 0.0
     let nan: f32 = zero / zero
-    assert txc_milli(nan) == 0u16
-    assert txc_milli(-1.0) == 0u16
-    assert txc_milli(0.0) == 0u16
+    assert size_milli(nan) == 0u16
+    assert size_milli(-1.0) == 0u16
+    assert size_milli(0.0) == 0u16
     assert ui.engine.icon_run(ui.Rect.zero(), ui.Rect.zero(), 0u32, 0u32, 20.3, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8).size_milli == 325u16
 }
 
@@ -334,14 +334,14 @@ test "quads and images have one size in C" {
     assert h.contains("_Static_assert(sizeof(QuadInst) == 80, \"QuadInst: size\");") && h.contains("_Static_assert(sizeof(ImageInst) == 64, \"ImageInst: size\");")
 }
 
-test "txc exact sizes saturate at 65535 past 4095.9375 pt and never wrap to a 0-point face" {
-    assert txc_milli(4095.9375) == 65535u16
-    assert txc_milli(4096.0) == 65535u16
-    assert txc_milli(9999.0) == 65535u16
+test "exact sizes saturate at 65535 past 4095.9375 pt and never wrap to a 0-point face" {
+    assert size_milli(4095.9375) == 65535u16
+    assert size_milli(4096.0) == 65535u16
+    assert size_milli(9999.0) == 65535u16
     let zero: f32 = 0.0
     let pinf: f32 = 1.0 / zero
-    assert txc_milli(pinf) == 65535u16
-    assert txc_milli(0.0001) == 1u16
+    assert size_milli(pinf) == 65535u16
+    assert size_milli(0.0001) == 1u16
 }
 
 test "IconRun derives one 48-byte 16-aligned layout for C and Metal, and builds runs with 0 warm allocs" {
@@ -558,7 +558,7 @@ test "a corner bends like those of macOS" {
     for (x, y) in path { assert corner_edge(-x, -y, 10.0).abs() < 0.02 }
 }
 
-// ---- round 9: the GPU clip table must not fail open past 1,024 clips ----
+// ---- the GPU clip table must not fail open past 1,024 clips ----
 
 test "encode_gpu carries more than 1024 distinct canvas clips and never reindexes one to unclipped" {
     let decl = ui.engine.Decl.new(8u64)

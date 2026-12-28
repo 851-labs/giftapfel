@@ -1,9 +1,5 @@
-/// Pure, deterministic regression and contract tests for `pkg/ui`.
-///
-/// Covers `pkg/ui/window/caps.blood`, `pkg/ui/inspect/metrics.blood`, `Scene.reads_viewport` / `lint_viewport_read`,
-/// bulk `View.describe` / `describe_bytes` / `describe_u64`, and the Do-NOT-Break contracts from
-/// the UI plan not already exercised in `pkg/ui/contract_tests.blood` (strictly `needs {}`).
-namespace ui.phase0_contract_tests
+/// What a caller of the engine relies on: descriptions, metrics of fonts, icons, shapes, motion, fields, a replay that always ends the same, and the size of the structs.
+namespace ui.engine_api_tests
 
 @budget(max_heap_allocs: 0)
 priv fn describe_warm_zero_alloc(mut v: ui.View<u64>, long_val: str, raw: str) {
@@ -29,7 +25,7 @@ priv fn decl_slice_eq(bytes: Vec<u8>, at: u32, len: u32, want: str) -> bool {
 
 // --- 4. Bulk View.describe / describe_u64 ---
 
-test "phase0: bulk View.describe and describe_u64 copy exact bytes with 0 warm allocs" {
+test "bulk View.describe and describe_u64 copy exact bytes with 0 warm allocs" {
     let v = ui.View.new<u64>(16, 200.0, 100.0)
     let gen0 = v.edit_gen
     // Empty view is a no-op for all three variants.
@@ -126,7 +122,7 @@ priv fn contract_surface_app_draw(s: ContractSurfaceApp, mut v: ui.View<u64>) {
     })
 }
 
-test "phase0: injectable TextSystem, HostText.headless, FontMetrics, and resolved_base hold" {
+test "injectable TextSystem, HostText.headless, FontMetrics, and resolved_base hold" {
     let ht = ui.engine.HostText.headless()
     assert ht.handle == 0u64 && ht.fallback_adv > 0.0 && ht.fontset_rev == 0u64
 
@@ -155,7 +151,7 @@ test "phase0: injectable TextSystem, HostText.headless, FontMetrics, and resolve
     assert m1.w == m2.w && m1.h == 14.25
 }
 
-test "phase0: icons, paint_rect, shared, spring_size, tri, canvas, flags, and surface lifecycle" {
+test "icons, paint_rect, shared, spring_size, tri, canvas, flags, and surface lifecycle" {
     let sh = ui.FakeShell {}
     let app = ContractSurfaceApp { show_surface: true, surface_x: 0.0 }
     let w = ui.Scene.open<u64>(32, 320.0, 240.0)
@@ -223,7 +219,7 @@ priv fn anim_app_on(mut _s: AnimApp, move _msg: u64, move cmds: ui.Cmds<u64>) ->
     cmds
 }
 
-test "phase0: MotionPref.Full animates and Effect.Animate activates while Instant snaps" {
+test "MotionPref.Full animates and Effect.Animate activates while Instant snaps" {
     let sh = ui.FakeShell {}
     let app_full = AnimApp {}
     let wf = ui.Scene.open<u64>(16, 200.0, 100.0)
@@ -254,7 +250,7 @@ test "phase0: MotionPref.Full animates and Effect.Animate activates while Instan
     assert we.wants_frame()
 }
 
-test "phase0: TextField pure commit, preedit, selection, cut, and paste hold" {
+test "TextField pure commit, preedit, selection, cut, and paste hold" {
     let f = ui.TextField {}
     assert f.commit("hello", 1_000u64) == .Changed && f.value == "hello"
     f.select(1u64, 4u64)
@@ -293,7 +289,7 @@ priv fn run_warm_paint_and_rebuild(mut w: ui.Scene<u64>, mut app: WarmApp, mut s
     let kr = w.step_with(app, mut sh, ui.OutlineText {}, warm_app_draw)
 }
 
-test "phase0: warm paint and rebuild stay 0-alloc" {
+test "warm paint and rebuild stay 0-alloc" {
     let sh = ui.FakeShell {}
     let app = WarmApp {}
     let w = ui.Scene.open<u64>(16, 200.0, 120.0)
@@ -354,10 +350,10 @@ priv fn run_steps(picks: [u64]) -> (DstApp, ui.Id, u64, u64) {
     (app, w.eph.focus, w.a11y.curr.nodes.len(), hash)
 }
 
-test "phase0: 1000-step pure input replay is deterministic" {
+test "1000-step pure input replay is deterministic" {
     let saw_dispatch: bool = false
     let proof: verify.Proof<()> = verify.check(
-        name: "phase0_input_replay_deterministic",
+        name: "input_replay",
         seed: 0xC0FFEEu64,
         trials: 4u64,
         shrink_replays: 128u64,
@@ -387,7 +383,7 @@ test "phase0: 1000-step pure input replay is deterministic" {
 
 // --- 8. Struct size pins (Appendix A.2) ---
 
-test "phase0: core struct sizes remain pinned" {
+test "core struct sizes remain pinned" {
     assert std.mem.size_of<ui.Box>() == 64u64
     assert std.mem.size_of<ui.StyleId>() == 4u64
     assert std.mem.size_of<ui.ImeCursor>() == 32u64

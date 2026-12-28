@@ -1,4 +1,4 @@
-/// Focused tests for `Window.present_offscreen` and `Window.font_metrics` (plus `txa_host_reply`
+/// Focused tests for `Window.present_offscreen` and `Window.font_metrics` (plus `metrics_reply`
 /// validation): closed/headless behavior, parity with `Window.flush_offscreen` across frame kinds
 /// and `active` flags (without setting `PRESENT_SYNC_TX` or clearing pending onscreen submits),
 /// zero-allocation `font_metrics` decoding, and live headless host checks when available.
@@ -10,7 +10,7 @@ priv fn synthetic_window(handle: u64) -> ui.Window {
     sh
 }
 
-test "txa_host_reply accepts only four valid finite slots without heap allocation" {
+test "metrics_reply accepts only four valid finite slots without heap allocation" {
     let good: [f32; 4] = [12.5, 3.5, 2.0, 9.0]
     let tight: [f32; 4] = [10.0, 0.0, 0.0, 0.0]
     let short_slots: [f32; 3] = [12.5, 3.5, 2.0]
@@ -27,21 +27,21 @@ test "txa_host_reply accepts only four valid finite slots without heap allocatio
     let ninf_descent: [f32; 4] = [12.0, 0.0 - inf_val, 0.0, 9.0]
 
     let a0 = std.perf.heap_allocs()
-    assert txa_host_reply(4u64, good) == Option.Some(ui.FontMetrics { ascent: 12.5, descent: 3.5, leading: 2.0, cap_height: 9.0 })
-    assert txa_host_reply(4u64, tight) == Option.Some(ui.FontMetrics { ascent: 10.0, descent: 0.0, leading: 0.0, cap_height: 0.0 })
-    assert txa_host_reply(0u64, good) is Option.None
-    assert txa_host_reply(3u64, good) is Option.None
-    assert txa_host_reply(5u64, good) is Option.None
-    assert txa_host_reply(4u64, short_slots) is Option.None
-    assert txa_host_reply(4u64, zero_ascent) is Option.None
-    assert txa_host_reply(4u64, neg_ascent) is Option.None
-    assert txa_host_reply(4u64, neg_descent) is Option.None
-    assert txa_host_reply(4u64, neg_leading) is Option.None
-    assert txa_host_reply(4u64, neg_cap) is Option.None
-    assert txa_host_reply(4u64, nan_ascent) is Option.None
-    assert txa_host_reply(4u64, nan_leading) is Option.None
-    assert txa_host_reply(4u64, inf_cap) is Option.None
-    assert txa_host_reply(4u64, ninf_descent) is Option.None
+    assert metrics_reply(4u64, good) == Option.Some(ui.FontMetrics { ascent: 12.5, descent: 3.5, leading: 2.0, cap_height: 9.0 })
+    assert metrics_reply(4u64, tight) == Option.Some(ui.FontMetrics { ascent: 10.0, descent: 0.0, leading: 0.0, cap_height: 0.0 })
+    assert metrics_reply(0u64, good) is Option.None
+    assert metrics_reply(3u64, good) is Option.None
+    assert metrics_reply(5u64, good) is Option.None
+    assert metrics_reply(4u64, short_slots) is Option.None
+    assert metrics_reply(4u64, zero_ascent) is Option.None
+    assert metrics_reply(4u64, neg_ascent) is Option.None
+    assert metrics_reply(4u64, neg_descent) is Option.None
+    assert metrics_reply(4u64, neg_leading) is Option.None
+    assert metrics_reply(4u64, neg_cap) is Option.None
+    assert metrics_reply(4u64, nan_ascent) is Option.None
+    assert metrics_reply(4u64, nan_leading) is Option.None
+    assert metrics_reply(4u64, inf_cap) is Option.None
+    assert metrics_reply(4u64, ninf_descent) is Option.None
     assert std.perf.heap_allocs() == a0
 }
 

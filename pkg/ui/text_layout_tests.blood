@@ -1,5 +1,5 @@
-/// Layout and text metrics regression tests.
-namespace ui.s_tier_layout_tests
+/// Text in the layout: bold widths, padding, wrapping and baselines.
+namespace ui.text_layout_tests
 
 @derive(Copy)
 pub struct WideText {}
@@ -54,7 +54,7 @@ priv fn bold_app_draw(s: BoldApp, mut v: ui.View<u64>) {
     })
 }
 
-test "P0-2 theme-bold ink layout measures and emits FACE_BOLD with zero horizontal overflow" {
+test "theme-bold ink layout measures and emits FACE_BOLD with zero horizontal overflow" {
     provide { ui.WindowHost } {
         let sh = ui.Window.open(320.0, 80.0, "Stier Bold", .Dark, .Headless {})
         defer sh.close()
@@ -99,7 +99,7 @@ priv fn padding_app_draw(s: PaddingApp, mut v: ui.View<u64>) {
     })
 }
 
-test "P1-1 Kind.Text applies Style.pad in layout, wraps at inner width, and insets its GPU run" {
+test "Kind.Text applies Style.pad in layout, wraps at inner width, and insets its GPU run" {
     let w = ui.Scene.open<u64>(16, 100.0, 200.0)
     w.prefer(.Instant)
     let sh = ui.Window.headless(.Dark)
@@ -163,7 +163,7 @@ priv fn row_hug_app_draw(s: RowHugApp, mut v: ui.View<u64>) {
     })
 }
 
-test "P1-2 Hug text inside a flex Row wraps to the remaining width instead of overflowing" {
+test "Hug text inside a flex Row wraps to the remaining width instead of overflowing" {
     let w = ui.Scene.open<u64>(16, 120.0, 120.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(RowHugApp {}, mut sh, TallText {}, row_hug_app_draw)
@@ -191,7 +191,7 @@ priv fn baseline_nest_app_draw(s: BaselineNestApp, mut v: ui.View<u64>) {
     })
 }
 
-test "P1-3 centered Row reports its vertically offset first-child baseline to a Baseline parent" {
+test "centered Row reports its vertically offset first-child baseline to a Baseline parent" {
     let w = ui.Scene.open<u64>(16, 200.0, 200.0)
     let sh = ui.FakeShell {}
     let _ = w.step_with(BaselineNestApp {}, mut sh, ui.OutlineText {}, baseline_nest_app_draw)
@@ -237,7 +237,7 @@ priv fn fill_scroll_app_draw(s: FillScrollApp, mut v: ui.View<u64>) {
     })
 }
 
-test "P1-4 ScrollRange.most uses laid child heights for Len.Fill children with zero blank overshoot" {
+test "ScrollRange.most uses laid child heights for Len.Fill children with zero blank overshoot" {
     let w = ui.Scene.open<u64>(16, 200.0, 200.0)
     w.prefer(.Instant)
     let sh = ui.Window.headless(.Dark)
@@ -266,7 +266,7 @@ priv fn empty_app_draw(s: EmptyApp, mut v: ui.View<u64>) {
     })
 }
 
-test "P1-5 empty labels keep deterministic metrics with siblings without zero-length Custom probes" {
+test "empty labels keep deterministic metrics with siblings without zero-length Custom probes" {
     provide { ui.WindowHost } {
         let sh = ui.Window.headless(.Dark)
         let w = ui.Scene.open<u64>(16, 100.0, 100.0)

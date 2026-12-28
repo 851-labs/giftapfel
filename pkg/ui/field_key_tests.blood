@@ -1,4 +1,4 @@
-/// Regression tests for key precedence between focused editable single-line text fields
+/// Key precedence between focused editable single-line text fields
 /// (`View.text_field` and `View.field`), focus-owned `View.on_key` / `View.on_input`, and
 /// window or scope `View.key` shortcuts.
 namespace ui.engine

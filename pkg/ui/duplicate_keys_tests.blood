@@ -1,4 +1,4 @@
-namespace ui.round21_tests
+namespace ui.duplicate_keys_tests
 
 @derive(Eq, Show, Copy)
 pub enum DupMsg { Reorder, RemoveBoth, Solo }

@@ -63,7 +63,7 @@ test "the headless Mac host renders fonts, an uploaded image and moving strokes 
         let out = run([bin.clone(), "--headless-render", png.clone(), "--frames", "180"])?
         assert out.stdout.contains("keys=6 ") && out.stdout.contains("frames=180 ")
         assert out.stdout.contains("measure=ok icons=ok ") && out.stdout.contains("text_shift=ok -> ok")
-        assert out.stdout.contains("text_phase1: font_metrics=ok exact_size=ok tabular_colon=ok frame_cache=ok raster_scratch=ok")
+        assert out.stdout.contains("text_checks: font_metrics=ok exact_size=ok tabular_colon=ok frame_cache=ok raster_scratch=ok")
         assert out.status is std.sys.Exit.Code { code: 0 }
         let large_cmd = std.sys.command(bin)
         std.sys.arg(mut large_cmd, "--headless-render")

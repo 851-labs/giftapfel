@@ -873,12 +873,12 @@ priv fn exercise_wrap_cursor_zero_alloc() {
 
 @budget(max_heap_allocs: 0)
 priv fn exercise_host_text_window_ops_zero_alloc(sample: Vec<u8>) needs { ui.WindowHost } {
-    assert txa_fetch_metrics(0, BODY_SIZE_PT, ui.FACE_REGULAR) is .None
+    assert fetch_metrics(0, BODY_SIZE_PT, ui.FACE_REGULAR) is .None
     for bad_size in NON_FINITE_OR_NON_POSITIVE {
-        assert txa_fetch_metrics(UNREGISTERED_HOST_HANDLE, bad_size, ui.FACE_REGULAR) is .None
+        assert fetch_metrics(UNREGISTERED_HOST_HANDLE, bad_size, ui.FACE_REGULAR) is .None
     }
-    assert txa_fetch_metrics(UNREGISTERED_HOST_HANDLE, BODY_SIZE_PT, ui.FACE_REGULAR) is .None
-    assert txa_fetch_metrics(UNREGISTERED_HOST_HANDLE, 26.0, ui.FACE_BOLD) is .None
+    assert fetch_metrics(UNREGISTERED_HOST_HANDLE, BODY_SIZE_PT, ui.FACE_REGULAR) is .None
+    assert fetch_metrics(UNREGISTERED_HOST_HANDLE, 26.0, ui.FACE_BOLD) is .None
 
     let body = ui.Font.body()
     let bold_2x = ui.Font.sized(26.0, ui.FACE_BOLD)
@@ -957,11 +957,11 @@ priv fn exercise_live_host_text_zero_alloc(
 
     let body = ui.Font.body()
     assert live.font_metrics(BODY_SIZE_PT, ui.FACE_REGULAR) == expected_metrics
-    assert txa_fetch_metrics(handle, BODY_SIZE_PT, ui.FACE_REGULAR) == expected_metrics
+    assert fetch_metrics(handle, BODY_SIZE_PT, ui.FACE_REGULAR) == expected_metrics
 
     let expected_empty = match expected_metrics {
         .Some(metrics) => metrics.ink(0.0, 1)
-        .None => txa_fallback_ink(1.0, 0.0, 1)
+        .None => fallback_ink(1.0, 0.0, 1)
     }
     let expected_line = GlyphMetrics { w: expected_width, ..expected_empty }
     let wrap_width = expected_width + 10.0
@@ -1040,7 +1040,7 @@ test "WindowHost text methods and HostTextOps dispatch perform zero heap allocat
             let got = ui.WindowHost.font_metrics(
                 handle, BODY_SIZE_PT, ui.FACE_REGULAR.to_u64(), mut raw_slots,
             )
-            let expected_metrics = txa_host_reply(got, raw_slots)
+            let expected_metrics = metrics_reply(got, raw_slots)
             let sample_view = sample.view_of()
             let word = sample_view[0..HOST_SAMPLE_WORD_LEN.to_u64()]
             let raw_width = ui.WindowHost.measure_text(

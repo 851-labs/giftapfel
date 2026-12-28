@@ -1,4 +1,4 @@
-/// Regression tests for the 48-byte rounded-rect `ClipRect` ABI, conservative nested clip
+/// The 48-byte rounded-rect `ClipRect` ABI, conservative nested clip
 /// intersection, rounded-clip pointer hit-testing,
 /// and live headless Metal clipping.
 namespace ui.rounded_clip_tests
@@ -43,7 +43,7 @@ priv fn run_cmd(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fail
     std.sys.Process.run_status(cmd)?
 }
 
-test "rounded_clip_abi_nested_hit_and_metal" {
+test "nested rounded clips hold in layout, hit testing and Metal" {
     // 1. ClipRect ABI size/alignment (48 B, 16-aligned) + exact derived headers.
     assert std.mem.size_of<ui.engine.ClipRect>() == 48u64
     assert std.mem.align_of<ui.engine.ClipRect>() == 16u64

@@ -31,7 +31,7 @@ pub fn Window.host_text(sh: ui.Window) -> ui.engine.HostText {
 /// window), `size_pt` is not finite and positive, or the host returns a count other than
 /// `ui.FONT_METRICS_LEN` or any non-finite or invalid slot.
 pub fn Window.font_metrics(sh: ui.Window, size_pt: f32, face: u8) -> Option<ui.FontMetrics> needs { ui.WindowHost } {
-    ui.engine.txa_fetch_metrics(sh.core.host_handle(), size_pt, face)
+    ui.engine.fetch_metrics(sh.core.host_handle(), size_pt, face)
 }
 
 namespace ui.engine
@@ -39,14 +39,14 @@ namespace ui.engine
 /// Resolved per-call vertical metrics for a `HostText` layout pass: host-reported when the host
 /// answers `FONT_METRICS_LEN` valid slots, the deterministic fallback otherwise.
 @derive(Copy)
-priv struct TxaMetrics {
+priv struct LineMetrics {
     priv m: ui.FontMetrics
     priv host: bool
 }
 
 /// One `WindowHost.font_metrics` reply as metrics, or `None` when the count is not four or any
 /// slot is non-finite or invalid for layout.
-priv fn txa_host_reply(got: u64, slots: [f32]) -> Option<ui.FontMetrics> {
+priv fn metrics_reply(got: u64, slots: [f32]) -> Option<ui.FontMetrics> {
     if got == ui.FONT_METRICS_LEN && slots.len >= ui.FONT_METRICS_LEN {
         let m = ui.FontMetrics {
             ascent: slots[0u64],
@@ -74,13 +74,13 @@ pub layer HostTextProbe.Live: HostTextProbe needs { ui.WindowHost } {
     fn metrics(handle: u64, size_pt: f32, face: u8) -> Option<ui.FontMetrics> {
         let slots: [f32; 4] = [0.0; 4]
         let got = ui.WindowHost.font_metrics(handle, size_pt, face.to_u64(), mut slots)
-        txa_host_reply(got, slots)
+        metrics_reply(got, slots)
     }
 }
 
 /// Fetches vertical metrics for `face` at `size_pt` from a live host handle via `HostTextProbe`,
 /// returning `.None` when `handle == 0`, `size_pt` is not finite and positive, or the reply is unusable.
-priv fn txa_fetch_metrics_probe(handle: u64, size_pt: f32, face: u8) -> Option<ui.FontMetrics> needs { HostTextProbe } {
+priv fn fetch_metrics_probe(handle: u64, size_pt: f32, face: u8) -> Option<ui.FontMetrics> needs { HostTextProbe } {
     if handle == 0u64 || !(std.f32.is_finite(size_pt) && size_pt > 0.0) { return .None }
     if HostTextProbe.metrics(handle, size_pt, face) is .Some(m) && m.valid() {
         return .Some(m)
@@ -90,44 +90,44 @@ priv fn txa_fetch_metrics_probe(handle: u64, size_pt: f32, face: u8) -> Option<u
 
 /// Fetches vertical metrics for `face` at `size_pt` from a live host handle, returning `.None`
 /// when `handle == 0`, `size_pt` is not finite and positive, or the host reply is unusable.
-priv fn txa_fetch_metrics(handle: u64, size_pt: f32, face: u8) -> Option<ui.FontMetrics> needs { ui.WindowHost } {
-    provide { HostTextProbe.Live } { txa_fetch_metrics_probe(handle, size_pt, face) }
+priv fn fetch_metrics(handle: u64, size_pt: f32, face: u8) -> Option<ui.FontMetrics> needs { ui.WindowHost } {
+    provide { HostTextProbe.Live } { fetch_metrics_probe(handle, size_pt, face) }
 }
 
 /// Exactly one metrics lookup per `line`/`wrap`: ask the host once when there is a live handle
 /// and a positive finite point size, and fall back deterministically otherwise.
-priv fn txa_resolve_pt_probe(t: ui.engine.HostText, size_pt: f32, sc: f32, face: u8) -> TxaMetrics needs { HostTextProbe } {
-    if txa_fetch_metrics_probe(t.handle, size_pt, face) is .Some(value) {
-        return TxaMetrics { m: value, host: true }
+priv fn resolve_size_probe(t: ui.engine.HostText, size_pt: f32, sc: f32, face: u8) -> LineMetrics needs { HostTextProbe } {
+    if fetch_metrics_probe(t.handle, size_pt, face) is .Some(value) {
+        return LineMetrics { m: value, host: true }
     }
-    TxaMetrics { m: ui.FontMetrics.fallback(sc), host: false }
+    LineMetrics { m: ui.FontMetrics.fallback(sc), host: false }
 }
 
-priv fn txa_resolve_probe(t: ui.engine.HostText, font: ui.Font) -> TxaMetrics needs { HostTextProbe } {
-    txa_resolve_pt_probe(t, font.effective_pt(), font.effective_scale(), font.face)
+priv fn resolve_font_probe(t: ui.engine.HostText, font: ui.Font) -> LineMetrics needs { HostTextProbe } {
+    resolve_size_probe(t, font.effective_pt(), font.effective_scale(), font.face)
 }
 
 @inline(always)
-priv fn txa_fallback_line_h(sc: f32) -> f32 { 16.0 * sc }
+priv fn fallback_line_h(sc: f32) -> f32 { 16.0 * sc }
 
 /// Pre-metrics headless line box (`16 * sc` tall, baseline `12 * sc`), kept bit-for-bit for
 /// `handle == 0` and every unusable host reply.
-priv fn txa_fallback_ink(sc: f32, w: f32, lines: u64) -> ui.engine.GlyphMetrics {
+priv fn fallback_ink(sc: f32, w: f32, lines: u64) -> ui.engine.GlyphMetrics {
     let n = if lines == 0u64 { 1u64 } else { lines }
-    let line_h = txa_fallback_line_h(sc)
+    let line_h = fallback_line_h(sc)
     let h = if n == 1u64 { line_h } else { line_h * n.to_f32() }
     ui.engine.GlyphMetrics { w, h, base: 12.0 * sc, cap: 9.0 * sc }
 }
 
 /// `lines` of `w`-wide text from resolved metrics (real host metrics or the documented fallback).
-priv fn txa_ink(resolved: TxaMetrics, sc: f32, w: f32, lines: u64) -> ui.engine.GlyphMetrics {
-    if resolved.host { resolved.m.ink(w, lines) } else { txa_fallback_ink(sc, w, lines) }
+priv fn metrics_ink(resolved: LineMetrics, sc: f32, w: f32, lines: u64) -> ui.engine.GlyphMetrics {
+    if resolved.host { resolved.m.ink(w, lines) } else { fallback_ink(sc, w, lines) }
 }
 
 /// Decodes the valid UTF-8 scalar starting at `at` within `bytes[..limit]`: (scalar, length).
 /// Invalid, overlong, surrogate, or truncated sequences decode as `(U+FFFD, 1)`.
 /// Returns the `(U+FFFD, 0)` sentinel when `at >= limit`.
-priv fn txa_decode(bytes: [u8], at: u64, limit: u64) -> (u32, u64) {
+priv fn decode_scalar(bytes: [u8], at: u64, limit: u64) -> (u32, u64) {
     if at >= limit { return (65533u32, 0u64) }
     let b0: u8 = bytes[at]
     if b0 < 128u8 { return (b0.to_u32(), 1u64) }
@@ -173,7 +173,7 @@ pub fn next_utf8_cluster(bytes: [u8], at: u64, limit: u64) -> u64 {
 pub fn utf8_scalar(bytes: [u8], at: u64, limit: u64) -> (u32, u64) {
     let lim = if limit <= bytes.len { limit } else { bytes.len }
     if at >= lim { return (65533u32, 0u64) }
-    ui.engine.txa_decode(bytes, at, lim)
+    ui.engine.decode_scalar(bytes, at, lim)
 }
 
 /// Start of the UAX #29 extended grapheme cluster holding byte `at - 1` of `bytes[base..]`, the
@@ -687,17 +687,17 @@ priv fn wrap_cursor_next(
 pub fn HostText.line(t: ui.engine.HostText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics needs { ui.WindowHost } {
     provide { HostTextProbe.Live } {
         let mc = MeasureCtx { t, size_pt: font.effective_pt(), sc: font.effective_scale(), face: font.measure_key() }
-        let resolved = txa_resolve_probe(t, font)
+        let resolved = resolve_font_probe(t, font)
         let from = at.to_u64()
         let (w, _) = host_measure_span_checked(mc, bytes.view_of(), from, from + len.to_u64())
-        font.set_lines(txa_ink(resolved, mc.sc, w, 1u64), 1u64)
+        font.set_lines(metrics_ink(resolved, mc.sc, w, 1u64), 1u64)
     }
 }
 
 /// Measures `len` bytes of `bytes` from `at` in `font`, wrapped to `width`, via `HostTextProbe`.
 pub fn HostText.wrap_with(t: ui.engine.HostText, font: ui.Font, bytes: [u8], at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics needs { ui.engine.HostTextProbe } {
     let mc = MeasureCtx { t, size_pt: font.effective_pt(), sc: font.effective_scale(), face: font.measure_key() }
-    let resolved = txa_resolve_pt_probe(t, mc.size_pt, mc.sc, font.face)
+    let resolved = resolve_size_probe(t, mc.size_pt, mc.sc, font.face)
     let n = bytes.len()
     let lo = if at.to_u64() <= n { at.to_u64() } else { n }
     let raw_hi = lo + len.to_u64()
@@ -710,7 +710,7 @@ pub fn HostText.wrap_with(t: ui.engine.HostText, font: ui.Font, bytes: [u8], at:
         if line.2 > widest { widest = line.2 }
         lines = lines + 1u64
     }
-    font.set_lines(txa_ink(resolved, mc.sc, widest, lines), lines)
+    font.set_lines(metrics_ink(resolved, mc.sc, widest, lines), lines)
 }
 
 /// Measures `len` bytes of `bytes` from `at` in `font`, wrapped to `width`, via `WindowHost`.
@@ -723,7 +723,7 @@ pub fn HostText.wrap(t: ui.engine.HostText, font: ui.Font, bytes: Vec<u8>, at: u
 /// Empty-line vertical metrics for `font` via `WindowHost`.
 pub fn HostText.empty(t: ui.engine.HostText, font: ui.Font) -> ui.engine.GlyphMetrics needs { ui.WindowHost } {
     provide { HostTextProbe.Live } {
-        font.set_lines(txa_ink(txa_resolve_probe(t, font), font.effective_scale(), 0.0, 1u64), 1u64)
+        font.set_lines(metrics_ink(resolve_font_probe(t, font), font.effective_scale(), 0.0, 1u64), 1u64)
     }
 }
 

@@ -1,4 +1,4 @@
-namespace ui.engine_v2_tests
+namespace ui.stale_input_tests
 
 enum FormMsg { InsertSpacer, Edit { change: ui.FieldChange }, Lock, Remove }
 
