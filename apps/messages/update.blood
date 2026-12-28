@@ -72,6 +72,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Draft(m) => {
             let i = s.open
+            s.picked_in = 0
             let out = c.scope(Msg.Draft) { mut c => s.chats[i].draft.on(move m, mut c) }
             if out is .Submit {
                 let words = s.chats[i].draft.shown().trim().clone()
@@ -88,7 +89,10 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             }
             let _ = c.scope({ (move m: ui.AreaMsg) -> Msg => .Words(id, move m) }) { mut c => s.picked.on(move m, mut c) }
         }
-        .Write => c.focus(draft_id())
+        .Write => {
+            s.picked_in = 0
+            c.focus(draft_id())
+        }
         .Put(text) => {
             let i = s.open
             let words = "${s.chats[i].draft.shown()}$text"

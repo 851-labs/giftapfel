@@ -14,7 +14,8 @@ fn State.found(s: State, pinned: bool) -> Vec<u64> {
     let all: Vec<u64> = []
     for i in 0..s.chats.len() {
         let c = s.chats[i]
-        if c.pinned != pinned { continue }
+        // What is looked for shows as one list.
+        if want.is_empty() && c.pinned != pinned || !want.is_empty() && pinned { continue }
         if s.unread_only && !c.unread { continue }
         if !want.is_empty() && !std.text.lower(c.name).contains(want) && !std.text.lower(c.preview()).contains(want) { continue }
         // Pinned ones keep their places.

@@ -45,7 +45,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         { mut v, w =>
             draw_transcript(s, mut v, w)
             // The name hangs out of the toolbar, so what is under it is blurred a little further down.
-            giftapfel.soft_blur(mut v, "under the bar", giftapfel.BAR, 32.0, v.spring("under the bar", if scrolled { 1.0 } else { 0.0 }, motion.SWIFT))
+            giftapfel.soft_blur(mut v, "under the bar", giftapfel.BAR, 32.0, v.spring("under the bar", if scrolled { 1.0 } else { 0.0 }, motion.SWIFT), .Some(v.look().colors.text_background))
             draw_compose(s, mut v, w)
         }
         { mut v, l, r => draw_toolbar(s, l, r, mut v) }

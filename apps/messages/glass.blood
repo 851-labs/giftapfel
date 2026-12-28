@@ -1,8 +1,8 @@
 /// Pieces of glass that aren't as tall as those of a toolbar.
 namespace messages
 
-/// A round button of glass, `side` across, with one symbol, or with the grin of the emoji button if that is empty.
-fn round_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, x: f32, y: f32, side: f32, points: f32, move msg: Msg) {
+/// A round button of glass that opens a menu, by `msg` and `again`, which are the same, `side` across, with one symbol, or with the grin of the emoji button if that is empty.
+fn round_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, x: f32, y: f32, side: f32, points: f32, move msg: Msg, move again: Msg) {
     let look = v.look()
     let ink = giftapfel.glass_ink(look)
     kit.place(mut v, key, ui.Rect.new(x, y, side, side)) { mut v =>
@@ -18,6 +18,7 @@ fn round_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, x: f32, 
         v.decorative()
         v.end(move g)
         v.on_click(move msg)
+        v.opens_menu(.PullDown, move again)
         v.describe_role(.Button)
         v.describe_name(label)
         v.keep_focus()

@@ -31,10 +31,8 @@ fn draw_compose(s: State, mut v: ui.View<Msg>, w: f32) {
     let h = s.field_h(mut v, w)
     let (fw, bottom) = (field_w(w), v.height() - EDGE)
     let buttons = bottom - BUTTON
-    round_button(mut v, "plus", "Add", "plus", EDGE, buttons, BUTTON, 14.0, .Plus)
-    v.opens_menu(.PullDown, .Plus)
-    round_button(mut v, "emoji", "Emoji", "", w - EDGE - BUTTON, buttons, BUTTON, 15.0, .Emoji)
-    v.opens_menu(.PullDown, .Emoji)
+    round_button(mut v, "plus", "Add", "plus", EDGE, buttons, BUTTON, 14.0, .Plus, .Plus)
+    round_button(mut v, "emoji", "Emoji", "", w - EDGE - BUTTON, buttons, BUTTON, 15.0, .Emoji, .Emoji)
 
     kit.place(mut v, "field", ui.Rect.new(FIELD_X, bottom - h, fw, h)) { mut v =>
         v.native_glass("glass", ui.NativeGlass { radius: FIELD_H / 2.0 }, .Fill, .Fill)

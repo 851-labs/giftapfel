@@ -70,10 +70,6 @@ fn draw_transcript(s: State, mut v: ui.View<Msg>, w: f32) {
     v.end(move page)
     v.end(move list)
     v.describe_name("Messages with ${c.name}")
-    if s.roll.knob(ui.Rect.new(0.0, giftapfel.BAR, w, view - giftapfel.BAR - under + EDGE), laid.h, at, now, v.scrollers_take_room) is .Some(k) {
-        s.roll.draw_knob(mut v, k, p, { (m: kit.scroll.HeldMsg) -> Msg => .Roll(m) })
-    }
-    v.end(move box)
     v.on_input { move e =>
         match s.roll.input(e) {
             .Some(.Send(m)) => .Send(.Roll(m))
@@ -81,6 +77,10 @@ fn draw_transcript(s: State, mut v: ui.View<Msg>, w: f32) {
             _ => .Pass
         }
     }
+    if s.roll.knob(ui.Rect.new(0.0, giftapfel.BAR, w, view - giftapfel.BAR - under + EDGE), laid.h, at, now, v.scrollers_take_room) is .Some(k) {
+        s.roll.draw_knob(mut v, k, p, { (m: kit.scroll.HeldMsg) -> Msg => .Roll(m) })
+    }
+    v.end(move box)
 }
 
 priv fn State.draw_note(s: State, mut v: ui.View<Msg>, c: Chat, one: Placed, at: f32, view: f32, w: f32) {
@@ -101,34 +101,36 @@ priv fn State.draw_note(s: State, mut v: ui.View<Msg>, c: Chat, one: Placed, at:
     let coming = along(note.born, now)
     // Ours leave the field where their words were typed.
     if mine && coming != 1.0 { r.x = r.x + (FIELD_X - r.x) * (1.0 - coming) }
-    let fill: Fill = if !mine { .Gray } else if c.sms { .Green } else { .Blue }
+    let gray_body = !mine || note.body is .Link { .. }
+    let fill: Fill = if gray_body { .Gray } else if c.sms { .Green } else { .Blue }
     let shape = Shape { r, mine, tail: one.line.tail, above: 0.0 - at, tall: view, dark: look.dark, fill }
     let fresh = ui.Style {
         opacity: if mine || note.born == 0 { 1.0 } else { ui.clamp01(coming * 1.6) }, blocks_input: false
     }
     let own = v.open_stack("own", ui.Box { h: .Fill, style: v.style(fresh) })
+    let bubble = match note.body { .Text(_) => !one.large, .Photo { .. } => false, .Link { .. } => true }
+    if bubble { shape.draw(mut v, "bubble") }
+    // The menu belongs to the bubble alone: what is around it is the transcript's.
+    let hold = kit.open_at(mut v, "place", r.x, r.y)
+    let place = v.open_stack("on", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) })
     match note.body {
         .Text(text) => {
-            if !one.large { shape.draw(mut v, "bubble") }
             let (font, line_h) = note_font(one.large)
-            let (x, y) = if one.large { (r.x, r.y) } else { (r.x + PAD_X, r.y + PAD_Y) }
+            let (x, y): (f32, f32) = if one.large { (0.0, 0.0) } else { (PAD_X, PAD_Y) }
             s.draw_words(mut v, note.id, text, one.flow, x, y, font, line_h, if one.large { .Gray } else { fill }, look)
         }
         .Photo { name, .. } => {
             let side = if !one.line.tail { "none" } else if mine { "right" } else { "left" }
-            kit.place(mut v, "photo", ui.Rect.new(r.x, r.y, r.w, r.h + 6.0)) { mut v =>
-                v.picture("picture", ui.Size { w: r.w, h: r.h + 6.0 }, ui.Picture { name: "messages:$name:$side:${r.w}" }, ui.StyleId.none())
-            }
+            v.picture("picture", ui.Size { w: r.w, h: r.h + 6.0 }, ui.Picture { name: "messages:$name:$side:${r.w}" }, ui.StyleId.none())
             v.describe_role(.Image)
             v.describe_name("Photo")
         }
-        .Link { title, host, photo } => {
-            Shape { fill: .Gray, ..shape }.draw(mut v, "bubble")
-            draw_link(mut v, r, title, host, photo, look)
-        }
+        .Link { title, host, photo } => draw_link(mut v, ui.Rect.new(0.0, 0.0, r.w, r.h), title, host, photo, look)
     }
-    v.end(move own)
+    v.end(move place)
     v.on_menu(.Menu(note.id))
+    v.end(move hold)
+    v.end(move own)
     if note.tap is .Some(t) { draw_tap(mut v, "tap", t, r, mine, look.dark, look.colors.text_background) }
     if one.status && !(note.sent is .Sending) {
         let words = if note.sent is .Read { "Read" } else { "Delivered" }
