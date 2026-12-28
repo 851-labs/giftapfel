@@ -667,6 +667,9 @@ pub struct Decl {
     paint_texts: Vec<ui.engine.PaintTextAt> = []
     /// What the focused node is in, for `View.focus_within`.
     focus_trail: Vec<ui.Id> = []
+    /// What `View.room_of` asked for, and what `Scene` found.
+    asks: Vec<ui.Id> = []
+    rooms: Vec<ui.engine.Room> = []
     pointer_x: f32 = -1.0
     pointer_y: f32 = -1.0
     /// Editors the app draws itself, from `View.text_input`.
@@ -852,6 +855,7 @@ pub fn Decl.clear(mut d: ui.engine.Decl) {
     d.tracks.clear()
     d.lists.clear()
     d.shares.clear()
+    d.asks.clear()
     d.marks.clear()
     d.paints.clear()
     d.paint_texts.clear()

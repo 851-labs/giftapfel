@@ -1,17 +1,17 @@
 /// What is left of a text that doesn't fit.
-namespace kit.shorten_tests
+namespace ui.shorten_tests
 
-struct Try { text: str, w: f32, cut: kit.Cut }
+struct Try { text: str, w: f32, cut: ui.Cut }
 
 fn draw(t: Try, mut v: ui.View<u64>) {
-    let words = kit.shorten(mut v, t.text, kit.Text.Body.font(), t.w, t.cut)
+    let words = ui.shorten(mut v, t.text, ui.Font.sized(13.0, ui.FACE_REGULAR), t.w, t.cut)
     v.col("page", ui.Box { h: .Fill }) { mut v =>
-        v.text_box("words", words, .Fill, .Hug, v.style(ui.Style { font: kit.Text.Body.font() }))
+        v.text_box("words", words, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(13.0, ui.FACE_REGULAR) }))
         v.describe(ui.READ_ONLY, words)
     }
 }
 
-fn shown(text: str, w: f32, cut: kit.Cut) -> str {
+fn shown(text: str, w: f32, cut: ui.Cut) -> str {
     let scene = ui.Scene.open<u64>(64, 400.0, 100.0)
     let sh = ui.FakeShell {}
     let t = Try { text: text.clone(), w, cut }
@@ -38,7 +38,7 @@ test "Both ends of a path stay" {
 test "A letter of several parts is never split" {
     let family = "👨‍👩‍👧‍👦"
     for w in 10..120 {
-        for cut in [kit.Cut.End, kit.Cut.Middle] {
+        for cut in [ui.Cut.End, ui.Cut.Middle] {
             let left = shown(
                 "$family$family$family$family$family$family", w.to_f32(), cut
             ).replace("…", "").replace(family, "")

@@ -84,7 +84,7 @@ priv fn draw_pins(s: State, mut v: ui.View<Msg>, all: Vec<u64>, w: f32, look: ui
             face(mut v, "face", c.face(), 10.0, 10.0, head, true)
             let font = ui.Font.sized(11.0, ui.FACE_REGULAR)
             let short = if c.is_group() { c.name.clone() } else { first_name(c.people[0]) }
-            let name = kit.shorten(mut v, short, font, cell - 4.0 - if c.unread { 13.0 } else { 0.0 }, .End)
+            let name = ui.shorten(mut v, short, font, cell - 4.0 - if c.unread { 13.0 } else { 0.0 }, .End)
             let wide = v.measure_text(name, font)
             let left = ((cell - wide + if c.unread { 13.0 } else { 0.0 }) / 2.0 * 2.0).round() / 2.0
             kit.place_text(mut v, "name", name, ui.Rect.new(left, 10.0 + head + 6.0, wide + 2.0, 14.0), font, if chosen { ink } else { quiet })
@@ -114,7 +114,7 @@ priv fn draw_row(s: State, mut v: ui.View<Msg>, i: u64, w: f32, line: bool, look
         let time = row_words(c.last())
         let tw = v.measure_text(time, plain)
         kit.place_text(mut v, "time", time, ui.Rect.new(end - tw, 17.5, tw + 1.0, 15.0), plain, quiet)
-        let name = kit.shorten(mut v, c.name, bold, end - tw - 8.0 - 64.0, .End)
+        let name = ui.shorten(mut v, c.name, bold, end - tw - 8.0 - 64.0, .End)
         kit.place_text(mut v, "name", name, ui.Rect.new(64.0, 16.5, end - tw - 70.0, 16.0), bold, if chosen { ink } else { ink.with_alpha(1.0) })
         draw_preview(mut v, c, ui.Rect.new(64.0, 33.5, end - 64.0, 30.0), plain, quiet)
         if c.quiet {
@@ -144,6 +144,6 @@ priv fn draw_preview<M>(mut v: ui.View<M>, c: Chat, r: ui.Rect, font: ui.Font, i
     let first = flow.lines[0]
     kit.place_text(mut v, "first", text[first.start..first.end], ui.Rect.new(r.x, r.y, r.w + 2.0, 15.0), font, ink)
     if flow.lines.len() < 2 { return }
-    let rest = kit.shorten(mut v, text[flow.lines[1].start..].clone(), font, r.w - if c.quiet { 20.0 } else { 0.0 }, .End)
+    let rest = ui.shorten(mut v, text[flow.lines[1].start..].clone(), font, r.w - if c.quiet { 20.0 } else { 0.0 }, .End)
     kit.place_text(mut v, "second", rest, ui.Rect.new(r.x, r.y + 15.0, r.w + 2.0, 15.0), font, ink)
 }

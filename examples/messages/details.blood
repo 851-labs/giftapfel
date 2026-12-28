@@ -114,7 +114,7 @@ fn draw_details(s: State, mut v: ui.View<Msg>, w: f32) {
         v.stack("who", ui.Box { h: .Fixed(201.5) }) { mut v =>
             face(mut v, "face", c.face(), (w - LARGE_FACE) / 2.0, 26.0, LARGE_FACE)
             let font = ui.Font.aligned(22.0, ui.FACE_BOLD, .Center)
-            let name = kit.shorten(mut v, c.name, font, room, .End)
+            let name = ui.shorten(mut v, c.name, font, room, .End)
             kit.place_text(mut v, "name", name, ui.Rect.new(EDGE_X, 88.0, room, 26.0), font, colors.label)
             let buttons: [(str, str); 4] = [("Call", "phone.fill"), ("FaceTime", "video.fill"), ("Mail", "envelope.fill"), ("Share Screen", "rectangle.fill.on.rectangle.fill")]
             for k in 0..buttons.len {

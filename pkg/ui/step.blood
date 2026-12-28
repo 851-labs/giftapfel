@@ -149,6 +149,8 @@ pub struct Scene<Msg> {
     slab: ui.engine.Frame<Msg>
     eph: ui.engine.Ephemera
     motion: ui.engine.Tracks
+    /// How wide the nodes are that `View.room_of` asked about.
+    rooms: Vec<ui.engine.Room> = []
     /// Motion clock driven by `Input.Tick` and anchored by `Scene.rebase_clock` for app-owned
     /// `ui.motion` tracks; `motion`, `Cmds.after` timers, and scroll still sample `now_ns`.
     priv clock: ui.motion.Clock = ui.motion.Clock.new(0)
@@ -584,7 +586,7 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
     let measure_dropped = w.staged_measure_dropped
     w.staged_measure_dropped = false
     if w.staged && !measure_dropped && w.draft.now_ns == w.now_ns && w.draft.vw == w.slab.v.vw && w.draft.vh == w.slab.v.vh
-        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && w.draft.menu_owner == w.menus.owner && w.draft.drop_owner == w.drops.over && !w.draft.touch_stale(w.eph)
+        && (!w.draft.reads_hover || w.draft.hovered == w.eph.hover) && w.draft.menu_owner == w.menus.owner && w.draft.drop_owner == w.drops.over && w.draft.decl.rooms == w.rooms && !w.draft.touch_stale(w.eph)
         && !w.draft.measure_stale() && !(w.draft.springs.moving && w.draft.springs.pref != w.motion.pref) {
         swap_draw_target(mut w)
         w.staged = false
@@ -611,6 +613,7 @@ priv fn prepare_build_view<Msg>(mut w: Scene<Msg>) -> bool {
         w.slab.v.menu_owner = w.menus.owner
         w.slab.v.drop_owner = w.drops.over
         w.slab.v.decl.focus_trail = move trail
+        ui.engine.copy_rooms(w.rooms, mut w.slab.v.decl.rooms)
         w.slab.v.decl.pointer_x = w.eph.pointer_x
         w.slab.v.decl.pointer_y = w.eph.pointer_y
         true
@@ -676,6 +679,7 @@ fn begin_draft<Msg>(mut w: Scene<Msg>) {
     w.draft.menu_owner = w.menus.owner
     w.draft.drop_owner = w.drops.over
     ui.fill_trail(w.slab.v.decl, w.eph.focus, mut w.draft.decl.focus_trail)
+    ui.engine.copy_rooms(w.rooms, mut w.draft.decl.rooms)
     w.draft.decl.pointer_x = w.eph.pointer_x
     w.draft.decl.pointer_y = w.eph.pointer_y
     w.draft.scrollers_take_room = w.eph.legacy_bars
@@ -802,6 +806,7 @@ priv fn begin_probe_draw<Msg>(mut w: Scene<Msg>, target: ui.Id, include_self: bo
     w.draft.menu_owner = w.menus.owner
     w.draft.drop_owner = w.drops.over
     ui.fill_trail(w.slab.v.decl, w.eph.focus, mut w.draft.decl.focus_trail)
+    ui.engine.copy_rooms(w.rooms, mut w.draft.decl.rooms)
     w.draft.decl.pointer_x = w.eph.pointer_x
     w.draft.decl.pointer_y = w.eph.pointer_y
     w.draft.scrollers_take_room = w.eph.legacy_bars
@@ -1508,6 +1513,7 @@ priv fn Scene.step_finish_ops<Msg, S: ui.engine.Backend, T: ui.engine.TextSystem
         w.slab.ran.push(ui.engine.Phase.Present)
         w.motion.sweep(w.now_ns)
         w.shown_ns = w.now_ns
+        w.refresh_rooms()
     }
     send_told(mut w)
     w.frames = w.frames + 1

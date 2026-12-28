@@ -195,7 +195,7 @@ priv fn draw_link<M>(mut v: ui.View<M>, r: ui.Rect, title: str, host: str, photo
         v.picture("picture", ui.Size { w: r.w, h: LINK_PHOTO }, ui.Picture { name: "messages:$photo:whole:${r.w}" }, ui.StyleId.none())
     }
     let bold = ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
-    let words = kit.shorten(mut v, title, bold, r.w - PAD_X * 2.0, .End)
+    let words = ui.shorten(mut v, title, bold, r.w - PAD_X * 2.0, .End)
     kit.place_text(mut v, "title", words, ui.Rect.new(r.x + PAD_X, r.y + LINK_PHOTO + 8.0, r.w - PAD_X * 2.0 + 2.0, 16.0), bold, look.colors.label)
     let plain = ui.Font.sized(11.0, ui.FACE_REGULAR)
     kit.place_text(mut v, "host", host, ui.Rect.new(r.x + PAD_X, r.y + LINK_PHOTO + 25.0, r.w - PAD_X * 2.0, 14.0), plain, look.colors.secondary_label)

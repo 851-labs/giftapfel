@@ -10,7 +10,7 @@ fn put<M>(mut v: ui.View<M>, key: str, text: str, r: ui.Rect, size: f32, face: u
 }
 /// One line, with an ellipsis when it doesn't fit.
 fn put_short<M>(mut v: ui.View<M>, key: str, text: str, r: ui.Rect, size: f32, face: u8, ink: ui.Color) {
-    let short = kit.shorten(mut v, text, ui.Font.sized(size, face), r.w, .End)
+    let short = ui.shorten(mut v, text, ui.Font.sized(size, face), r.w, .End)
     // The last letter may lean out of its measure.
     put(mut v, key, short, ui.Rect.new(r.x, r.y, r.w + 2.0, r.h), size, face, ink)
 }

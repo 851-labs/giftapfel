@@ -56,11 +56,11 @@ priv fn draw_row(mut v: ui.View<Msg>, t: Talk, chosen: bool, w: f32, look: ui.Lo
         let lines = if t.preview.is_empty() { 0 } else { std.num.min(2, flow.lines.len()) }
         let tall = 16.0 + if lines > 0 { 1.5 + lines.to_f32() * 13.0 } else { 0.0 }
         let y = ((ROW - tall) / 2.0 * 2.0).round() / 2.0
-        kit.place_text(mut v, "title", kit.shorten(mut v, t.title, bold, room, .End), ui.Rect.new(8.0, y, room + 2.0, 16.0), bold, ink)
+        kit.place_text(mut v, "title", ui.shorten(mut v, t.title, bold, room, .End), ui.Rect.new(8.0, y, room + 2.0, 16.0), bold, ink)
         for k in 0..lines {
             let l = flow.lines[k]
             // The second line ends in an ellipsis where there is more.
-            let words = if k == 1 { kit.shorten(mut v, t.preview[l.start..].clone(), plain, room, .End) } else { t.preview[l.start..l.end].clone() }
+            let words = if k == 1 { ui.shorten(mut v, t.preview[l.start..].clone(), plain, room, .End) } else { t.preview[l.start..l.end].clone() }
             kit.place_text(mut v, "line $k", words, ui.Rect.new(8.0, y + 17.5 + k.to_f32() * 13.0, room + 2.0, 13.5), plain, quiet)
         }
         if t.sign is .Some(sign) { draw_sign(mut v, sign, wide - 8.0 - PICTURE, (ROW - PICTURE) / 2.0) }

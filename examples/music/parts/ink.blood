@@ -53,12 +53,12 @@ fn bold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_BOLD) }
 
 /// One line of words in `w` points, with an ellipsis if they don't fit.
 fn line(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color, w: f32) {
-    let words = kit.shorten(mut v, text, font, w, .End)
+    let words = ui.shorten(mut v, text, font, w, .End)
     v.text_box(key, words, .Fixed(w), .Hug, v.style(ui.Style { font, color: .Some(color) }))
 }
 /// The same, at the right end or in the middle of `w`.
 fn line_at(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color, w: f32, align: ui.TextAlign) {
-    let words = kit.shorten(mut v, text, font, w, .End)
+    let words = ui.shorten(mut v, text, font, w, .End)
     v.text_box(key, words, .Fixed(w), .Hug, v.style(ui.Style { font, color: .Some(color), text_align: .Some(align) }))
 }
 

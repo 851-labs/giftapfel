@@ -1,5 +1,5 @@
 /// Text that doesn't fit, with an ellipsis where some of it is left out.
-namespace kit
+namespace ui
 
 /// What `shorten` leaves out. Both ends of a path say more than its start.
 @derive(Copy, Eq, Show) pub enum Cut { End, Middle }
@@ -27,13 +27,6 @@ pub fn shorten<Msg>(mut v: ui.View<Msg>, text: str, font: ui.Font, w: f32, cut: 
         words = kept.words(text)
     }
     move words
-}
-
-/// How much of a name comes before its ending: 5 of "notes.txt". ".gitignore" is all name.
-fn stem(name: str) -> u64 {
-    let at: u64 = 0
-    for i in 1..name.len() { if name.byte(i) == '.' { at = i } }
-    if at == 0 { name.len() } else { at }
 }
 
 /// The bytes that stay: up to `head`, and from `tail`.

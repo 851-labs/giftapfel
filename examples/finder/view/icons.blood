@@ -67,7 +67,7 @@ priv fn icon_cell(s: State, id: u64, x: f32, y: f32, w: f32, h: f32, front: bool
         let room = w - 8.0 - if dots > 0 { 12.0 } else { 0.0 }
         let cut = split_at(n.name, { t => v.measure_text(t.trim(), f) <= room })
         let one = n.name[0..cut].trim().clone()
-        let two = if cut < n.name.len() { kit.shorten(mut v, n.name[cut..].clone(), f, room, .Middle) } else { "" }
+        let two = if cut < n.name.len() { ui.shorten(mut v, n.name[cut..].clone(), f, room, .Middle) } else { "" }
         let ink = if on { chosen_ink(look, front) } else { c.label }
         let (a, b) = (v.measure_text(one, f), if two.is_empty() { 0.0 } else { v.measure_text(two, f) })
         if on {

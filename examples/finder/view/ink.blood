@@ -52,14 +52,14 @@ fn icon_at(mut v: ui.View<Msg>, key: str, k: Kind, x: f32, y: f32, side: f32) {
     v.decorative()
 }
 /// One line of text whose baseline is at `base`, shortened to `w`. It is paint, so it comes before what the box holds.
-fn words(mut v: ui.View<Msg>, text: str, x: f32, base: f32, w: f32, f: ui.Font, ink: ui.Color, cut: kit.Cut = .End) {
+fn words(mut v: ui.View<Msg>, text: str, x: f32, base: f32, w: f32, f: ui.Font, ink: ui.Color, cut: ui.Cut = .End) {
     if w < 4.0 || text.is_empty() { return }
-    let short = kit.shorten(mut v, text, f, w, cut)
+    let short = ui.shorten(mut v, text, f, w, cut)
     kit.put_text(mut v, short, x, base, w, f, ink)
 }
 /// The same, ending at `right`.
 fn words_right(mut v: ui.View<Msg>, text: str, right: f32, base: f32, w: f32, f: ui.Font, ink: ui.Color) {
-    let short = kit.shorten(mut v, text, f, w, .End)
+    let short = ui.shorten(mut v, text, f, w, .End)
     let own = v.measure_text(short, f)
     kit.put_text(mut v, short, right - own, base, own, f, ink)
 }

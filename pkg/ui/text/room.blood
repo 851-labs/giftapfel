@@ -1,0 +1,43 @@
+/// How wide layout made a node, for text that has to be cut to the room that others leave.
+namespace ui.engine
+
+@derive(Copy, Eq) struct Room { id: ui.Id, w: f32 }
+
+/// Gives a draft what `View.room_of` answers. The draft keeps its buffer, so asking costs no allocation.
+fn copy_rooms(from: Vec<Room>, mut to: Vec<Room>) {
+    to.clear()
+    for r in from { to.push(r) }
+}
+
+@budget(max_heap_allocs: 0)
+priv fn room_in(decl: Decl, shown: Shown, id: ui.Id) -> f32 {
+    let .Some(node) = decl.find(id) else { return 0.0 }
+    let i = node.to_u64()
+    if i < shown.laid.len() && shown.id[i] == id { shown.laid[i].w } else { 0.0 }
+}
+
+namespace ui
+
+/// Looks up what the last draw asked `View.room_of` for, and draws again if any of it changed.
+fn Scene.refresh_rooms<Msg>(mut w: Scene<Msg>) {
+    let n = w.slab.v.decl.asks.len()
+    let same = n == w.rooms.len()
+    if same {
+        for i in 0..n {
+            let id = w.slab.v.decl.asks[i]
+            if w.rooms[i] != (ui.engine.Room { id, w: ui.engine.room_in(w.slab.v.decl, w.slab.shown, id) }) { same = false }
+        }
+    }
+    if same { return }
+    w.rooms.clear()
+    for id in w.slab.v.decl.asks { w.rooms.push(ui.engine.Room { id, w: ui.engine.room_in(w.slab.v.decl, w.slab.shown, id) }) }
+    if n > 0 { w.pending = w.pending.join(ui.engine.FrameKind.Rebuild { cause: .Motion }) }
+}
+
+/// How wide `id` was in the last frame. The first draw that asks gets `.None`, and the next one, a frame later, knows.
+/// `draw` runs again whenever the width changes, so it must not depend on the answer: ask for a box that fills its room.
+pub fn View.room_of<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> Option<f32> {
+    if !v.decl.asks.contains(id) { v.decl.asks.push(id) }
+    for r in v.decl.rooms { if r.id == id { return .Some(r.w) } }
+    .None
+}

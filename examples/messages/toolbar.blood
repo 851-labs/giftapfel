@@ -53,7 +53,7 @@ fn draw_toolbar(s: State, left: f32, right: f32, mut v: ui.View<Msg>) {
     let bold = ui.Font.sized(13.0, ui.FACE_BOLD)
     let short = if c.is_group() || c.people[0] >= CLIMBING { c.name.clone() } else { first_name(c.people[0]) }
     let room = std.num.max(40.0, vw - left - right - 260.0)
-    let name = kit.shorten(mut v, short, bold, room, .End)
+    let name = ui.shorten(mut v, short, bold, room, .End)
     let words = v.measure_text(name, bold)
     let w = (words + 30.0).ceil()
     let mid = left + (vw - left - right) / 2.0

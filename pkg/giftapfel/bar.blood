@@ -11,19 +11,22 @@ pub fn bar_row<Msg>(mut v: ui.View<Msg>, key: str, left: f32, right: f32, body: 
     v.end(move g)
 }
 
-/// The title of a window with its subtitle under it, as wide as what is left of the row. Each stays on its line and is
-/// cut where the row ends.
+/// The title of a window with its subtitle under it, as wide as what is left of the row. Each stays on its line and ends in
+/// an ellipsis when it doesn’t fit.
 pub fn bar_title<Msg>(mut v: ui.View<Msg>, key: str, title: str, subtitle: str) {
     let c = v.look().colors
     let clip = v.style(ui.Style { clip_children: true, blocks_input: false })
     let g = v.open_col(key, ui.Box { w: .Fill, justify: .Center, style: clip })
-    one_line(mut v, "title", title, ui.Font.sized(15.0, ui.FACE_SEMIBOLD), c.label)
-    if !subtitle.is_empty() { one_line(mut v, "subtitle", subtitle, ui.Font.sized(11.0, ui.FACE_REGULAR), c.secondary_label) }
+    let room = v.room_of(v.scope_id()) ?? 10000.0
+    one_line(mut v, "title", title, room, ui.Font.sized(15.0, ui.FACE_SEMIBOLD), c.label)
+    if !subtitle.is_empty() { one_line(mut v, "subtitle", subtitle, room, ui.Font.sized(11.0, ui.FACE_REGULAR), c.secondary_label) }
     v.end(move g)
 }
 
-priv fn one_line<Msg>(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color) {
-    let w = v.measure_text(text, font).ceil() + 1.0
+priv fn one_line<Msg>(mut v: ui.View<Msg>, key: str, text: str, room: f32, font: ui.Font, color: ui.Color) {
+    let words = ui.shorten(mut v, text, font, room, .End)
+    let w = v.measure_text(words, font).ceil() + 1.0
     let style = v.style(ui.Style { font, color: .Some(color) })
-    v.text_box(key, text, .Fixed(w), .Hug, style)
+    v.text_box(key, words, .Fixed(w), .Hug, style)
+    v.describe_name(text)
 }
