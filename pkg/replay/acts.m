@@ -2,7 +2,7 @@
 // screen. Only with GIFTAPFEL_BACKGROUND=1 and GIFTAPFEL_ACTS="…". shell_mac.m begins it when it is linked in.
 //
 // Steps are separated by spaces. Places are points from the window's top left.
-//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  wait:MS  shot:FILE  where  quit
+//   move:X,Y  down:X,Y  drag:X,Y  up:X,Y  scroll:DY  wait:MS  shot:FILE  where  light  dark  size:W,H  quit
 // The events go through the app's own queue, so AppKit's controls get them as they get real ones. `shot` has everything
 // that macOS draws in the window, and `where` prints the window's frame.
 #import <AppKit/AppKit.h>
@@ -38,6 +38,14 @@
     if (!w) { self.at--; pause = 0.1; }
     else if ([does isEqualToString:@"wait"]) pause = with.doubleValue / 1000.0;
     else if ([does isEqualToString:@"quit"]) exit(0);
+    else if ([does isEqualToString:@"light"] || [does isEqualToString:@"dark"]) {
+        NSApp.appearance = [NSAppearance appearanceNamed:[does isEqualToString:@"light"] ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua];
+        pause = 0.3;
+    } else if ([does isEqualToString:@"size"] && xy.count == 2) {
+        NSRect f = w.frame;
+        [w setFrame:NSMakeRect(f.origin.x, NSMaxY(f) - xy[1].doubleValue, xy[0].doubleValue, xy[1].doubleValue) display:YES];
+        pause = 0.3;
+    }
     else if ([does isEqualToString:@"where"]) { printf("%s\n", NSStringFromRect(w.frame).UTF8String); fflush(stdout); }
     else if ([does isEqualToString:@"shot"]) {
         NSTask *t = [[NSTask alloc] init];
