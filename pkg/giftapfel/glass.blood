@@ -17,13 +17,21 @@ const SHINE: motion.Token = motion.Token {
 
 priv fn flag(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
 
-/// The ink of what is on glass.
+/// The ink of what is on glass. It is faint in a window behind others.
 pub fn glass_ink(look: ui.Look, enabled: bool = true) -> ui.Color {
-    ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if enabled { 1.0 } else { 0.27 })
+    let a = if look.active { if enabled { 1.0 } else { 0.27 } } else if enabled { 0.27 } else { 0.2 }
+    ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, a)
 }
 
 /// A symbol in a piece of glass, and what a click on it sends. `label` is what VoiceOver and the tip say.
-pub struct GlassItem<Msg> { pub symbol: str, pub label: str, pub enabled: bool = true, pub on: bool = false, pub msg: Msg }
+pub struct GlassItem<Msg> {
+    pub symbol: str, pub label: str, pub enabled: bool = true, pub on: bool = false
+    /// It opens a menu: a small arrow is behind the symbol, or alone if `symbol` is empty.
+    pub menu: bool = false
+    /// Its own width in a group, if it isn't that of the others.
+    pub w: f32 = 0.0
+    pub msg: Msg
+}
 
 /// A round glass button with one SF Symbol.
 pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str, move msg: Msg) {
@@ -31,11 +39,14 @@ pub fn glass_button<Msg>(mut v: ui.View<Msg>, key: str, label: str, symbol: str,
     glass_group(mut v, key, move items)
 }
 
-/// Buttons that share one capsule of glass, as related ones in a toolbar do.
-pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem<Msg>>, each: f32 = 36.0) {
+/// Buttons that share one capsule of glass, as related ones in a toolbar do. `lines` puts a line between two of them,
+/// as between the segments of a toolbar's group in AppKit.
+pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem<Msg>>, each: f32 = 36.0, lines: bool = false) {
     let look = v.look()
     let n = items.len()
-    let w = if n == 1 { GLASS } else { each * n.to_f32() + 4.0 }
+    let widths = [if one.w > 0.0 { one.w } else if n == 1 { GLASS } else { each } for one in items]
+    let w: f32 = if n == 1 { 0.0 } else { 4.0 }
+    for one in widths { w += one }
     let g = v.open_stack(key, ui.Box { w: .Fixed(w), h: .Fixed(GLASS) })
     let ids: Vec<ui.Id> = []
     let held = false
@@ -53,15 +64,24 @@ pub fn glass_group<Msg>(mut v: ui.View<Msg>, key: str, move items: Vec<GlassItem
     let on = v.open_row("on", ui.Box { h: .Fill, pad: ui.Insets { left: if n == 1 { 0.0 } else { 2.0 } }, style: v.style(over) })
     let i: u64 = 0
     for item in move items {
-        let GlassItem { symbol, label, enabled, on: lit, msg } = item
+        let GlassItem { symbol, label, enabled, on: lit, menu, msg, .. } = item
         let id = ids[i]
-        let side = if n == 1 { GLASS } else { each }
+        let side = widths[i]
         let b = v.open_stack("${i}", ui.Box { w: .Fixed(side), h: .Fill, style: v.style(ui.Style { corners: .Capsule, focus_for: id }) })
         shine(mut v, ui.Rect.new(0.0, if n == 1 { 0.0 } else { 2.0 }, side, if n == 1 { GLASS } else { GLASS - 4.0 }), enabled && v.is_hovered(id), enabled && v.is_pressed(id), look)
-        let c = v.open_col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center })
-        let ink = if lit { look.colors.accent } else { glass_ink(look, enabled) }
-        v.system_symbol_styled("symbol", symbol, 28.0, 17.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
-        v.decorative()
+        if lines && i > 0 {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(-0.5, 8.0, 1.0, GLASS - 16.0), fill: glass_ink(look, false) })
+        }
+        let c = v.open_row("middle", ui.Box { h: .Fill, align: .Center, justify: .Center })
+        let ink = v.style(ui.Style { color: .Some(if lit { look.colors.accent } else { glass_ink(look, enabled) }) })
+        if !symbol.is_empty() {
+            v.system_symbol_styled("symbol", symbol, if menu { 24.0 } else { 28.0 }, 17.0, ui.SYMBOL_REGULAR, .StyleInk, ink)
+            v.decorative()
+        }
+        if menu {
+            v.system_symbol_styled("arrow", "chevron.down", 14.0, 11.0, ui.SYMBOL_MEDIUM, .StyleInk, ink)
+            v.decorative()
+        }
         v.end(move c)
         v.end(move b)
         if enabled { v.on_click(move msg) }
