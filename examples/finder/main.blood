@@ -81,5 +81,5 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 pub fn main() -> u8 {
     let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { side: giftapfel.PaneSize { usual: 168.0, min: 140.0, max: 320.0 }, inspector: giftapfel.PaneSize { usual: 240.0, min: 240.0, max: 400.0 } }), files: made_up() }
     s.choice.only(12)
-    provide { ui.WindowHost } { giftapfel.run("Finder", giftapfel.WindowSize { w: 1060.0, h: 640.0, least_w: 480.0 }, move s, draw, on) }
+    provide { ui.WindowHost } { giftapfel.run("Giftapfel Finder", giftapfel.WindowSize { w: 1060.0, h: 640.0, least_w: 480.0 }, move s, draw, on) }
 }

@@ -22,5 +22,5 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
 pub fn main() -> u8 {
     let s = State.new()
-    provide { ui.WindowHost } { giftapfel.run("Music", giftapfel.WindowSize { w: 1180.0, h: 760.0 }, move s, draw, on) }
+    provide { ui.WindowHost } { giftapfel.run("Giftapfel Music", giftapfel.WindowSize { w: 1180.0, h: 760.0 }, move s, draw, on) }
 }

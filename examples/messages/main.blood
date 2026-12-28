@@ -56,6 +56,6 @@ fn draw(s: State, mut v: ui.View<Msg>) {
 
 pub fn main() -> u8 {
     provide { ui.WindowHost } {
-        giftapfel.run("Messages", giftapfel.WindowSize { w: 1024.0, h: 768.0, least_w: 620.0, least_h: 420.0 }, State.new(), draw, on)
+        giftapfel.run("Giftapfel Messages", giftapfel.WindowSize { w: 1024.0, h: 768.0, least_w: 620.0, least_h: 420.0 }, State.new(), draw, on)
     }
 }

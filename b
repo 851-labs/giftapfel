@@ -41,6 +41,6 @@ if [ -f "examples/$1/main.blood" ]; then
     for argument in "$@"; do
         case "$argument" in --bench | --script | --shot | --headless | --pictures) export GIFTAPFEL_BACKGROUND=1 ;; esac
     done
-    exec "build/$name" "$@"
+    exec "$(sh scripts/bundle.sh "$name")" "$@"
 fi
 exec "$blood" "$@"

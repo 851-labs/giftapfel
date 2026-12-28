@@ -18,6 +18,8 @@ You need Apple silicon, macOS 26 or newer and Xcode’s command line tools.
 ./b help      # lists the examples and the rest
 ```
 
+An example’s app is called after this repository, such as “Giftapfel Finder”, so you can tell it from the Mac’s own.
+
 ## What is here
 
 | Folder | What it is |

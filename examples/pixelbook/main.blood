@@ -35,7 +35,7 @@ pub fn main() -> u8 {
         } else if s.tools.unseen.on {
             replay.window.unseen("Pixelbook", wanted, s.look, s.tools.unseen.scale)
         } else {
-            replay.window.open("Pixelbook", wanted, s.look)
+            replay.window.open("Giftapfel Pixelbook", wanted, s.look)
         }) else { return 2 }
         s.wide = size.w
         for f in kit.code_faces() { let _ = sh.font(f.face, f.spec, f.weight) }
