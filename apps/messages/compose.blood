@@ -21,7 +21,7 @@ fn State.field_h(s: State, mut v: ui.View<Msg>, w: f32) -> f32 {
     v.spring("field height", to, motion.SWIFT)
 }
 fn draft_id() -> ui.Id {
-    let content = ui.key("root").child("chrome").child("window").child("middle").child("content")
+    let content = ui.key("chrome").child("window").child("middle").child("content")
     content.child("compose").child("at").child("draft").child("at").child("in").child("text")
 }
 

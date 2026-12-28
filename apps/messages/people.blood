@@ -28,6 +28,10 @@ const FAMILY: u64 = 13
 fn full_name(who: u64) -> str { let (name, _, _, _, _) = PEOPLE[who]; name.clone() }
 fn first_name(who: u64) -> str { let (_, first, _, _, _) = PEOPLE[who]; first.clone() }
 
+/// Numbers and addresses that can't belong to anyone.
+fn phone_of(who: u64) -> str { "(212) 555-01${10 + who}" }
+fn mail_of(who: u64) -> str { "${std.text.lower(first_name(who))}@example.com" }
+
 /// The round picture of `who`, `side` points large, in the open stack. With `glow` its color falls on what is under it.
 fn face<M>(mut v: ui.View<M>, key: str, who: u64, x: f32, y: f32, side: f32, glow: bool = false) {
     let (_, _, sign, top, bottom) = PEOPLE[who]

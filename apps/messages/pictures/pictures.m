@@ -73,11 +73,11 @@ static void clip_bubble(CGFloat w, CGFloat h, bool tail, bool left) {
     if (tail) {
         NSBezierPath *t = [NSBezierPath bezierPath];
         [t moveToPoint:NSMakePoint(w - 18, h - 6)];
-        [t lineToPoint:NSMakePoint(w - 16.4, h)];
-        [t curveToPoint:NSMakePoint(w - 7.3, h + 5.6) controlPoint1:NSMakePoint(w - 14, h + 1.1) controlPoint2:NSMakePoint(w - 11, h + 4.6)];
-        [t curveToPoint:NSMakePoint(w - 6.4, h + 4.7) controlPoint1:NSMakePoint(w - 6.4, h + 5.8) controlPoint2:NSMakePoint(w - 6, h + 5.3)];
-        [t curveToPoint:NSMakePoint(w - 8.2, h - 0.2) controlPoint1:NSMakePoint(w - 7.4, h + 3.2) controlPoint2:NSMakePoint(w - 8.4, h + 1.6)];
-        [t curveToPoint:NSMakePoint(w - 5.5, h - 3.4) controlPoint1:NSMakePoint(w - 8, h - 1.5) controlPoint2:NSMakePoint(w - 6.7, h - 2.4)];
+        [t lineToPoint:NSMakePoint(w - 15.6, h)];
+        [t curveToPoint:NSMakePoint(w - 7.4, h + 4.7) controlPoint1:NSMakePoint(w - 13.6, h + 0.9) controlPoint2:NSMakePoint(w - 10.8, h + 3.8)];
+        [t curveToPoint:NSMakePoint(w - 6.5, h + 3.9) controlPoint1:NSMakePoint(w - 6.5, h + 4.9) controlPoint2:NSMakePoint(w - 6.1, h + 4.4)];
+        [t curveToPoint:NSMakePoint(w - 8, h - 0.3) controlPoint1:NSMakePoint(w - 7.3, h + 2.7) controlPoint2:NSMakePoint(w - 8.2, h + 1.3)];
+        [t curveToPoint:NSMakePoint(w - 5.5, h - 3.4) controlPoint1:NSMakePoint(w - 7.8, h - 1.5) controlPoint2:NSMakePoint(w - 6.7, h - 2.4)];
         [t closePath];
         CGPathRef both = CGPathCreateCopyByUnioningPath(body.CGPath, t.CGPath, false);
         body = [NSBezierPath bezierPathWithCGPath:both];

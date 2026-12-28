@@ -16,9 +16,9 @@ test "bubbles of a run stand closer than those of two people" {
     assert line_of(.Some(at(1, 0)), at(2, 1), .None).gap == GAP_TURN
 }
 
-test "a few minutes end a run without a time, and leave a wider space" {
+test "a few minutes end a run without a time" {
     let l = line_of(.Some(at(1, 0)), at(1, BREAK), .None)
-    assert !l.stamp && l.first && l.gap == GAP_BREAK
+    assert !l.stamp && l.first && l.gap == GAP_TURN
     assert line_of(.None, at(1, 0), .Some(at(1, BREAK))).tail
 }
 
@@ -33,4 +33,12 @@ test "up to three emoji alone are large and have no tail" {
     assert is_large("🎉") && is_large("❤️") && is_large("👍🏽👍🏽👍🏽") && is_large("👩‍🚀")
     assert !is_large("🎉🎉🎉🎉") && !is_large("yes 🎉") && !is_large("") && !is_large("12")
     assert !line_of(.None, Head { from: 1, at: 0, large: true }, .None).tail
+}
+
+test "a message and its answers stand apart from the rest" {
+    let (a, b, c) = (at(1, 0), Head { from: 1, at: 0, thread: 7 }, Head { from: ME, at: 0, thread: 7 })
+    let l = line_of(.Some(a), b, .Some(c))
+    assert l.first && l.gap == GAP_THREAD && !l.stamp
+    assert line_of(.Some(b), c, .None).gap == GAP_TURN
+    assert line_of(.None, a, .Some(b)).tail
 }

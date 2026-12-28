@@ -46,6 +46,9 @@ struct Chat {
     sms: bool = false
     quiet: bool = false
     receipts: bool = true
+    shared: bool = true
+    focus: bool = true
+    translated: bool = false
     draft: ui.TextArea
     /// How far the end of the chat is below the window.
     kept: f32 = 0.0

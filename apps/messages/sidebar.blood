@@ -4,9 +4,11 @@ namespace messages
 const SEARCH_Y: f32 = 61.5
 const SEARCH_H: f32 = 36.0
 /// The first face or row is below the field.
-const LIST_TOP: f32 = 105.5
+const LIST_TOP: f32 = 106.0
+/// Rows end behind the middle of the field, whose glass shows what is under its lower half.
+priv const LIST_CUT: f32 = SEARCH_Y + SEARCH_H / 2.0
 priv const SIDE: f32 = 10.0
-priv const ROW_H: f32 = 80.0
+priv const ROW_H: f32 = 80.5
 
 /// The chats that show for what is looked for, pinned ones and others, the newest first.
 fn State.found(s: State, pinned: bool) -> Vec<u64> {
@@ -32,7 +34,8 @@ fn State.found(s: State, pinned: bool) -> Vec<u64> {
 
 fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32) {
     let look = v.look()
-    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { top: LIST_TOP, bottom: 10.0 } }) { mut v =>
+    let cut = kit.open_at(mut v, "rows", 0.0, LIST_CUT)
+    v.scroll("list", ui.Box { w: .Fixed(w), h: .Fixed(std.num.max(1.0, v.height() - LIST_CUT)), pad: ui.Insets { top: LIST_TOP - LIST_CUT, bottom: 10.0 } }) { mut v =>
         let pinned = s.found(true)
         if pinned.len() > 0 { draw_pins(s, mut v, pinned, w, look) }
         let rows = s.found(false)
@@ -41,10 +44,7 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32) {
             draw_row(s, mut v, rows[k], w, k + 1 < rows.len() && !next, look)
         }
     }
-    let list = v.scope_id().child("list")
-    // What goes under the field is blurred, as under a toolbar.
-    let under = v.spring("under the field", if v.is_scrolled(list) { 1.0 } else { 0.0 }, motion.SWIFT)
-    giftapfel.soft_blur(mut v, "under the field", SEARCH_Y + SEARCH_H, 14.0, under)
+    v.end(move cut)
 
     kit.place(mut v, "search", ui.Rect.new(8.0, SEARCH_Y, w - 16.0, SEARCH_H)) { mut v =>
         v.native_glass("glass", ui.NativeGlass { radius: SEARCH_H / 2.0 }, .Fill, .Fill)
@@ -77,7 +77,7 @@ priv fn chosen_inks(look: ui.Look, chosen: bool) -> (Option<ui.Color>, ui.Color,
 }
 
 priv fn dot<M>(mut v: ui.View<M>, x: f32, y: f32, chosen: bool, look: ui.Look) {
-    let fill = if chosen && look.active { ui.Color.from_rgb(0xFFFFFF, 1.0) } else { look.colors.accent }
+    let fill = if chosen && look.active { ui.Color.from_rgb(0xFFFFFF, 1.0) } else { ui.Color.from_rgb(if look.dark { 0x0091FF } else { 0x0088FF }, 1.0) }
     kit.place_styled(mut v, "unread", ui.Rect.new(x, y, 10.0, 10.0), ui.Style { corners: .Circle, bg: .Some(fill) }) { mut _v => }
 }
 

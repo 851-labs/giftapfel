@@ -7,7 +7,7 @@ const PAD_X: f32 = 12.0
 const PAD_Y: f32 = 7.0
 const LINE_H: f32 = 16.0
 /// How far a tail reaches below its bubble.
-const TAIL: f32 = 5.7
+const TAIL: f32 = 4.8
 /// The part of the room between the margins that a bubble takes at most.
 const WIDEST: f32 = 0.65
 const MARGIN: f32 = 20.0
@@ -26,10 +26,10 @@ fn bubble_size(w: f32, lines: u64) -> (f32, f32) {
 /// Where the tail leaves the bottom, its tip, and where it is back on the round corner. Between them are cubic
 /// curves with two handles each.
 priv const TAIL_CURVES: [[Spot; 4]; 4] = [
-    [Spot { x: 16.4, y: 0.0 }, Spot { x: 14.0, y: 1.1 }, Spot { x: 11.0, y: 4.6 }, Spot { x: 7.3, y: 5.6 }]
-    [Spot { x: 7.3, y: 5.6 }, Spot { x: 6.4, y: 5.8 }, Spot { x: 6.0, y: 5.3 }, Spot { x: 6.4, y: 4.7 }]
-    [Spot { x: 6.4, y: 4.7 }, Spot { x: 7.4, y: 3.2 }, Spot { x: 8.4, y: 1.6 }, Spot { x: 8.2, y: -0.2 }]
-    [Spot { x: 8.2, y: -0.2 }, Spot { x: 8.0, y: -1.5 }, Spot { x: 6.7, y: -2.4 }, Spot { x: 5.5, y: -3.4 }]
+    [Spot { x: 15.6, y: 0.0 }, Spot { x: 13.6, y: 0.9 }, Spot { x: 10.8, y: 3.8 }, Spot { x: 7.4, y: 4.7 }]
+    [Spot { x: 7.4, y: 4.7 }, Spot { x: 6.5, y: 4.9 }, Spot { x: 6.1, y: 4.4 }, Spot { x: 6.5, y: 3.9 }]
+    [Spot { x: 6.5, y: 3.9 }, Spot { x: 7.3, y: 2.7 }, Spot { x: 8.2, y: 1.3 }, Spot { x: 8.0, y: -0.3 }]
+    [Spot { x: 8.0, y: -0.3 }, Spot { x: 7.8, y: -1.5 }, Spot { x: 6.7, y: -2.4 }, Spot { x: 5.5, y: -3.4 }]
 ]
 /// All of the outline can be seen from here, which is inside the bubble.
 const TAIL_EYE: Spot = Spot { x: 11.6, y: -3.2 }
@@ -47,12 +47,14 @@ fn tail_spot(i: u64) -> Spot {
     on_curve(TAIL_CURVES[part], (i - part * TAIL_STEPS).to_f32() / TAIL_STEPS.to_f32())
 }
 
-/// What a bubble is filled with. Blue is lighter at the top of the window and deeper at its bottom.
+/// What a bubble is filled with. Blue is lighter at the top of the window and deeper at its bottom, and in the dark
+/// it deepens faster there.
 @derive(Copy, Eq) enum Fill { Blue, Green, Gray }
 fn Fill.at(f: Fill, y: f32, tall: f32, dark: bool) -> ui.Color {
     match f {
         .Blue => {
             let t = ui.clamp01(y / std.num.max(1.0, tall))
+            if dark { return ui.Color.mix_srgb(ui.Color.from_rgb(0x409CFF, 1.0), ui.Color.from_rgb(0x0091FF, 1.0), t * (0.7 + 0.3 * t)) }
             ui.Color.mix_srgb(ui.Color.from_rgb(0x66C7FC, 1.0), ui.Color.from_rgb(0x3299FF, 1.0), t)
         }
         .Green => ui.Color.from_rgb(0x27DC4E, 1.0)
@@ -92,4 +94,27 @@ fn Shape.draw<M>(s: Shape, mut v: ui.View<M>, key: str) {
         }
         v.decorative()
     }
+}
+
+/// The outline of a small bubble with a tail, around from the top of its tail's side. `x` counts in from that side.
+const SMALL: f32 = 10.0 / 13.0
+fn outline(w: f32, h: f32) -> Vec<Spot> {
+    let r = std.num.min(ROUND * SMALL, h / 2.0)
+    let all: Vec<Spot> = []
+    let turn: f32 = 1.5707963
+    let steps: u64 = 8
+    let corners: [(f32, f32, f32); 3] = [(r, r, 2.0), (w - r, r, 3.0), (w - r, h - r, 4.0)]
+    for (x, y, from) in corners {
+        for i in 0..steps + 1 {
+            let a = (from + i.to_f32() / steps.to_f32()) * turn
+            all.push(Spot { x: x + std.f32.cos(a) * r, y: y + std.f32.sin(a) * r })
+        }
+    }
+    for i in 0..TAIL_SPOTS { let p = tail_spot(i); all.push(Spot { x: p.x * SMALL, y: h + p.y * SMALL }) }
+    // The rest of the round corner over the tail, up its side.
+    for i in 0..steps + 1 {
+        let a = (1.3 + 0.7 * i.to_f32() / steps.to_f32()) * turn
+        all.push(Spot { x: r + std.f32.cos(a) * r, y: h - r + std.f32.sin(a) * r })
+    }
+    all
 }

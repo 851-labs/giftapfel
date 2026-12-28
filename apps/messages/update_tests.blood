@@ -73,3 +73,10 @@ test "a reaction goes on and off, and an answer names its message" {
     s.does(.Attach("peaks"))
     assert s.tail_of(0).reply == .Some(id) && s.answering is .None
 }
+
+test "what gives the field the keyboard names a field that is there" {
+    let (w, shell) = (ui.Scene.new<Msg>(1024.0, 768.0), ui.FakeShell {})
+    let _ = w.step_with(State.new(), mut shell, ui.OutlineText {}, draw)
+    let at = w.rect_of(draft_id()) ?? ui.Rect.zero()
+    assert at.w > 300.0 && at.y > 700.0
+}

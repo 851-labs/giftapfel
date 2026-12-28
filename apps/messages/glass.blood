@@ -1,8 +1,8 @@
-/// Pieces of glass that aren't as tall as those of a toolbar.
+/// Round buttons of glass that open a menu.
 namespace messages
 
-/// A round button of glass that opens a menu, `side` across, with one symbol, or with the grin of the emoji button if
-/// that is empty. `msg` and `again` are the same message: one for a click, one for a press that opens the menu.
+/// A round button of glass that opens a menu, `side` across, with one symbol, or with the grin of the emoji button
+/// if that is empty. `msg` and `again` are the same message: one for a click, one for a press that opens the menu.
 fn round_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, x: f32, y: f32, side: f32, points: f32, move msg: Msg, move again: Msg) {
     let look = v.look()
     let ink = giftapfel.glass_ink(look)
@@ -13,8 +13,8 @@ fn round_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, x: f32, 
         let light = if over || held { ink.with_alpha(if held { 0.1 } else { 0.05 }) } else { ui.Color.clear() }
         let over_glass = v.style(ui.Style { overlay: true, blocks_input: false })
         let g = v.open_col("sign", ui.Box { h: .Fill, align: .Center, justify: .Center, style: over_glass })
-        if symbol.is_empty() { grin(mut v, ink) } else {
-            v.system_symbol_styled("symbol", symbol, side - 6.0, points, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
+        if symbol.is_empty() { grin(mut v, ink, if look.dark { ui.Color.from_rgb(0x343434, 1.0) } else { ui.Color.from_rgb(0xFCFCFC, 1.0) }) } else {
+            v.system_symbol_styled("symbol", symbol, side - 6.0, points, if side > 32.0 { ui.SYMBOL_REGULAR } else { ui.SYMBOL_MEDIUM }, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
         }
         v.decorative()
         v.end(move g)

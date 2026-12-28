@@ -4,10 +4,11 @@ namespace messages
 
 enum Msg {
     Chrome(giftapfel.ChromeMsg), Pick(u64), RowMenu(u64), Pin(u64), Mark(u64), Quiet(u64, bool), Receipts(u64, bool)
+    Shared(u64, bool), Focus(u64, bool)
     Roll(kit.scroll.HeldMsg), Fit { view: f32, all: f32 }
     Draft(ui.AreaMsg), Words(u64, ui.AreaMsg), Write, Put(str), Attach(str), Plus, Emoji
     Menu(u64), Tapped(u64, Option<Tap>), Copy(u64), Answering(Option<u64>)
-    Search(str), Filter, OnlyUnread(bool), New, Call
+    Search(str), Filter, OnlyUnread(bool), New, Call, Tab(u8), Translate, Translated(bool)
     /// What happens after a message was sent in a chat: it got there, somebody writes, and the answer is there.
     Got { chat: u64, note: u64 }, Types(u64), Answers(u64)
 }
@@ -28,6 +29,8 @@ struct State {
     answering: Option<u64> = .None
     search: str = ""
     unread_only: bool = false
+    /// Which part of the details shows.
+    tab: u8 = 0
     next: u64 = 1_000_000
 }
 fn State.new() -> State {
@@ -40,12 +43,11 @@ fn State.new() -> State {
 fn draw(s: State, mut v: ui.View<Msg>) {
     let now = v.now_ns
     let scrolled = s.roll.all == 0.0 || s.roll.at(now) > 1.0
-    giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: 380.0, bar_face: false }, Msg.Chrome
+    giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: 360.0, bar_face: false }, Msg.Chrome
         { mut v, w => draw_sidebar(s, mut v, w) }
         { mut v, w =>
             draw_transcript(s, mut v, w)
-            // The name hangs out of the toolbar, so what is under it is blurred a little further down.
-            giftapfel.soft_blur(mut v, "under the bar", giftapfel.BAR, 32.0, v.spring("under the bar", if scrolled { 1.0 } else { 0.0 }, motion.SWIFT), .Some(v.look().colors.text_background))
+            draw_blur(mut v, v.spring("under the bar", if scrolled { 1.0 } else { 0.0 }, motion.SWIFT))
             draw_compose(s, mut v, w)
         }
         { mut v, l, r => draw_toolbar(s, l, r, mut v) }

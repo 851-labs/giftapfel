@@ -1,24 +1,98 @@
-/// The details of a chat, at the right: who is in it, two switches, and its photos.
+/// The details of a chat, at the right: who is in it, how to reach them, its switches and its photos.
 namespace messages
 
-priv const LARGE_FACE: f32 = 72.0
+priv const LARGE_FACE: f32 = 60.0
+priv const ROUND_BUTTON: f32 = 36.0
+priv const EDGE_X: f32 = 16.0
+/// The lines of a card, and the height of one with a small word over it.
+priv const CARD_ROW: f32 = 46.0
+priv const CARD_TALL: f32 = 54.0
+priv const TABS: [str; 5] = ["Info", "Backgrounds", "Photos", "Links", "Documents"]
 
 priv fn words(size: f32, face: u8, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) } }
+priv fn blue(look: ui.Look) -> ui.Color { ui.Color.from_rgb(if look.dark { 0x0091FF } else { 0x0088FF }, 1.0) }
+priv fn ground(look: ui.Look) -> ui.Color { if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.125) } else { ui.Color.from_rgb(0x000000, 0.05) } }
 
 /// A group of settings on a light ground, as in a grouped form.
 @inline
 priv fn card(mut v: ui.View<Msg>, key: str, look: ui.Look, body: (mut ui.View<Msg>) -> ()) {
-    let ground = if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.05) } else { ui.Color.from_rgb(0x000000, 0.035) }
-    let g = v.open_col(key, ui.Box { pad: ui.Insets { left: 12.0, right: 12.0 }, style: v.style(ui.Style { bg: .Some(ground), radius: 12.0 }) })
+    let g = v.open_col(key, ui.Box { style: v.style(ui.Style { bg: .Some(ground(look)), radius: 12.0 }) })
     body(mut v)
     v.end(move g)
 }
+/// The line over a row that isn't the first, `left` points in.
+priv fn rule<M>(mut v: ui.View<M>, left: f32, w: f32, look: ui.Look) {
+    kit.place_styled(mut v, "rule", ui.Rect.new(left, 0.0, w - left - 20.0, 1.0), ui.Style { bg: .Some(look.colors.separator) }) { mut _v => }
+}
 
-priv fn setting(mut v: ui.View<Msg>, name: str, on: bool, look: ui.Look, send: bool -> Msg from {}) {
-    v.row(name, ui.Box { h: .Fixed(38.0), align: .Center }) { mut v =>
-        v.text("name", name, v.style(words(13.0, ui.FACE_REGULAR, look.colors.label)))
-        v.space()
-        v.native_switch("switch", name, on, ui.ControlLook { size: .Small }) { x => send(x) }
+priv fn setting(mut v: ui.View<Msg>, name: str, first: bool, on: bool, w: f32, look: ui.Look, send: bool -> Msg from {}) {
+    v.stack(name, ui.Box { h: .Fixed(CARD_ROW) }) { mut v =>
+        if !first { rule(mut v, 16.0, w, look) }
+        v.row("on", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
+            v.col("words", ui.Box { w: .Fixed(130.0) }) { mut v =>
+                let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+                let flow = v.text_flow(name, font, 16.0, 122.0)
+                for i in 0..flow.lines.len() {
+                    let l = flow.lines[i]
+                    v.text_box("name $i", name[l.start..l.end], .Fill, .Fixed(16.0), v.style(ui.Style { font, color: .Some(look.colors.label) }))
+                }
+            }
+            v.space()
+            v.native_switch("switch", name, on, ui.ControlLook {}) { x => send(x) }
+        }
+    }
+}
+/// A row that is a blue word to click.
+priv fn action(mut v: ui.View<Msg>, name: str, first: bool, w: f32, look: ui.Look) {
+    v.stack(name, ui.Box { h: .Fixed(CARD_ROW) }) { mut v =>
+        if !first { rule(mut v, 20.0, w, look) }
+        kit.place_named_text(mut v, "word", name, ui.Rect.new(20.0, 15.0, w - 40.0, 16.0), ui.Font.sized(13.0, ui.FACE_REGULAR), blue(look))
+    }
+    v.on_click(.Call)
+    v.describe_role(.Button)
+    v.describe_name(name)
+}
+/// A number or an address with what it is over it, and a button to use it.
+priv fn contact(mut v: ui.View<Msg>, kind: str, text: str, symbol: str, w: f32, look: ui.Look) {
+    v.stack(kind, ui.Box { h: .Fixed(CARD_TALL) }) { mut v =>
+        kit.place_text(mut v, "kind", kind, ui.Rect.new(20.0, 13.0, w - 70.0, 13.0), ui.Font.sized(10.0, ui.FACE_REGULAR), look.colors.secondary_label)
+        kit.place_text(mut v, "text", text, ui.Rect.new(20.0, 26.0, w - 64.0, 16.0), ui.Font.sized(13.0, ui.FACE_REGULAR), look.colors.label)
+        small_button(mut v, "use", "$kind: $text", symbol, ui.Rect.new(w - 44.0, 15.5, 24.0, 24.0), 11.0, look)
+    }
+}
+priv fn small_button(mut v: ui.View<Msg>, key: str, label: str, symbol: str, r: ui.Rect, points: f32, look: ui.Look) {
+    let hold = kit.open_at(mut v, key, r.x, r.y)
+    let g = v.open_stack("button", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(ground(look)), corners: .Circle }) })
+    v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.system_symbol_styled("symbol", symbol, r.w - 4.0, points, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(look.colors.label.with_alpha(1.0)) }))
+        v.decorative()
+    }
+    v.end(move g)
+    v.on_click(.Call)
+    v.describe_role(.Button)
+    v.describe_name(label)
+    v.end(move hold)
+}
+
+priv fn draw_tabs(s: State, mut v: ui.View<Msg>, y: f32, w: f32, look: ui.Look) {
+    kit.place_styled(mut v, "tabs", ui.Rect.new(0.0, y, w, 26.0), ui.Style { clip_children: true }) { mut v =>
+        let x = EDGE_X
+        for i in 0..TABS.len {
+            let on = i.to_u8() == s.tab
+            let font = ui.Font.aligned(11.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }, .Center)
+            let tw = (v.measure_text(TABS[i], font) + 19.0).ceil()
+            let hold = kit.open_at(mut v, "tab $i", x, 0.0)
+            let bg: Option<ui.Color> = if on { .Some(ground(look)) } else { .None }
+            let g = v.open_stack("tab", ui.Box { w: .Fixed(tw), h: .Fixed(26.0), style: v.style(ui.Style { bg, corners: .Capsule }) })
+            kit.place_named_text(mut v, "word", TABS[i], ui.Rect.new(0.0, 6.0, tw, 14.0), font, if on { look.colors.label.with_alpha(1.0) } else { look.colors.secondary_label })
+            v.end(move g)
+            v.on_click(.Tab(i.to_u8()))
+            v.describe_role(.Button)
+            v.describe_name(TABS[i])
+            v.describe(if on { ui.SELECTED } else { 0u8 }, "")
+            v.end(move hold)
+            x += tw + 1.0
+        }
     }
 }
 
@@ -27,43 +101,84 @@ fn draw_details(s: State, mut v: ui.View<Msg>, w: f32) {
     let c = s.chats[s.open]
     let i = s.open
     let colors = look.colors
-    let room = w - 32.0
-    v.scroll("details", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets { left: 16.0, right: 16.0, top: giftapfel.BAR + 12.0, bottom: 16.0 } }) { mut v =>
-        v.stack("who", ui.Box { h: .Fixed(LARGE_FACE + 44.0) }) { mut v =>
-            face(mut v, "face", c.face(), (room - LARGE_FACE) / 2.0, 0.0, LARGE_FACE, true)
-            let name = kit.shorten(mut v, c.name, ui.Font.sized(17.0, ui.FACE_BOLD), room, .End)
-            let font = ui.Font.aligned(17.0, ui.FACE_BOLD, .Center)
-            kit.place_text(mut v, "name", name, ui.Rect.new(0.0, LARGE_FACE + 10.0, room, 21.0), font, colors.label)
-            let under = if c.is_group() { "${c.people.len() + 1} people" } else if c.sms { "Text Message" } else { "iMessage" }
-            kit.place_text(mut v, "under", under, ui.Rect.new(0.0, LARGE_FACE + 31.0, room, 14.0), ui.Font.aligned(11.0, ui.FACE_REGULAR, .Center), colors.secondary_label)
+    let room = w - EDGE_X * 2.0
+    v.scroll("details", ui.Box { h: .Fill, gap: 17.0, pad: ui.Insets { bottom: 16.0 } }) { mut v =>
+        v.stack("who", ui.Box { h: .Fixed(201.5) }) { mut v =>
+            face(mut v, "face", c.face(), (w - LARGE_FACE) / 2.0, 26.0, LARGE_FACE)
+            let font = ui.Font.aligned(22.0, ui.FACE_BOLD, .Center)
+            let name = kit.shorten(mut v, c.name, font, room, .End)
+            kit.place_text(mut v, "name", name, ui.Rect.new(EDGE_X, 88.0, room, 26.0), font, colors.label)
+            let buttons: [(str, str); 4] = [("Call", "phone.fill"), ("FaceTime", "video.fill"), ("Mail", "envelope.fill"), ("Share Screen", "rectangle.fill.on.rectangle.fill")]
+            for k in 0..buttons.len {
+                let (label, symbol) = buttons[k]
+                small_button(mut v, "button $k", label, symbol, ui.Rect.new(w / 2.0 - 96.0 + k.to_f32() * 52.0, 124.0, ROUND_BUTTON, ROUND_BUTTON), 14.0, look)
+            }
+            draw_tabs(s, mut v, 176.0, w, look)
         }
-        if c.is_group() {
-            card(mut v, "people", look) { mut v =>
-                for who in c.people {
-                    v.row(full_name(who), ui.Box { h: .Fixed(42.0), gap: 10.0, align: .Center }) { mut v =>
-                        v.stack("face", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0) }) { mut v => face(mut v, "of", who, 0.0, 0.0, 28.0) }
-                        v.text("name", full_name(who), v.style(words(13.0, ui.FACE_REGULAR, colors.label)))
-                    }
+        v.col("part", ui.Box { gap: 17.0, pad: ui.Insets { left: EDGE_X, right: EDGE_X } }) { mut v =>
+            if s.tab == 0 { draw_info(s, mut v, c, i, room, look) } else if s.tab == 2 { draw_photos(mut v, c, room) } else {
+                let none = "No ${TABS[s.tab.to_u64()]}"
+                v.text_box("none", none, .Fill, .Fixed(60.0), v.style(ui.Style { font: ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center), color: .Some(colors.secondary_label) }))
+            }
+        }
+    }
+}
+
+priv fn draw_info(s: State, mut v: ui.View<Msg>, c: Chat, i: u64, room: f32, look: ui.Look) {
+    let ink = look.colors.label
+    card(mut v, "place", look) { mut v =>
+        action(mut v, "Request Location", true, room, look)
+        action(mut v, "Share My Location", false, room, look)
+    }
+    if c.is_group() {
+        card(mut v, "people", look) { mut v =>
+            for k in 0..c.people.len() {
+                let who = c.people[k]
+                v.stack(full_name(who), ui.Box { h: .Fixed(CARD_ROW) }) { mut v =>
+                    if k > 0 { rule(mut v, 58.0, room, look) }
+                    face(mut v, "of", who, 20.0, 9.0, 28.0)
+                    kit.place_text(mut v, "name", full_name(who), ui.Rect.new(58.0, 15.0, room - 78.0, 16.0), ui.Font.sized(13.0, ui.FACE_REGULAR), ink)
                 }
             }
         }
-        card(mut v, "settings", look) { mut v =>
-            setting(mut v, "Hide Alerts", c.quiet, look) { x => .Quiet(i, x) }
-            v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(colors.separator) }) })
-            setting(mut v, "Send Read Receipts", c.receipts, look) { x => .Receipts(i, x) }
+    } else {
+        card(mut v, "phone", look) { mut v => contact(mut v, "mobile", phone_of(c.people[0]), "phone.fill", room, look) }
+        if !c.sms { card(mut v, "mail", look) { mut v => contact(mut v, "home", mail_of(c.people[0]), "envelope.fill", room, look) } }
+    }
+    card(mut v, "settings", look) { mut v =>
+        setting(mut v, "Hide Alerts", true, c.quiet, room, look) { x => .Quiet(i, x) }
+        setting(mut v, "Send Read Receipts", false, c.receipts, room, look) { x => .Receipts(i, x) }
+        setting(mut v, "Show in Shared with You", false, c.shared, room, look) { x => .Shared(i, x) }
+        setting(mut v, "Share Focus Status", false, c.focus, room, look) { x => .Focus(i, x) }
+    }
+    card(mut v, "language", look) { mut v =>
+        v.stack("translate", ui.Box { h: .Fixed(CARD_ROW) }) { mut v =>
+            let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
+            kit.place_named_text(mut v, "name", "Automatically Translate", ui.Rect.new(20.0, 15.0, room - 80.0, 16.0), font, ink)
+            let right = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Right)
+            kit.place_named_text(mut v, "now", if c.translated { "On" } else { "Off" }, ui.Rect.new(room - 80.0, 15.0, 42.0, 16.0), right, look.colors.secondary_label)
+            kit.place(mut v, "more", ui.Rect.new(room - 34.0, 15.0, 12.0, 16.0)) { mut v =>
+                v.system_symbol_styled("symbol", "chevron.up.chevron.down", 16.0, 11.0, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(look.colors.secondary_label) }))
+                v.decorative()
+            }
         }
-        let photos: Vec<str> = []
-        for n in c.notes { if n.body is .Photo { name, .. } { photos.push(name.clone()) } }
-        if photos.len() > 0 {
-            v.text("photos", "Photos", v.style(words(13.0, ui.FACE_SEMIBOLD, colors.label)))
-            let side = ((room - 8.0) / 2.0).floor()
-            v.stack("grid", ui.Box { h: .Fixed(((photos.len() + 1) / 2).to_f32() * (side * 0.75 + 8.0)) }) { mut v =>
-                for k in 0..photos.len() {
-                    let at = ui.Rect.new((k % 2).to_f32() * (side + 8.0), (k / 2).to_f32() * (side * 0.75 + 8.0), side, side * 0.75)
-                    kit.place_styled(mut v, "photo $k", at, ui.Style { radius: 8.0, clip_children: true }) { mut v =>
-                        v.picture("picture", ui.Size { w: at.w, h: at.h }, ui.Picture { name: "messages:${photos[k]}:whole:300" }, ui.StyleId.none())
-                    }
-                }
+        v.on_click(.Translate)
+        v.opens_menu(.PullDown, .Translate)
+        v.describe_role(.Button)
+        v.describe_name("Automatically Translate")
+    }
+    card(mut v, "contacts", look) { mut v => action(mut v, "Show in Contacts", true, room, look) }
+}
+
+priv fn draw_photos(mut v: ui.View<Msg>, c: Chat, room: f32) {
+    let photos: Vec<str> = []
+    for n in c.notes { if n.body is .Photo { name, .. } { photos.push(name.clone()) } }
+    let side = ((room - 8.0) / 2.0).floor()
+    v.stack("grid", ui.Box { h: .Fixed(((photos.len() + 1) / 2).to_f32() * (side * 0.75 + 8.0)) }) { mut v =>
+        for k in 0..photos.len() {
+            let at = ui.Rect.new((k % 2).to_f32() * (side + 8.0), (k / 2).to_f32() * (side * 0.75 + 8.0), side, side * 0.75)
+            kit.place_styled(mut v, "photo $k", at, ui.Style { radius: 8.0, clip_children: true }) { mut v =>
+                v.picture("picture", ui.Size { w: at.w, h: at.h }, ui.Picture { name: "messages:${photos[k]}:whole:300" }, ui.StyleId.none())
             }
         }
     }

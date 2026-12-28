@@ -59,6 +59,19 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Mark(i) => s.chats[i].unread = !s.chats[i].unread
         .Quiet(i, x) => s.chats[i].quiet = x
         .Receipts(i, x) => s.chats[i].receipts = x
+        .Shared(i, x) => s.chats[i].shared = x
+        .Focus(i, x) => s.chats[i].focus = x
+        .Tab(n) => s.tab = n
+        .Translate => {
+            let on = s.chats[s.open].translated
+            let menu = ui.Menu.new<Msg>()
+            menu.item("Off", .Translated(false))
+            menu.checked(!on)
+            menu.item("On", .Translated(true))
+            menu.checked(on)
+            c.pull_down(move menu)
+        }
+        .Translated(x) => s.chats[s.open].translated = x
         .Roll(m) => {
             s.roll.on(m, now)
             if m.is_by_person() { s.away = s.roll.target() < s.roll.most() - 2.0 }
@@ -83,6 +96,8 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             }
         }
         .Words(id, m) => {
+            // A right click on the words is one on the bubble, whose menu has more than Copy.
+            if m.act is .Menu { .. } { return on(mut s, .Menu(id), move c) }
             if s.picked_in != id {
                 s.picked_in = id
                 s.picked.reset(match s.find(id) { .Some(i) => s.chats[s.open].notes[i].body.words(), .None => "" })
@@ -129,7 +144,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             c.pull_down(move menu)
         }
         .Call => {
-            let a = ui.Alert.new<Msg>("${s.chats[s.open].name} can’t be called", "Everyone in this window is made up.")
+            let a = ui.Alert.new<Msg>("${s.chats[s.open].name} is made up", "Nothing in this window calls, sends or opens anything.")
             a.cancel("OK")
             c.alert(move a)
         }
