@@ -48,7 +48,7 @@ static void draw(UiMetal *m, uint32_t image, NSString *path, const char *icon) {
     }
     ImageInst inst = { .rect = { 0, 0, 32, 32 }, .uv = { 0, 0, 1, 1 }, .tint = { 1, 1, 1, 1 }, .image = image };
     CHECK(ui_metal_render_frame(m, &page, 1u, NULL, 0u, runs, n, NULL, 0u, (const uint8_t *)text, len, NULL, 0u,
-                                &inst, image ? 1u : 0u, NULL, 0u, 0u) != 0u);
+                                &inst, image ? 1u : 0u, NULL, 0u, 0.0f, 0u) != 0u);
 }
 
 static Texel wide_at(UiMetal *m, uint32_t x, uint32_t y) {

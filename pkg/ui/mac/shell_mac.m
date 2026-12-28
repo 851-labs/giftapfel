@@ -4803,12 +4803,6 @@ uint64_t blood_ui_set_cursor(uint64_t host, uint32_t kind) {
         if (!changed) return 1u;
         if (s->in_pane) return guest_say((PaneSays){ .kind = PANE_CURSOR, .a = kind }, NULL, 0);
         has_win = (s->window != nil && s->metal_view != nil);
-        // macOS can begin to move the window from its title bar before the app hears of the press. Where a divider
-        // reaches into the title bar the pointer is there to resize, and the window stays where it is.
-        if (has_win && !s->is_panel && [NSThread isMainThread]) {
-            bool resizes = kind == UI_CURSOR_RESIZE_EW || kind == UI_CURSOR_RESIZE_NS;
-            if (s->window.movable == resizes) s->window.movable = !resizes;
-        }
     }
     if (!has_win) return 1u;
     @autoreleasepool {

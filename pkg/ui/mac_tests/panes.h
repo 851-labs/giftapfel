@@ -100,7 +100,7 @@ __attribute__((unused)) static int echo_app(void) {
     CHECK(g_host != 0u);
     NSMutableString *heard = [NSMutableString stringWithString:@"-"];
     say(g_host, heard);
-    (void)blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, 0u);
+    (void)blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, 0u, 0u);
     for (;;) @autoreleasepool {
         HostEvent some[64];
         uint64_t n = blood_ui_poll(g_host, 1000u, some, 64u);
@@ -137,7 +137,7 @@ __attribute__((unused)) static int echo_app(void) {
                 default: break;
             }
         }
-        if (draws) (void)blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, 0u);
+        if (draws) (void)blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, 0u, 0u);
         if (heard.length != was) say(g_host, heard);
     }
 }
@@ -151,5 +151,5 @@ __attribute__((unused)) static void draw_panes(uint32_t slots) {
         all[i].tint = (typeof(all[i].tint)){ 1, 1, 1, 1 };
         all[i].image = 0x80000000u | (i + 1u);
     }
-    (void)blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, all, slots, NULL, 0u, 0u);
+    (void)blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, all, slots, NULL, 0u, 0u, 0u);
 }

@@ -47,8 +47,13 @@ int main(void) {
         count_calls(@selector(performWindowDragWithEvent:), &g_drags);
         count_calls(@selector(performZoom:), &g_zooms);
         count_calls(@selector(performMiniaturize:), &g_zooms);
-        NSView *content = g_window.contentView.subviews.firstObject;
-        CHECK(!content.mouseDownCanMoveWindow, "WindowServer would move the window before the app hears of the press");
+        // WindowServer would move the window before the app hears of the press. What lies under Metal can't take one.
+        bool metal = false;
+        for (NSView *v in g_window.contentView.subviews) {
+            if ([v isKindOfClass:NSClassFromString(@"UiMetalView")]) metal = true;
+            CHECK(!metal || !v.mouseDownCanMoveWindow, "%s", v.className.UTF8String);
+        }
+        CHECK(metal);
         for (CGFloat y = 8.0; y < 52.0; y += 14.0) {
             drag(y, false);
             CHECK(g_drags == 0, "%g: a tab moved the window", y);

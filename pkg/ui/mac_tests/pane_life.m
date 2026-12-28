@@ -19,14 +19,13 @@ static bool counted_draw(UiMetal *m) {
 // ---- The apps
 
 static uint64_t draw_empty(uint64_t flags) {
-    return blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, flags);
+    return blood_ui_present_frame(g_host, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, NULL, 0u, flags, 0u);
 }
 
 // Draws with every refresh, for as many frames as it is told or for ever.
 static int moving_app(int most) {
     g_host = open_window();
-    int n = 0;
-    (void)draw_empty(1u);
+    int n = draw_empty(1u) != 0u;
     for (;;) @autoreleasepool {
         HostEvent some[64];
         uint64_t got = blood_ui_poll(g_host, 1000u, some, 64u);

@@ -64,7 +64,7 @@ static uint32_t draw_words(UiMetal *m, float wide) {
     uint32_t first = 0u;
     memcpy(&run.clip, &first, sizeof(first));
     CHECK(ui_metal_render_frame(m, quads, 2u, NULL, 0u, NULL, 0u, &run, 1u, (const uint8_t *)words, sizeof(words) - 1u,
-                                NULL, 0u, NULL, 0u, &clip, 1u, 0u) != 0u);
+                                NULL, 0u, NULL, 0u, &clip, 1u, 0.0f, 0u) != 0u);
     return ui_metal_test_glass_blurs(m);
 }
 

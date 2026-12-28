@@ -30,7 +30,8 @@ static uint64_t open_window(void) {
         { .slot = 1u << 24 | 1u, .w = 100.0f, .h = 300.0f, .alpha = 1.0f },
         { .slot = 3u << 24 | 1u, .x = 250.0f, .y = 8.0f, .w = 100.0f, .h = 36.0f, .radius = 10.0f, .alpha = 1.0f },
     };
-    CHECK(blood_ui_place_panes(host, panes, 2u, NULL, 0u) != 0u);
+    // An app in a pane has no window of its own, and macOS draws nothing for it there.
+    CHECK(blood_ui_place_panes(host, panes, 2u, NULL, 0u) == (blood_mac_nswindow(host) ? 1u : 0u));
     return host;
 }
 
