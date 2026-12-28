@@ -51,9 +51,9 @@ def alive(name):
 
 
 def apps():
-    """The apps that can be driven: those with pkg/replay, which reads the options for it."""
+    """The apps that can be driven: those that start with replay.start, which reads --listen."""
     return [main.parent.name for main in sorted((ROOT / "examples").glob("*/main.blood"))
-            if 'name: "replay"' in (main.parent / "package.blood").read_text()]
+            if "replay.start" in main.read_text()]
 
 
 def forget(name):
