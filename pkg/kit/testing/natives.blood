@@ -53,12 +53,17 @@ pub fn Native.other(n: Native) -> i64 {
     }
 }
 
-/// Uses the native control called `name`. There has to be one that is on.
-pub fn Desk.use<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, name: str) {
-    let all = natives(d.scene)
+/// The native control called `name`. There has to be one that is on.
+pub fn native_named<Msg>(w: ui.Scene<Msg>, name: str) -> Native {
+    let all = natives(w)
     let i = all.find_index({ n => n.name == name && n.enabled })
     if i is .None { dbg("no native control is called $name") }
     assert i is .Some(_)
-    d.send(.Control { slot: all[i ?? 0].slot, value: all[i ?? 0].other() })
+    all[i ?? 0].clone()
+}
+/// Uses the native control called `name`.
+pub fn Desk.use<Page: ui.App<Msg>, Msg: std.Clone>(mut d: Desk<Page, Msg>, name: str) {
+    let n = native_named(d.scene, name)
+    d.send(.Control { slot: n.slot, value: n.other() })
     d.frames(2)
 }

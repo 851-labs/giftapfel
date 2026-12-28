@@ -10,6 +10,7 @@ test "every section says what its controls are" {
         for f in ui.access_faults(d.scene) { if !faults.contains(f) { faults.push(f.clone()) } }
     }
     for f in faults { dbg("$f") }
+    assert kit.testing.natives(d.scene).any({ n => n.name == "Search sections" })
     assert faults.is_empty()
 }
 
@@ -85,7 +86,7 @@ test "whatever Tab reaches in the window has a focus ring, and the page brings i
     }
     for f in faults { dbg("$f") }
     // What the window has besides its sections.
-    for name in ["Search sections", "Sections, list", "Resize sidebar", "Use Light Appearance"] {
+    for name in ["Sections, list", "Resize sidebar", "Use Light Appearance"] {
         assert names.any({ n => n.starts_with(name) })
     }
     assert faults.is_empty()

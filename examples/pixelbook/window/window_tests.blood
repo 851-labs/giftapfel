@@ -123,7 +123,7 @@ test "fingers stop a glide where it is" {
 test "a search leaves the sections that match, and Return opens the first" {
     let d = Desk.make()
     d.say(.Find)
-    d.send(.Commit { text: "slider" })
+    d.send(.ControlText { slot: kit.testing.native_named(d.scene, "Search sections").slot, text: "slider" })
     d.wait(4)
     assert d.s.query == "slider"
     let found = matching("slider")

@@ -6,9 +6,7 @@ priv const FIELD: f32 = 28.0
 priv const LIST_TOP: f32 = giftapfel.BAR + FIELD + 8.0
 
 fn search_id() -> ui.Id {
-    kit.field_id(
-        ui.key("window").child("chrome").child("window").child("side").child("slide").child("content").child("search").child("at").child("search")
-    )
+    ui.key("window").child("chrome").child("window").child("side").child("slide").child("content").child("search").child("at").child("search")
 }
 
 /// The sections that have every word of `query`, by number.
@@ -44,15 +42,11 @@ fn rows(query: str) -> Vec<kit.list.Item> {
 fn sidebar(s: State, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let pane = p.on_pane()
     kit.place(mut v, "search", ui.Rect.new(12.0, giftapfel.BAR, w - 24.0, FIELD)) { mut v =>
-        let look = kit.Field { w: w - 24.0, h: FIELD, prompt: "Search sections" }
-        kit.text_field(mut v, "search", "Search sections", s.query, look, pane) { move q => .Filter(move q) }
+        let look = ui.ControlLook { size: .Large, w: .Some(w - 24.0) }
+        v.native_search("search", "Search sections", s.query, "Search sections", look, Msg.Filter)
     }
     kit.place(mut v, "list", ui.Rect.new(0.0, LIST_TOP, w, h - LIST_TOP)) { mut v =>
         v.scope("own", { (move m: kit.list.Msg) -> Msg => .List(move m) }) { mut v => s.list.draw(pane, mut v, w, h - LIST_TOP) }
     }
-    if v.is_focused(search_id()) {
-        v.key(.Enter, ui.Mods {}, .OpenFirst)
-        v.key(.Down, ui.Mods {}, .OpenFirst)
-        v.key(.Escape, ui.Mods {}, .EndSearch)
-    }
+    if v.is_focused(search_id()) { v.key(.Enter, ui.Mods {}, .OpenFirst) }
 }

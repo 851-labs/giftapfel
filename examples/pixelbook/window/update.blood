@@ -35,11 +35,6 @@ fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
                 s.go(found[0], mut cmds)
             }
         }
-        .EndSearch => {
-            s.query = ""
-            s.show_rows(cmds.now())
-            cmds.focus(s.list.focus_id())
-        }
         .Find => {
             if !s.chrome.shows_side() { s.chrome.on(.ToggleSide, cmds.now()) }
             cmds.focus(search_id())

@@ -108,7 +108,11 @@ priv fn dead_in(package: str) -> str {
             if !pressable(c.role) || c.at.y + c.at.h > 800.0 { continue }
             // The code under a group is the same in every section.
             if c.name.starts_with(SHOW) { continue }
-            if c.native is .Some(n) { d.send(.Control { slot: n.slot, value: n.other() }) } else {
+            if c.native is .Some(n) {
+                // 11 is a search field.
+                if n.kind == 11 { d.send(.ControlText { slot: n.slot, text: "e" }) }
+                else { d.send(.Control { slot: n.slot, value: n.other() }) }
+            } else {
                 let x = c.at.x + c.at.w / 2.0
                 let y = c.at.y + c.at.h / 2.0
                 d.send(.Down { x, y })

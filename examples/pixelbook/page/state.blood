@@ -10,7 +10,7 @@ enum Msg {
     /// The window or the column of the page has another width.
     Size(f32, bool), Column(f32)
     List(kit.list.Msg)
-    Filter(str), OpenFirst, EndSearch, Find
+    Filter(str), OpenFirst, Find
     /// Shows the section with this number, and the one before or after.
     Go(u64), Step(i64)
     /// Shows it at once.

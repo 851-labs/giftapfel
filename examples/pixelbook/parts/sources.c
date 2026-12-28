@@ -19,6 +19,8 @@ static const unsigned char all[] = {
 , 0,
 #embed "../sections/native/popups.blood"
 , 0,
+#embed "../sections/native/searches.blood"
+, 0,
 #embed "../sections/native/asks.blood"
 , 0,
 #embed "../sections/native/liquid.blood"

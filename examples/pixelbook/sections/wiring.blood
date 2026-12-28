@@ -70,6 +70,13 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            package: "pkg/ui", id: "searches", title: "Search Fields", symbol: "magnifyingglass"
+            words: "native appkit find text"
+            draw: { l, r, p, mut v =>
+                part(mut v, "searches", LiveMsg.Searches) { mut v => searches.draw(l.searches, r, p, mut v) }
+            }
+        }
+        Section {
             package: "pkg/ui", id: "asks", title: "Menus, Alerts and Dialogs", symbol: "exclamationmark.bubble"
             words: "native appkit context open save question"
             draw: { l, r, p, mut v =>
@@ -182,6 +189,7 @@ struct Live {
     pushes: pushes.State = pushes.State {}
     segments: segments.State = segments.State {}
     switches: switches.State = switches.State {}
+    searches: searches.State = searches.State {}
     levels: levels.State = levels.State {}
     popups: popups.State = popups.State {}
     asks: asks.State = asks.State {}
@@ -205,6 +213,7 @@ enum LiveMsg {
     Pushes(pushes.Msg)
     Segments(segments.Msg)
     Switches(switches.Msg)
+    Searches(searches.Msg)
     Levels(levels.Msg)
     Popups(popups.Msg)
     Asks(asks.Msg)
@@ -229,6 +238,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Pushes(m) => cmds.scope(LiveMsg.Pushes) { mut c => pushes.on(mut l.pushes, move m, mut c) }
         .Segments(m) => cmds.scope(LiveMsg.Segments) { mut c => segments.on(mut l.segments, move m, mut c) }
         .Switches(m) => cmds.scope(LiveMsg.Switches) { mut c => switches.on(mut l.switches, move m, mut c) }
+        .Searches(m) => cmds.scope(LiveMsg.Searches) { mut c => searches.on(mut l.searches, move m, mut c) }
         .Levels(m) => cmds.scope(LiveMsg.Levels) { mut c => levels.on(mut l.levels, move m, mut c) }
         .Popups(m) => cmds.scope(LiveMsg.Popups) { mut c => popups.on(mut l.popups, move m, mut c) }
         .Asks(m) => cmds.scope(LiveMsg.Asks) { mut c => asks.on(mut l.asks, move m, mut c) }
