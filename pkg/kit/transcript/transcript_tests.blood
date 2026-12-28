@@ -151,3 +151,18 @@ test "the keys that scroll a page go through it" {
     d.wait(1500)
     assert top(d, 1) == .Some(50.0)
 }
+test "it says whether rows are over its top" {
+    assert State.new().is_scrolled(0)
+    let d = book(60)
+    assert d.page.scroll.is_scrolled(d.scene.now_ns)
+    d.key(.Tab)
+    d.key(.Home)
+    d.wait(1500)
+    assert !d.page.scroll.is_scrolled(d.scene.now_ns)
+    // One that fits, and one with nothing in it.
+    for n in [0u64, 2] {
+        let d = book(n)
+        d.frames(2)
+        assert !d.page.scroll.is_scrolled(d.scene.now_ns)
+    }
+}

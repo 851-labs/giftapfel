@@ -51,6 +51,9 @@ priv const RISE_NS: u64 = 320_000_000
 pub fn State.new() -> State { State { roll: kit.scroll.Held.new() } }
 /// Whether it is at its end, and so stays there.
 pub fn State.at_end(s: State) -> bool { !s.away }
+/// Whether rows went up over its top, where a bar may be. Before the first draw it says yes, since it opens at its end.
+/// `now` is `v.now_ns`.
+pub fn State.is_scrolled(s: State, now: u64) -> bool { s.roll.view == 0.0 || s.roll.at(now) > 1.0 }
 /// Goes to the end, as after a person sent something, and stays there.
 pub fn State.to_end(mut s: State, now: u64) {
     if !s.away { return }
