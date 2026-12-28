@@ -1,0 +1,132 @@
+/// What a person does in the window: they ask, read, search and start over.
+namespace siri
+
+struct App { s: State }
+impl ui.App<Msg> for App {
+    fn draw(a: App, mut v: ui.View<Msg>) { draw(a.s, mut v) }
+    fn on(mut a: App, m: Msg, mut c: ui.Cmds<Msg>) {
+        let own = std.mem.replace(mut c, ui.Cmds.new<Msg>())
+        c = on(mut a.s, m.clone(), move own)
+    }
+}
+priv fn desk(w: f32 = 1116.0, h: f32 = 900.0) -> kit.testing.Desk<App, Msg> { kit.testing.Desk.open(w, h, App { s: State.new() }) }
+fn State.last(s: State) -> view Turn {
+    let t = s.talks[s.at()]
+    t.turns[t.turns.len() - 1]
+}
+fn State.does(mut s: State, move m: Msg) { let _ = on(mut s, move m, ui.Cmds.new<Msg>()) }
+
+test "a question gets its answer word by word, and the conversation stays at its end" {
+    let d = desk()
+    d.click("Ask Siri")
+    d.kind("Show me some code")
+    d.key(.Enter)
+    assert d.page.s.draft.shown().is_empty() && d.page.s.last().ask == "Show me some code" && d.page.s.last().out == 0
+    d.wait(1500)
+    let some = d.page.s.last().out
+    assert some > 0 && some < d.page.s.last().whole.len()
+    assert d.page.s.talks[0].scroll.at_end()
+    d.wait(6000)
+    assert d.page.s.last().is_done()
+    assert d.page.s.talks[0].preview.starts_with("This counts how often")
+    assert d.shows("Sources: code.example")
+    let pill = d.place("Sources: code.example")
+    assert pill.bottom() < 900.0 && pill.bottom() > 780.0
+}
+
+test "who scrolled up reads on in peace while an answer comes" {
+    let d = desk()
+    d.say(.Ask("Compare them in a table"))
+    d.wait(900)
+    d.send(.Wheel { x: 700.0, y: 400.0, dx: 0.0, dy: -900.0, precise: true })
+    d.frames(3)
+    assert !d.page.s.talks[0].scroll.at_end()
+    let before = d.place("Answer")
+    d.wait(5000)
+    assert d.page.s.last().is_done() && d.place("Answer") == before
+}
+
+test "the words of an answer are selected across its paragraphs and copied" {
+    let d = desk()
+    d.say(.Pick(6))
+    d.redraw()
+    let r = d.place("Answer")
+    d.click_at(r.x + 60.0, r.y + 8.0)
+    d.key(.Char { ch: 'a' }, ui.Mods { cmd: true })
+    d.key(.Char { ch: 'c' }, ui.Mods { cmd: true })
+    assert d.scene.clipboard.starts_with("The Moon pulls on the sea") && d.scene.clipboard.contains("On the near side")
+    assert !d.scene.clipboard.contains("**")
+}
+
+test "only one answer has a selection" {
+    let s = State.new()
+    s.does(.Answer(11, .SelectAll))
+    s.does(.Answer(12, .SelectAll))
+    assert !s.talks[0].turns[0].answer.has_selection() && s.talks[0].turns[1].answer.has_selection()
+}
+
+test "a search leaves the conversations that say it, also in their answers" {
+    let s = State.new()
+    s.search = " BOWLINE "
+    assert [s.talks[i].id for i in s.found()] == [8]
+    s.search = "zebra"
+    assert s.found().is_empty()
+    s.search = ""
+    s.only = .Code
+    assert s.found().all({ i => s.talks[i].has_code() }) && s.found().len() == 5
+}
+
+test "the search button turns into a field, and Escape ends it" {
+    let d = desk()
+    d.click("Search")
+    d.kind("knot")
+    assert d.page.s.search == "knot" && d.shows("Four Useful Knots") && !d.shows("Herbs on a Balcony")
+    d.key(.Escape)
+    assert !d.page.s.finding && d.shows("Herbs on a Balcony")
+}
+
+test "a new conversation is empty, there is only one of them, and its first question names it" {
+    let d = desk()
+    let n = d.page.s.talks.len()
+    d.click("New Conversation")
+    d.click("New Conversation")
+    assert d.page.s.talks.len() == n + 1 && d.page.s.talks[0].turns.is_empty()
+    d.kind("why is the sea salty, and has it always been?")
+    d.key(.Enter)
+    assert d.page.s.talks[0].title == "Why is the sea salty, and has it"
+}
+
+test "the last conversation that is deleted leaves an empty one" {
+    let d = desk()
+    for i in 1u64..13u64 {
+        d.say(.Delete(i))
+        d.redraw()
+    }
+    assert d.page.s.talks.len() == 1 && d.page.s.talks[0].turns.is_empty()
+}
+
+test "it holds together in the smallest window" {
+    let d = desk(600.0, 420.0)
+    for i in 1u64..13u64 {
+        d.say(.Pick(i))
+        d.frames(3)
+        let r = d.place("Answer")
+        assert r.x >= 0.0 && r.right() <= 600.0
+    }
+    assert d.place("Microphone").right() <= 600.0
+}
+
+test "a word more costs the same in a long conversation as in a short one" {
+    let grew = kit.testing.growth(12) { n =>
+        let d = desk()
+        let turns: Vec<Turn> = []
+        for i in 0..n { turns.push(Turn.done(5000 + i, "What about number $i?", d.page.s.talks[1].turns[0].whole, [])) }
+        d.page.s.talks[0].turns = move turns
+        d.say(.Ask("Show me some code"))
+        d.wait(1000)
+        let from = std.perf.now_ns()
+        d.wait(500)
+        std.perf.now_ns() - from
+    }
+    assert grew < 3
+}

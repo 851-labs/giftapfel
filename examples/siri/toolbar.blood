@@ -1,0 +1,59 @@
+/// What floats at the top: a button that filters the conversations, one for a new conversation, and one that turns into
+/// a search field. There is no bar under them.
+namespace siri
+
+priv const EDGE: f32 = 8.0
+priv const FIELD: f32 = 220.0
+
+fn draw_toolbar(s: State, left: f32, mut v: ui.View<Msg>) {
+    let vw = v.width()
+    let high = giftapfel.GLASS
+    // In a very narrow window the sidebar is gone, and its button with it.
+    if left >= 150.0 {
+        kit.place(mut v, "filter", ui.Rect.new(left - EDGE - high, EDGE, high, high)) { mut v =>
+            let item = giftapfel.GlassItem<Msg> { symbol: "line.3.horizontal.decrease", label: "Filter", menu: true, arrow: false, on: !(s.only is .All), msg: .Filter }
+            giftapfel.glass_group(mut v, "button", [move item])
+        }
+    }
+    kit.place(mut v, "new", ui.Rect.new(std.num.max(left + EDGE, giftapfel.LIGHTS), EDGE, high, high)) { mut v =>
+        giftapfel.glass_button(mut v, "button", "New Conversation", "square.and.pencil", .New)
+    }
+    if !s.finding {
+        kit.place(mut v, "find", ui.Rect.new(vw - EDGE - high, EDGE, high, high)) { mut v =>
+            giftapfel.glass_button(mut v, "button", "Search", "magnifyingglass", .Find(true))
+        }
+        return
+    }
+    let look = v.look()
+    kit.place(mut v, "search", ui.Rect.new(vw - EDGE - FIELD, EDGE, FIELD, high)) { mut v =>
+        v.native_glass("glass", ui.NativeGlass { radius: high / 2.0 }, .Fill, .Fill)
+        let g = v.open_stack("on", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+        let clear: Option<ui.Color> = .Some(ui.Color.clear())
+        let ink = look.colors.secondary_label
+        let words = ui.Style {
+            bg: clear, hover_bg: clear, pressed_bg: clear, color: .Some(if s.search.is_empty() { ink } else { look.colors.label })
+            caret_ink: .Some(look.colors.accent), font: ui.Font.sized(13.0, ui.FACE_REGULAR)
+            pad: ui.Insets { left: 35.0, top: 10.0, right: 34.0, bottom: 10.0 }, radius: high / 2.0
+        }
+        v.field("find", "Search", s.search, ui.FieldSpec { w: .Fill, h: .Fill, style: v.style(words) }) { move t => .Search(move t) }
+        v.describe_role(.SearchField)
+        v.on_key(.Escape, ui.Mods {}, .Find(false))
+        symbol_at(mut v, "glass sign", "magnifyingglass", 12.0, ink)
+        symbol_at(mut v, "close sign", "xmark", FIELD - 30.0, ink)
+        kit.place(mut v, "close", ui.Rect.new(FIELD - 36.0, 0.0, 36.0, high)) { mut v =>
+            v.end(v.open_stack("on", ui.Box { h: .Fill }))
+            v.on_click(.Find(false))
+            v.describe_role(.Button)
+            v.describe_name("Close Search")
+        }
+        v.end(move g)
+    }
+}
+priv fn symbol_at(mut v: ui.View<Msg>, key: str, symbol: str, x: f32, ink: ui.Color) {
+    kit.place(mut v, key, ui.Rect.new(x, 8.0, 20.0, 20.0)) { mut v =>
+        v.system_symbol_styled("symbol", symbol, 20.0, 13.0, ui.SYMBOL_MEDIUM, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
+        v.decorative()
+    }
+}
+/// The search field, for the keyboard to go to.
+fn search_id() -> ui.Id { ui.key("chrome").child("bar").child("on").child("search").child("at").child("on").child("find") }

@@ -77,6 +77,10 @@ pub fn State.write(mut s: State, markdown: str, now: u64) {
     if s.selection is .Some(chosen) { s.selection = chosen.carried(0, moves, s.doc.text, doc.text) }
     s.doc = move doc
 }
+/// Nothing is selected any more, as after a press in another text.
+pub fn State.clear(mut s: State) { s.selection = .None }
+/// Whether there is anything to copy.
+pub fn State.has_selection(s: State) -> bool { !s.selected().is_empty() }
 /// Its words as they were written, without marks.
 pub fn State.words(s: State) -> view str { s.doc.words() }
 /// Words as they are, without reading any Markdown in them.
@@ -194,11 +198,11 @@ priv fn State.menu(s: State, link: Option<u32>) -> ui.Menu<Msg> {
     }
     m.item("Copy", .Copy(.Words))
     m.symbol("doc.on.doc")
-    m.enabled(!s.selected().is_empty())
+    m.enabled(s.has_selection())
     if s.reads is .Markdown {
         m.item("Copy as Markdown", .Copy(.Markdown))
         m.symbol("doc.on.doc")
-        m.enabled(!s.selected().is_empty())
+        m.enabled(s.has_selection())
     }
     m.item("Select All", .SelectAll)
     m.symbol("selection.pin.in.out")

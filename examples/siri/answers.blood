@@ -1,0 +1,86 @@
+/// What questions are answered with. The words of a question only choose which of these it gets.
+namespace siri
+
+/// What the plus button offers to ask: a name, a symbol and the question.
+const SUGGESTIONS: [(str, str, str); 4] = [
+    ("Some Code", "chevron.left.forwardslash.chevron.right", "Show me some code that counts words")
+    ("A Table", "tablecells", "Compare three ways to cross a lake in a table")
+    ("A Plan", "list.number", "Make a plan for a day in the mountains")
+    ("A Short Answer", "text.quote", "Why is the sky blue, in short?")
+]
+
+/// The answer to `ask`, which is the `n`th question, and the pages it is said to be from.
+fn answer_to(ask: str, n: u64) -> (str, Vec<Source>) {
+    let words = std.text.lower(ask)
+    let pick = if words.contains("code") || words.contains("script") { 0 } else if words.contains("table") || words.contains("compare") { 1 } else if words.contains("plan") || words.contains("steps") { 2 } else if words.contains("why") || words.contains("short") { 3 } else { n % 4 }
+    let whole = [COUNTING, LAKE, MOUNTAINS, SKY][pick].clone()
+    let sources: Vec<Source> = match pick {
+        0 => [Source { name: "code.example", title: "Counting Things" }, Source { name: "words.example", title: "What a Word Is" }]
+        1 => [Source { name: "harbor.example", title: "Small Boats" }]
+        2 => [Source { name: "maps.example", title: "Marked Trails" }, Source { name: "sky.example", title: "A Field Guide" }, Source { name: "oven.example", title: "Food for a Long Day" }]
+        _ => [Source { name: "sky.example", title: "A Field Guide" }]
+    }
+    (whole, sources)
+}
+
+priv const COUNTING: str = """
+This counts how often each word is there, and prints the ones that are used most:
+
+```typescript
+const count = new Map<string, number>();
+
+for (const word of text.toLowerCase().match(/\\p{L}+/gu) ?? []) {
+  count.set(word, (count.get(word) ?? 0) + 1);
+}
+
+const most = [...count].sort((a, b) => b[1] - a[1]).slice(0, 10);
+console.table(most.map(([word, times]) => ({ word, times, share: (times / count.size).toFixed(3) })));
+```
+
+## How it works
+
+1. `match` finds everything that is made of **letters**, in any script.
+2. The map keeps one number for each word.
+3. The list is sorted by that number, and only its start is kept.
+
+It takes *don’t* for two words. If that matters, allow [an apostrophe](https://words.example/apostrophe) between letters.
+"""
+
+priv const LAKE: str = """
+It depends on how much you mind getting wet:
+
+| Way | Time for 2 km | You need | Dry? |
+|:--|--:|:--|:-:|
+| Rowing boat | 25 min | Two oars and patience | Yes |
+| Paddle board | 35 min | Balance | Mostly |
+| Swimming | 50 min | A warm day, and somebody in a boat | No |
+
+**Take the boat** if there is wind. For everything else, take the one that you will still talk about next week.
+"""
+
+priv const MOUNTAINS: str = """
+Here is a day that leaves time to sit down.
+
+## Before you go
+
+- Look at the weather, and at the *last* bus back.
+- Pack water, bread and something against the rain.
+- Tell somebody which way you take.
+
+## The day
+
+1. **7:30** – Start while it is cool.
+2. **10:00** – Rest at the first hut.
+3. **12:30** – Be at the top.
+    - Eat before you are hungry.
+    - Turn back if clouds build up, also when it is not far.
+4. **16:00** – Be down again.
+
+> The way down is half of the way. Most people slip there, because they think it is over.
+"""
+
+priv const SKY: str = """
+Sunlight has all colors in it. Air scatters **blue** light much more than red, so blue reaches you from everywhere.
+
+In the evening the light comes a longer way through the air. Most of the blue is gone by then, and *red* is what is left.
+"""

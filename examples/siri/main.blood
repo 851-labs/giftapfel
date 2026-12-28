@@ -1,0 +1,58 @@
+/// A copy of the Mac's Siri app on made-up conversations: ./b siri. It shows how the kit sets Markdown and code. What you
+/// ask gets one of a few made-up answers, word by word. Nothing listens, and nothing leaves the window.
+namespace siri
+
+enum Msg {
+    Chrome(giftapfel.ChromeMsg), Pick(u64), RowMenu(u64), Delete(u64), New
+    Scroll(kit.transcript.Msg)
+    /// Something in the answer of a turn.
+    Answer(u64, kit.markdown.Msg)
+    /// The next word of a turn's answer is due.
+    Word { talk: u64, turn: u64 }
+    Draft(ui.AreaMsg), Write, Ask(str), AskMenu(u64), Copy(str)
+    Plus, Microphone, Filter, Show(Only), Sources(u64), Page(str)
+    Find(bool), Search(str)
+}
+/// Which conversations the sidebar has.
+@derive(Copy, Eq) enum Only { All, Code, Pictures }
+
+struct State {
+    chrome: giftapfel.Chrome
+    talks: Vec<Talk>
+    /// The id of the conversation that shows.
+    open: u64 = 1
+    draft: ui.TextArea
+    only: Only = .All
+    /// The search field is there.
+    finding: bool = false
+    search: str = ""
+    /// How many questions were answered.
+    answered: u64 = 0
+    next: u64 = 1000
+}
+fn State.new() -> State {
+    let panes = giftapfel.Panes { side: giftapfel.PaneSize { usual: 336.0, min: 220.0, max: 420.0 } }
+    State { chrome: giftapfel.Chrome.new(panes), talks: opening_talks(), draft: ui.TextArea.of("") }
+}
+/// Which conversation shows. There is always one.
+fn State.at(s: State) -> u64 {
+    for i in 0..s.talks.len() { if s.talks[i].id == s.open { return i } }
+    0
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: 340.0, bar_face: false }, Msg.Chrome
+        { mut v, w => draw_sidebar(s, mut v, w) }
+        { mut v, w =>
+            draw_transcript(s, mut v, w)
+            draw_compose(s, mut v, w)
+        }
+        { mut v, l, _r => draw_toolbar(s, l, mut v) }
+        { mut _v, _w => })
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        giftapfel.run("Giftapfel Siri", giftapfel.WindowSize { w: 1116.0, h: 900.0, least_w: 600.0, least_h: 420.0 }, State.new(), draw, on)
+    }
+}
