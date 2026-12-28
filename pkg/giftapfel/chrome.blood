@@ -55,7 +55,7 @@ pub enum ChromeMsg { Side(DividerMsg), Inspector(DividerMsg), ToggleSide, Toggle
 
 pub fn Chrome.shows_side(c: Chrome) -> bool { c.side.open }
 pub fn Chrome.shows_inspector(c: Chrome) -> bool { c.inspector.open }
-priv fn Chrome.widths(c: Chrome) -> Widths {
+fn Chrome.widths(c: Chrome) -> Widths {
     Widths { left: if c.side.open { c.side.w } else { 0.0 }, right: if c.inspector.open { c.inspector.w } else { 0.0 } }
 }
 
@@ -84,7 +84,7 @@ fn Chrome.fit(c: Chrome, at: Widths, room: f32) -> (f32, f32) {
     let left = one_pane(at.left, room, c.side_size.min)
     (left, one_pane(at.right, room - left, c.inspector_size.min))
 }
-priv fn one_pane(w: f32, room: f32, min: f32) -> f32 {
+fn one_pane(w: f32, room: f32, min: f32) -> f32 {
     if room >= w { (w * 2.0).round() / 2.0 } else if room >= min { (room * 2.0).floor() / 2.0 } else { 0.0 }
 }
 
@@ -142,7 +142,7 @@ pub fn window<Msg>(
     let b = v.open_stack("content", ui.Box { h: .Fill })
     content(mut v, mid)
     v.end(move b)
-    under_bar(mut v, c.bar, f, look)
+    under_bar(mut v, c.bar, f.bar_h, look)
     v.end(move m)
     v.describe_name("Content")
     if right > 0.0 {
@@ -194,11 +194,11 @@ priv fn grips<Msg>(mut v: ui.View<Msg>, c: Chrome, f: Frame, left: f32, right: f
 }
 
 /// What a toolbar is made of, over the content: macOS's blur, the tint of a hovered bar and the line under it.
-priv fn under_bar<Msg>(mut v: ui.View<Msg>, b: BarFade, f: Frame, look: ui.Look) {
+fn under_bar<Msg>(mut v: ui.View<Msg>, b: BarFade, bar_h: f32, look: ui.Look) {
     let (face, blur) = (b.face.at(v.now_ns), b.blur.at(v.now_ns))
     if face <= 0.0 && blur <= 0.0 { return }
     let g = v.open_col("bar face", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
-    let s = v.open_stack("top", ui.Box { h: .Fixed(f.bar_h) })
+    let s = v.open_stack("top", ui.Box { h: .Fixed(bar_h) })
     let tint = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, (if look.dark { 0.036 } else { 0.02 }) * face)
     v.rect("tint", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(tint) }) })
     if blur > 0.0 {
