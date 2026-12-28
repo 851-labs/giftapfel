@@ -1,0 +1,67 @@
+/// What crosses to C and Metal is laid out as Blood lays it out, which clang confirms, and the rest is refused.
+/// `window_host_tests.blood` of pkg/ui has a service.
+namespace abi_tests
+
+@repr(C) @derive(abi.C, abi.Metal, Copy)
+struct Apple { kind: u8, weight: f32, uv: [f32; 2], place: simd<f32, 4>, ink: simd<f16, 4>, ripe: bool }
+
+@repr(C, nopad) @derive(abi.C, abi.Metal, Copy)
+struct Basket { id: u32, count: u32 }
+
+test "a struct has the size and the offsets in C that it has in Blood" {
+    let (apple, basket): (Option<Apple>, Option<Basket>) = (.None, .None)
+    let c = abi.C.c_decl(apple)
+    assert c.contains("_Static_assert(sizeof(Apple) == ${std.mem.size_of<Apple>()}, \"Apple: size\");")
+    let offsets: [(str, u64); 6] = [("kind", 0), ("weight", 4), ("uv", 8), ("place", 16), ("ink", 32), ("ripe", 40)]
+    for (field, at) in offsets {
+        assert c.contains("_Static_assert(offsetof(Apple, $field) == $at, \"Apple.$field: offset\");")
+    }
+    // Both ask for a vector of four floats, and the header has its typedef once.
+    let header = abi.c_header("ORCHARD_H", [c, abi.C.c_decl(basket)])
+    assert std.text.count(header, "typedef float blood_f32x4") == 1
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
+        std.r#test.assert_clang_c11("abi", [std.r#test.ClangFile { name: "orchard.h", text: header }], ["orchard.h"], [])?
+    }
+}
+
+test "a struct in Metal has Metal's types and the same offsets" {
+    let apple: Option<Apple> = .None
+    let metal = abi.Metal.metal_decl(apple)
+    for line in ["uchar kind;", "float uv[2];", "float4 place;", "half4 ink;", "alignof(Apple) == 16", "offset"] {
+        assert metal.contains(line)
+    }
+    assert metal.contains("static_assert(__builtin_offsetof(Apple, ink) == 32, \"Apple.ink: offset\");")
+}
+
+priv const PLAIN: std.meta.Repr = .C { nopad: false }
+
+priv fn known(name: str, shape: std.meta.DefShape) -> std.meta.DefInfo {
+    std.meta.DefInfo { name: name.clone(), has_origin: true, shape: shape.clone(), path: name.clone(), generic_path: "", type_args: [] }
+}
+
+/// What `abi.C` says about a struct called `Bad`. Types 0 to 4 are `u8`, `u32`, `str`, three floats and eight floats.
+priv fn refusal(repr: std.meta.Repr, align: u32, types: [u64]) -> str {
+    let fields = [std.meta.Field {
+        name: "f$i", ty: std.meta.Ty { id: types[i] }, born: "f$i", attrs: [], refined: .None
+    } for i in 0..types.len]
+    let plan = abi.derive_c(std.meta.Schema {
+        target: std.meta.Def { id: 0 }, trait_def: std.meta.Def { id: 1 }
+        defs: [known("Bad", .Struct { linear: false, fields }), known("C", .Trait { fns: [] })]
+        types: [.Scalar { kind: .U8 }, .Scalar { kind: .U32 }, .Str, .Simd { lane: .F32, width: 3 }, .Simd { lane: .F32, width: 8 }]
+        implemented: [], uses: []
+        layouts: [std.meta.Layout { repr, align, fields: [] }, std.meta.Layout { repr: .Default, align: 0, fields: [] }]
+    })
+    if plan is .Refuse { field, reason } { "$field: $reason" } else { "fine" }
+}
+
+test "a layout that C or Metal would read differently is refused, with the field" {
+    assert refusal(PLAIN, 0, [0, 1]) == "fine"
+    assert refusal(.Default, 0, [0]) == ": Bad is not @repr(C)"
+    assert refusal(.C { nopad: true }, 0, [0, 1]) == "f1: @repr(C, nopad) leaves 3 bytes of padding before this field"
+    assert refusal(.C { nopad: true }, 0, [1, 0]) == ": @repr(C, nopad) leaves 3 bytes of padding at the end"
+    assert refusal(PLAIN, 16, [1]) == ": @align doesn't cross to C"
+    assert refusal(PLAIN, 0, []) == ": a struct without fields has no layout in C"
+    assert refusal(PLAIN, 0, [2]).starts_with("f0: only scalars, vectors and arrays")
+    assert refusal(PLAIN, 0, [3]).starts_with("f0: C and Metal lay out only vectors of 2 or 4")
+    assert refusal(PLAIN, 0, [4]).starts_with("f0: C and Metal lay out only vectors of 2 or 4")
+}

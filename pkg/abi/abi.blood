@@ -1,0 +1,215 @@
+/// One layout, three readers. `@derive(abi.C, abi.Metal)` on a `@repr(C)` struct spells it in C and in Metal, with
+/// asserts on its size, its alignment and the offset of every field. `@derive(abi.C)` on an `extern service` spells
+/// the prototypes of its functions, as `C_for_NAME()`.
+///
+/// Only what crosses here is known: scalars, vectors of 2 or 4 lanes, arrays of them, and for functions slices and
+/// pointers to functions too. Anything else is refused while the program is compiled. A name that C or Metal
+/// reserves is not looked for: their compilers refuse it.
+namespace abi
+
+/// `abi.C.c_decl(Option<T>.None)` is the declaration of `T` in C.
+@deriver(abi.derive_c) pub trait C { fn c_decl(probe: Option<Self>) -> str }
+
+/// `abi.Metal.metal_decl(Option<T>.None)` is the declaration of `T` in Metal.
+@deriver(abi.derive_metal) pub trait Metal { fn metal_decl(probe: Option<Self>) -> str }
+
+@budget(max_steps: 4000000)
+pub fn derive_c(s: std.meta.Schema) -> std.meta.DerivePlan { plan(s, .C, "c_decl") }
+
+@budget(max_steps: 4000000)
+pub fn derive_metal(s: std.meta.Schema) -> std.meta.DerivePlan { plan(s, .Metal, "metal_decl") }
+
+/// A C header with `decls` in order. A `typedef` that several of them need is there once.
+pub fn c_header(guard: str, decls: [str]) -> str {
+    let out: str = "#ifndef ${guard}\n#define ${guard}\n#include <stdbool.h>\n#include <stddef.h>\n#include <stdint.h>\n\n"
+    let typedefs = std.Set.new<str>()
+    for text in decls {
+        for line in std.text.lines(text) {
+            if is_vector(line) && !typedefs.insert(line.clone()) { continue }
+            out.push(line)
+            out.push("\n")
+        }
+        out.push("\n")
+    }
+    out.push("#endif\n")
+    out
+}
+
+/// A Metal source with `decls` in order.
+pub fn metal_header(decls: [str]) -> str {
+    let out: str = "#include <metal_stdlib>\nusing namespace metal;\n\n"
+    for text in decls {
+        out.push(text)
+        out.push("\n")
+    }
+    out
+}
+
+priv fn is_vector(line: str) -> bool { line.starts_with("typedef ") && line.contains("ext_vector_type") }
+
+@derive(Copy, Eq) priv enum Dialect { C, Metal }
+
+priv struct Scalar { c: str, metal: str, short: str, size: u64 }
+
+priv fn scalar(k: std.meta.Scalar) -> Scalar {
+    match k {
+        .U8 => Scalar { c: "uint8_t", metal: "uchar", short: "u8", size: 1 }
+        .U16 => Scalar { c: "uint16_t", metal: "ushort", short: "u16", size: 2 }
+        .U32 => Scalar { c: "uint32_t", metal: "uint", short: "u32", size: 4 }
+        .U64 => Scalar { c: "uint64_t", metal: "ulong", short: "u64", size: 8 }
+        .I8 => Scalar { c: "int8_t", metal: "char", short: "i8", size: 1 }
+        .I16 => Scalar { c: "int16_t", metal: "short", short: "i16", size: 2 }
+        .I32 => Scalar { c: "int32_t", metal: "int", short: "i32", size: 4 }
+        .I64 => Scalar { c: "int64_t", metal: "long", short: "i64", size: 8 }
+        .F16 => Scalar { c: "_Float16", metal: "half", short: "f16", size: 2 }
+        .F32 => Scalar { c: "float", metal: "float", short: "f32", size: 4 }
+        .F64 => Scalar { c: "double", metal: "", short: "f64", size: 8 }
+        .Bool => Scalar { c: "bool", metal: "bool", short: "bool", size: 1 }
+    }
+}
+
+/// `base name suffix` declares a field of the type, like `float uv[4]`.
+priv struct Spelled { base: str, suffix: str = "", size: u64, align: u64 }
+
+priv fn refuse(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+
+/// The type of a field. `typedefs` gets what C has to declare for it first.
+priv fn spell(
+    s: std.meta.Schema, ty: std.meta.Ty, d: Dialect, field: str, mut typedefs: str
+) -> Spelled fails { std.meta.Refused } {
+    match std.meta.ty_node(s, ty) {
+        .Bool => spell_scalar(.Bool, d, field)?
+        .Scalar { kind } => spell_scalar(kind, d, field)?
+        .Simd { lane, width } => {
+            let one = scalar(lane)
+            if width != 2 && width != 4 || lane is .Bool || one.size > 4 || d is .Metal && one.metal.is_empty() {
+                fail refuse(field, "C and Metal lay out only vectors of 2 or 4 lanes of up to 4 bytes as Blood does")
+            }
+            let size = one.size * width.to_u64()
+            if d is .Metal { return Spelled { base: "${one.metal}${width}", size, align: size } }
+            let base = "blood_${one.short}x${width}"
+            let typedef = "typedef ${one.c} ${base} __attribute__((ext_vector_type(${width})));\n"
+            if !typedefs.contains(typedef) { typedefs.push(typedef) }
+            Spelled { base, size, align: size }
+        }
+        .Array { len, elem } => {
+            if len == 0 { fail refuse(field, "an array of nothing has no layout in C") }
+            let one = spell(s, elem, d, field, mut typedefs)?
+            Spelled { base: one.base.clone(), suffix: "[${len}]${one.suffix}", size: one.size * len.to_u64(), align: one.align }
+        }
+        _ => fail refuse(field, "only scalars, vectors and arrays of them cross to C and Metal")
+    }
+}
+
+priv fn spell_scalar(k: std.meta.Scalar, d: Dialect, field: str) -> Spelled fails { std.meta.Refused } {
+    let one = scalar(k)
+    let base = if d is .C { one.c.clone() } else { one.metal.clone() }
+    if base.is_empty() { fail refuse(field, "Metal has no ${one.short}") }
+    Spelled { base, size: one.size, align: one.size }
+}
+
+priv fn round_up(n: u64, to: u64) -> u64 { (n + to - 1) / to * to }
+
+/// C's rules: a field starts at the next multiple of its alignment, and the size is a multiple of the widest one.
+priv fn struct_decl(
+    s: std.meta.Schema, name: str, fields: [std.meta.Field], d: Dialect
+) -> str fails { std.meta.Refused } {
+    let layout = std.meta.layout(s, s.target)
+    let .C { nopad } = layout.repr else { fail refuse("", "$name is not @repr(C)") }
+    if fields.is_empty() { fail refuse("", "a struct without fields has no layout in C") }
+    if layout.align != 0 { fail refuse("", "@align doesn't cross to C") }
+    for a in layout.fields { if a != 0 { fail refuse("", "@align doesn't cross to C") } }
+    let (check, align_of, offset_of) = match d {
+        .C => ("_Static_assert", "_Alignof", "offsetof")
+        .Metal => ("static_assert", "alignof", "__builtin_offsetof")
+    }
+    let (typedefs, lines, offsets, end, align) = ("", "", "", 0u64, 1u64)
+    for f in fields {
+        if f.refined is .Some { fail refuse(f.name, "C can't keep the promise of a refined field") }
+        let sp = spell(s, f.ty, d, f.name, mut typedefs)?
+        let at = round_up(end, sp.align)
+        if nopad && at != end { fail refuse(f.name, "@repr(C, nopad) leaves ${at - end} bytes of padding before this field") }
+        lines.push("    ${sp.base} ${f.name}${sp.suffix};\n")
+        offsets.push("${check}(${offset_of}(${name}, ${f.name}) == ${at}, \"${name}.${f.name}: offset\");\n")
+        end = at + sp.size
+        if sp.align > align { align = sp.align }
+    }
+    let size = round_up(end, align)
+    if nopad && size != end { fail refuse("", "@repr(C, nopad) leaves ${size - end} bytes of padding at the end") }
+    let (head, tail) = if d is .C { ("typedef struct", "} ${name};") } else { ("struct", "};") }
+    let out = "${typedefs}${head} ${name} {\n${lines}${tail}\n"
+    out.push("${check}(sizeof(${name}) == ${size}, \"${name}: size\");\n")
+    out.push("${check}(${align_of}(${name}) == ${align}, \"${name}: align\");\n${offsets}")
+    out
+}
+
+/// What a value or the elements of a slice are in C. A struct is its name, and its own `abi.C` declares it.
+priv fn spell_value(s: std.meta.Schema, ty: std.meta.Ty, name: str) -> str fails { std.meta.Refused } {
+    match std.meta.ty_node(s, ty) {
+        .Bool => "bool"
+        .Scalar { kind } => scalar(kind).c.clone()
+        .Named { def, args } if args.is_empty() && std.meta.layout(s, def).repr is .C => std.meta.def_info(s, def).name.clone()
+        _ => fail refuse(name, "only scalars, slices and pointers to functions cross in a call to C")
+    }
+}
+
+/// `std.ffi.CFn`, or an `Option` of one, which is null for `None`.
+priv fn is_function(s: std.meta.Schema, ty: std.meta.Ty) -> bool {
+    let .Named { def, args } = std.meta.ty_node(s, ty) else { return false }
+    let path = std.meta.def_info(s, def).path
+    path == "std.ffi.CFn" || path == "std.Option" && args.len() == 1 && is_function(s, args[0])
+}
+
+priv fn param(s: std.meta.Schema, p: std.meta.ParamSig) -> str fails { std.meta.Refused } {
+    if p.refined is .Some { fail refuse(p.name, "C can't keep the promise of a refined parameter") }
+    if std.meta.ty_node(s, p.ty) is .Slice { elem } {
+        if p.convention is .Move { fail refuse(p.name, "C can't take a slice for itself") }
+        let read = if p.convention is .Read { "const " } else { "" }
+        return "${read}${spell_value(s, elem, p.name)?} *${p.name}_ptr, uint64_t ${p.name}_len"
+    }
+    if !(p.convention is .Read) { fail refuse(p.name, "only a slice can be mut") }
+    if is_function(s, p.ty) { return "void (*${p.name})(void)" }
+    if std.meta.ty_node(s, p.ty) is .Named { .. } { fail refuse(p.name, "a struct crosses in a slice") }
+    "${spell_value(s, p.ty, p.name)?} ${p.name}"
+}
+
+/// A function with `@c_symbol` gives an address and calls nothing, so it has no prototype.
+priv fn service_decl(s: std.meta.Schema, ops: [std.meta.OpSig]) -> str fails { std.meta.Refused } {
+    let out: str = ""
+    for op in ops {
+        let .Some(symbol) = op.symbol else { continue }
+        if symbol.starts_with("c_symbol:") { continue }
+        if !op.sig.fails.is_empty() { fail refuse(op.sig.name, "C can't fail") }
+        let params: Vec<str> = []
+        for p in op.sig.params { params.push(param(s, p)?) }
+        let ret = match std.meta.ty_node(s, op.sig.return_type) {
+            .Unit => "void"
+            .Bool | .Scalar => spell_value(s, op.sig.return_type, op.sig.name)?
+            _ => fail refuse(op.sig.name, "only a scalar comes back from C")
+        }
+        out.push("extern ${ret} ${symbol}(${if params.is_empty() { "void" } else { std.text.join(params, ", ") }});\n")
+    }
+    out
+}
+
+priv fn plan(s: std.meta.Schema, d: Dialect, member: str) -> std.meta.DerivePlan {
+    try {
+        let info = std.meta.def_info(s, s.target)
+        let b = std.meta.builder(s)
+        match info.shape {
+            .Service { ops, .. } if d is .C => {
+                let text = service_decl(s, ops)?
+                let body = quote { $text }
+                std.meta.define(b, [], std.meta.push_ty(mut b, std.meta.TyNode.Str), body)
+            }
+            .Struct { linear: false, fields, .. } => {
+                let text = struct_decl(s, info.name, fields, d)?
+                let body = quote { $text }
+                std.meta.emit_one(b, member, .Default, body)
+            }
+            _ => fail refuse("", "only a @repr(C) struct has a layout in C and Metal, and only a service has prototypes in C")
+        }
+    } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}

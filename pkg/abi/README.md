@@ -1,16 +1,3 @@
 # abi
 
-`@derive(abi.C, abi.Metal, abi.Wgsl, abi.Hlsl)` layout calculation and prototype/header generation for C11, Metal, WGSL, and HLSL. Pure Blood (`caps: []`, no C sources).
-
-## Files
-
-- `bridge_derive.blood`, `crossing.blood` — derive expansion and ABI crossing checks
-- `c_header.blood`, `c_layout.blood`, `c_names.blood`, `c_proto.blood` — C11 layout, naming, prototypes, and header emission
-- `shader_decl.blood`, `type_spell.blood` — shader buffer/struct declarations and type spelling
-
-## Tests
-
-```sh
-blood check pkg/abi/
-blood test pkg/abi/
-```
+One layout for Blood, C and Metal. `@derive(abi.C, abi.Metal)` on a `@repr(C)` struct spells it in both, with asserts on its size, alignment and offsets. `@derive(abi.C)` on an `extern service` spells the prototypes of its functions. `./b headers` writes the engine's headers with it, and a test says when they are old.
