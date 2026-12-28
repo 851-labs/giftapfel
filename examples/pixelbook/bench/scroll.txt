@@ -2,8 +2,8 @@
 # The pointer stands in the margin, where no list inside the page takes the wheel.
 0 settle
 0.05 move 265 400
-0.1 wheel 0 -46000 5
-5.4 wheel 0 46000 4
+0.1 wheel 0 -20000 5
+5.4 wheel 0 20000 4
 9.6 key end
 10.6 key home
 11.6 key down
