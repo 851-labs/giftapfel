@@ -22,6 +22,7 @@ enum { UI_CONTROL_FOCUSED = 1u, UI_CONTROL_BARRED = 2u, UI_CONTROL_AHEAD = 4u };
 // Cuts a control where it scrolls out of its room.
 @interface UiControlBox : NSView
 @property NSView *control;
+@property NSView *glass;                // The piece of glass that `control` fills, if it brings its own.
 @property NSInteger kind, how;          // What `control` was made as.
 @property NSData *wanted, *shown;       // The last words of the app, and those that `control` shows, if it is known.
 @property NSArray<NSString *> *texts;   // Its label and titles.
@@ -240,17 +241,38 @@ static NSView *make_control(NSInteger kind, NSInteger how, id target) {
     return c;
 }
 
-// What VoiceOver says for a title: the name of a symbol in the person's language, where macOS has one.
+// The symbol in a title such as "sf:chevron.left Back". What comes after its name is for VoiceOver.
+static NSString *symbol_name(NSString *title) {
+    return [[title substringFromIndex:3] componentsSeparatedByString:@" "].firstObject;
+}
+
+// What VoiceOver says for a title: a symbol's own words, else its name in the person's language, where macOS has one.
 static NSString *spoken_title(NSString *title) {
     if (![title hasPrefix:@"sf:"]) return title;
-    NSString *name = [title substringFromIndex:3];
+    NSString *name = symbol_name(title);
+    if (title.length > name.length + 4) return [title substringFromIndex:name.length + 4];
     NSString *known = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil].accessibilityDescription;
     return known.length > 0 ? known : [name stringByReplacingOccurrencesOfString:@"." withString:@" "];
 }
 
+// Segments on a toolbar are one piece of glass, as NSToolbar makes them. With the role of tabs AppKit draws them there
+// with the plain light of a toolbar instead of the accent color. Before macOS 27 no role says so.
+static NSView *glass_around(NSSegmentedControl *s) {
+    if (@available(macOS 26.0, *)) {
+        NSGlassEffectView *g = [[NSGlassEffectView alloc] initWithFrame:NSMakeRect(0, 0, 36, 36)];
+        s.segmentDistribution = NSSegmentDistributionFill;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+        if (@available(macOS 27.0, *)) { s.role = NSSegmentedControlRoleTabs; g.effectIsInteractive = YES; }
+#endif
+        g.contentView = s;
+        return g;
+    }
+    return nil;
+}
+
 static NSImage *control_symbol(NSString *title, CGFloat points) {
     if (![title hasPrefix:@"sf:"]) return nil;
-    NSImage *image = [NSImage imageWithSystemSymbolName:[title substringFromIndex:3] accessibilityDescription:spoken_title(title)];
+    NSImage *image = [NSImage imageWithSystemSymbolName:symbol_name(title) accessibilityDescription:spoken_title(title)];
     return [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:points weight:NSFontWeightRegular]];
 }
 
@@ -260,16 +282,20 @@ static void show_words(UiControlBox *box) {
     NSArray<NSString *> *w = [[[NSString alloc] initWithData:box.wanted encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\x1f"];
     if (w.count < 6) return;
     NSInteger kind = w[0].integerValue, how = w[1].integerValue, flags = w[4].integerValue;
-    bool fresh = !box.control || box.kind != kind || box.how != how;
+    // The size of what stands on a toolbar.
+    bool in_bar = kind == UI_CONTROL_SEGMENTS && w[3].integerValue == 4 && ((UiControlHost *)box.superview).onGlass && !glass_fallback_forced();
+    bool fresh = !box.control || box.kind != kind || box.how != how || in_bar != (box.glass != nil);
     if (fresh) {
         if (box.holds > 0) return;
-        [box.control removeFromSuperview];
+        [box.glass ?: box.control removeFromSuperview];
+        box.glass = nil;
         box.control = make_control(kind, how, box);
         box.kind = kind;
         box.how = how;
         box.texts = nil;
         if (!box.control) return;
-        [box addSubview:box.control];
+        if (in_bar) box.glass = glass_around((NSSegmentedControl *)box.control);
+        [box addSubview:box.glass ?: box.control];
     }
     static const NSControlSize sizes[5] = { NSControlSizeMini, NSControlSizeSmall, NSControlSizeRegular, NSControlSizeLarge, 4 };
     NSControlSize size = sizes[MIN(MAX(w[3].integerValue, 0), 4)];
@@ -306,9 +332,9 @@ static void show_words(UiControlBox *box) {
         NSSegmentedControl *s = (NSSegmentedControl *)c;
         if (retitled) {
             s.segmentCount = (NSInteger)titles.count;
-            s.segmentDistribution = NSSegmentDistributionFit;
+            if (!box.glass) s.segmentDistribution = NSSegmentDistributionFit;
             for (NSUInteger i = 0; i < titles.count; i++) {
-                NSImage *image = control_symbol(titles[i], points);
+                NSImage *image = control_symbol(titles[i], in_bar ? 17 : points);
                 [s setLabel:image ? @"" : titles[i] forSegment:(NSInteger)i];
                 [s setImage:image forSegment:(NSInteger)i];
             }
@@ -480,8 +506,15 @@ static UiControlBox *place_control(MacShell *s, uint64_t host, const NativePane 
         for (NSInteger i = 0; i < c.segmentCount; i++) symbols = symbols && [c imageForSegment:i];
         for (NSInteger i = 0; symbols && i < c.segmentCount; i++) if ([c widthForSegment:i] != each) [c setWidth:each forSegment:i];
     }
-    NSRect inside = [box.control frameForAlignmentRect:NSMakeRect(f.origin.x - shown.origin.x, f.origin.y - shown.origin.y, f.size.width, f.size.height)];
-    if (!NSEqualRects(box.control.frame, inside)) box.control.frame = inside;
+    NSView *all = box.glass ?: box.control;
+    NSRect inside = [all frameForAlignmentRect:NSMakeRect(f.origin.x - shown.origin.x, f.origin.y - shown.origin.y, f.size.width, f.size.height)];
+    if (!NSEqualRects(all.frame, inside)) all.frame = inside;
+    if (box.glass) {
+        if (@available(macOS 26.0, *)) {
+            NSGlassEffectView *g = (NSGlassEffectView *)box.glass;
+            if (g.cornerRadius != NSHeight(inside) / 2) g.cornerRadius = NSHeight(inside) / 2;
+        }
+    }
     CGFloat alpha = clamp01(p->alpha);
     if (box.alphaValue != alpha) box.alphaValue = alpha;
     return box;

@@ -254,13 +254,25 @@ priv fn View.control_text<Msg>(mut v: ui.View<Msg>, text: str, k: ui.ControlLook
     std.f32.ceil(v.measure_text(text, ui.Font { scale: k.size.points() / 13.0 }))
 }
 
+/// Whether what is declared here lies over the glass.
+priv fn View.on_glass<Msg>(v: ui.View<Msg>) -> bool {
+    for at in v.open { if v.decl.styles[v.decl.style[at.to_u64()].to_u64()].overlay { return true } }
+    false
+}
+
 /// A part with a symbol is about as wide as it is high, as AppKit has it.
 priv fn View.segment_width<Msg>(mut v: ui.View<Msg>, title: str, k: ui.ControlLook) -> f32 {
-    if !title.starts_with("sf:") { return k.size.height() + v.control_text(title, k) }
+    if !title.starts_with("sf:") {
+        // On a toolbar the parts stand closer together.
+        let around = if k.size == .ExtraLarge && v.on_glass() { 22.0 } else { k.size.height() }
+        return around + v.control_text(title, k)
+    }
     match k.size { .Mini => 20.0, .Small => 24.0, .Regular => 27.0, .Large => 28.0, .ExtraLarge => 40.0 }
 }
 
-/// AppKit's segmented control. A title that begins with `sf:` is the SF Symbol of that name.
+/// AppKit's segmented control. The title `sf:chevron.left Back` is an SF Symbol, with what VoiceOver says for it.
+///
+/// `ExtraLarge` ones on a toolbar, or on anything else over the glass, are a piece of glass themselves, as in NSToolbar.
 pub fn View.native_segments<Msg>(
     mut v: ui.View<Msg>, key: str, label: str, titles: [str], picked: Option<u64>, kind: ui.SegmentKind, look: ui.ControlLook
     send: |u64| -> Msg
@@ -300,7 +312,10 @@ pub fn View.native_toggles<Msg>(
 
 /// AppKit's switch.
 pub fn View.native_switch<Msg>(mut v: ui.View<Msg>, key: str, label: str, on: bool, look: ui.ControlLook, send: |bool| -> Msg) {
-    v.native(key, label, .Switch, 0, if on { 1 } else { 0 }, look, .Fixed(54.0), 24.0, "")
+    let (w, h): (f32, f32) = match look.size {
+        .Mini => (36.0, 16.0), .Small => (44.0, 20.0), .Regular => (54.0, 24.0), .Large => (64.0, 28.0), .ExtraLarge => (80.0, 36.0)
+    }
+    v.native(key, label, .Switch, 0, if on { 1 } else { 0 }, look, .Fixed(w), h, "")
     v.on_input { move e => if used(e) is .Some(x) { .Send(send(x != 0)) } else { .Pass } }
 }
 

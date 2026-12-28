@@ -278,6 +278,26 @@ static void test_focus(void) {
     CHECK(in_content());
 }
 
+// Segments on a toolbar are a piece of glass with a plain selection, and a symbol has words of its own.
+static void test_toolbar(void) {
+    control(ON_GLASS | 1u, 20, 8, 160, 36, "0|0|0|4|1|View|sf:chevron.left Back|sf:chevron.right");
+    control(ON_GLASS | 2u, 200, 8, 160, 24, "0|0|0|2|1|View|A|B");
+    control(CONTROL | 3u, 20, 100, 160, 36, "0|0|0|4|1|View|A|B");
+    show();
+    NSSegmentedControl *s = (NSSegmentedControl *)what(1);
+    CHECK([[s imageForSegment:0].accessibilityDescription isEqualToString:@"Back"] && [s imageForSegment:1].accessibilityDescription.length > 0);
+    CHECK(box(2).glass == nil && box(3).glass == nil);
+    if (@available(macOS 26.0, *)) {
+        CHECK([box(1).glass isKindOfClass:NSGlassEffectView.class] && [s isDescendantOf:box(1).glass]);
+        CHECK(NSEqualSizes(box(1).glass.frame.size, NSMakeSize(160, 36)) && ((NSGlassEffectView *)box(1).glass).cornerRadius == 18);
+        CHECK([under(60, 26) isDescendantOf:box(1).glass]);
+    }
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+    if (@available(macOS 27.0, *)) CHECK(s.role == NSSegmentedControlRoleTabs && ((NSSegmentedControl *)what(3)).role == NSSegmentedControlRoleAutomatic);
+#endif
+    show();
+}
+
 int main(void) {
     @autoreleasepool {
         start();
@@ -288,6 +308,7 @@ int main(void) {
         test_scroll();
         test_held();
         test_focus();
+        test_toolbar();
         blood_ui_close(g_host);
         puts("ok");
     }
