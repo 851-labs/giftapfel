@@ -643,10 +643,8 @@ pub fn Scene.release_unmounted<Msg>(mut w: Scene<Msg>) -> bool {
     }
     let id = w.eph.focus
     if id.is_none() { return changed }
-    // A swap invalidates dispatch epochs without ending a surviving editor.
     let lost = ui.authority.lookup(w.latch.routes(), id.bits) is .Some(p)
         && ui.authority.admit(w.authority, p) is .None
-        && !(p.stamp.rev <= w.image_boundary && w.eph.focus_owner == .Some(p.target.owner))
     // Offscreen controls have no displayed route; read the live lifetime.
     let live = w.authority.right(id.bits)
     let retired = !(live is .Some(r) && r.enabled)

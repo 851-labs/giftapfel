@@ -64,7 +64,7 @@ fn PaintRect.valid(p: PaintRect) -> bool {
 namespace ui.engine
 
 /// `own_clip` clips to the node's own outer rounded box even without `clip_children` (matching
-/// `gpu_encode`'s field text contract, so selection and caret marks never paint past the field's
+/// the field text, so selection and caret marks never paint past the field's
 /// corners) and tags the quad with `QUAD_FIELD_MARK` for `Shown.field_paints`. Clipped group marks
 /// (`clip_children` without `own_clip`) inset by `border_w` via `inner_clip_box`.
 @budget(max_heap_allocs: 0)

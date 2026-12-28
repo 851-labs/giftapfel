@@ -279,7 +279,7 @@ pub struct Style {
     /// Optional direct caret / IME underline ink override; wins over `color` and backdrop contrast.
     caret_ink: Option<ui.Color> = Option.None
     /// Typography for `View.text`, `View.text_box`, `View.button_styled`, `View.button_box`,
-    /// `View.label_styled`, and `View.text_field_in_styled`. Defaults to `ui.Font.body()`.
+    /// and `View.label_styled`. Defaults to `ui.Font.body()`.
     font: ui.Font = ui.Font {}
     /// Optional horizontal text alignment override; falls back to `Font.align`.
     text_align: Option<ui.TextAlign> = Option.None
@@ -665,7 +665,7 @@ pub struct Decl {
     marks: Vec<ui.engine.Mark>
     paints: Vec<ui.engine.PaintAt> = []
     paint_texts: Vec<ui.engine.PaintTextAt> = []
-    /// What the focused node is in, for `View.focus_within`.
+    /// What the focused node is in.
     focus_trail: Vec<ui.Id> = []
     /// What `View.room_of` asked for, and what `Scene` found.
     asks: Vec<ui.Id> = []
@@ -1015,7 +1015,7 @@ pub struct Shown {
     /// already culled at projection time, or re-intern `NO_CLIP` GPU clip indices; `NO_CLIP` (and
     /// out-of-range) entries perform whole-primitive culling against `shown.clip[node]`, while
     /// surviving `NO_CLIP` primitives keep `meta[0] == NO_CLIP` and record conservative unclipped
-    /// bounds for draw-band placement and `layout_lint` so GPU rasterization matches painter order.
+    /// bounds for draw-band placement so GPU rasterization matches painter order.
     clips: Vec<ui.Rect>
     /// Per-corner radii `[tl, tr, br, bl]` parallel to `clips`.
     clip_slot_radii: Vec<ui.engine.ClipCorners> = []
@@ -1025,7 +1025,7 @@ pub struct Shown {
     /// Resolved triangles in each owning node's local coordinates (base-before-overlay), shifted by
     /// `shown.presented[node]` during `encode_gpu`.
     tris: Vec<ui.engine.TriInst> = []
-    /// Owning `Decl` node indices parallel to `tris`, used by `encode_gpu` (and `layout_lint`) to
+    /// Owning `Decl` node indices parallel to `tris`, used by `encode_gpu` to
     /// interleave draw bands, shift node-local `tris` via `shown.presented[node]`, and cull
     /// `NO_CLIP` (or out-of-range) entries via `shown.clip[node]`; entries missing from
     /// `tri_nodes` or pointing out of range are skipped rather than emitted unshifted.
@@ -1338,8 +1338,7 @@ pub fn Shown.scale_at(s: ui.engine.Shown, i: u64) -> f32 {
     if i < s.scales.len() { s.scales[i] } else { 1.0 }
 }
 
-/// The vertical scale of row `i`: the same as `scale_at`, because nothing here stretches content along one axis.
-/// Upstream's `Overscroll.Stretch` does. Its drawing code asks for both, and stays as it is.
+/// The vertical scale of row `i`: the same as `scale_at`, because nothing stretches content along one axis.
 @budget(max_heap_allocs: 0)
 pub fn Shown.scale_y_at(s: ui.engine.Shown, i: u64) -> f32 {
     s.scale_at(i)

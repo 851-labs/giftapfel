@@ -31,9 +31,9 @@ priv fn fallback_curve(fallback: Option<motion.Spring>) -> Curve {
     match fallback { .Some(s) => .Spring(s), .None => .Snap }
 }
 
-/// Property family governing reduced-motion and `snap_over` policy.
+/// Property family governing the policy for reduced motion.
 /// Under `MotionPref.Reduced`, `Fade`, `Scroll`, and `Reveal` keep their curve while `Geometry`
-/// snaps except for `.Clamp`. Only `Geometry` is subject to `Motion.snap_over`.
+/// snaps except for `.Clamp`.
 @derive(Eq, Show, Copy)
 pub enum Channel {
     /// Position, size, or transform geometry.

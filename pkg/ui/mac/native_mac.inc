@@ -35,7 +35,7 @@ static uint32_t pane_group_of(uint32_t slot) { return (slot >> 16) & 0xFFu; }
 @end
 
 // Lies on a material while Reduce Transparency is on. macOS makes its materials opaque by itself, each in a
-// color of its own; with this one, what Metal draws on a pane matches it (`under_pane_bar` in scroll.blood).
+// color of its own; with this one, what Metal draws on a pane matches it.
 @interface UiPaneCover : NSView
 @property NSColor *fill;
 @end

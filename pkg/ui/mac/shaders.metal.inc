@@ -1,4 +1,4 @@
-// Owned Metal shaders for ui (libs/ui/mac/shaders.metal.inc):
+// Owned Metal shaders for ui (pkg/ui/mac/shaders.metal.inc):
 // - Instanced 80-byte QuadInst: continuous squircle corners, crisp 1px borders,
 //   Wallace analytical Gaussian box shadows (polynomial erf), rounded clip, Jimenez dither.
 // - Instanced 32-byte GlyphInst: CoreText R8 4-subpixel-bin atlas blended as encoded sRGB,
@@ -6,10 +6,10 @@
 //   (color_glyph_fs), and BGRA8 icon/symbol/emoji atlas (icon_fs) sharing glyph_vs.
 // - Instanced 64-byte StrokeInst: quadratic Bézier and circle-arc distance fields, an arc-length
 //   window with a feathered tail, dashes, and round caps, so a canvas line is one instance.
-// - Instanced 64-byte ImageInst: an uploaded RGBA8 texture or an external texture slot stretched over
+// - Instanced 64-byte ImageInst: an uploaded RGBA8 texture stretched over
 //   a rect, clipped and tinted.
 // QuadInst, GlyphInst, StrokeInst, ImageInst and FrameUniforms, with their layout asserts,
-// are ui_types.metal.inc, derived from libs/ui/gpu_abi.blood with the same layouts as ui_types.h.
+// are ui_types.metal.inc, derived from pkg/ui/gpu/abi.blood with the same layouts as ui_types.h.
 #ifndef UI_TYPES_METAL
 #include "ui_types.metal.inc"
 #endif

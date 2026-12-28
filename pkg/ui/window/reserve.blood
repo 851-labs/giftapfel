@@ -98,7 +98,7 @@ pub fn reserve_decl(mut d: ui.engine.Decl, cap: u64) {
     grow_vec(mut d.shares, reserve_floor(cap, 16u64, cap))
     grow_vec(mut d.marks, cap)
     // `paints`, `canvases`, `strokes`, `canvas_clip`, `drift`, and `tris` have 0 @budget pushers
-    // and start lazy; `ensure_sidecars` (or `Scene.reserve_paint`) grows both `Decl` buffers together.
+    // and start lazy; `ensure_sidecars` grows both `Decl` buffers together.
     grow_vec(mut d.images, quarter)
     grow_vec(mut d.icons, reserve_floor(cap, 64u64, cap))
     grow_vec(mut d.surfaces, reserve_floor(cap, 8u64, cap / 8u64))

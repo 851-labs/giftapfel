@@ -1367,8 +1367,6 @@ pub struct DragEvent {
     pub rect: ui.Rect
     /// The farthest the pointer has been from the start: how to tell a click with a slip from a drag.
     pub strayed: f32 = 0.0
-    /// What `View.drag_from` said when the drag began.
-    pub from: f32 = 0.0
 }
 
 /// Attaches a continuous pointer-drag handler to the current target node in `View.scope`
@@ -2686,9 +2684,6 @@ pub struct Mark {
     always_tab: bool = false
     keeps_focus: bool = false
     moves_window: bool = false
-    /// The row it is in, from `View.walk_in`.
-    walks: Option<ui.Id> = Option.None
-    drag_from: Option<f32> = Option.None
     flags: u8
     value_at: u32
     value_len: u32

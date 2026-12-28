@@ -1,4 +1,4 @@
-/// Contract tests for `View.paint_text` and `Scene.reserve_paint_text`:
+/// Contract tests for `View.paint_text`:
 /// validation/rejection, `TextRun` encoding parity, `shift`/`fade_y`/`trim_cap`/`Pin`/`clip_children`,
 /// draw ordering (after `paint_rect`, before children), and zero node growth.
 namespace ui.paint_text_tests

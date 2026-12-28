@@ -1,4 +1,4 @@
-/// Tests for lazy `Tracks`, `MemoBook`, and `Decl`/`Shown` sidecar allocation plus `Scene.trim`.
+/// Tests for lazy `Tracks` and `Decl`/`Shown` sidecar allocation plus `Scene.trim`.
 namespace ui.sidecar_trim_tests
 
 @derive(Eq, Show, Copy)

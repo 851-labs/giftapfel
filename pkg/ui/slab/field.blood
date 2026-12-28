@@ -765,8 +765,7 @@ fn field_selection_text<Msg>(w: ui.Scene<Msg>, field: ui.Id) -> Option<str> {
     .Some(std.text.from_utf8_lossy(bytes[base + lo..base + hi]))
 }
 
-/// Upper bound on a single `host_clipboard_read` allocation (64 MiB, matching
-/// `ui.desktop.MAX_CLIPBOARD_PNG_BYTES`). Kept separate from `ui.FIELD_HISTORY_BYTES` (the 1 MiB
+/// Upper bound on a single `host_clipboard_read` allocation (64 MiB). Kept separate from `ui.FIELD_HISTORY_BYTES` (the 1 MiB
 /// single-line undo-retention limit) so larger pastes succeed without allocating an unbounded
 /// host-reported length before a caller-budgeted clipboard API exists.
 priv const MAX_CLIPBOARD_TEXT_BYTES: u64 = 67_108_864u64

@@ -100,10 +100,6 @@ priv fn assert_shadow_alpha_band(shadow_alpha: f32, want_quads: u64, want_band: 
         v.end(move row)
         v.end(move root)
     }
-    let shadow = must_node(w, ui.key("root").child("shadow"))
-    let cover = must_node(w, ui.key("root").child("row").child("cover"))
-    assert ui.ll_replay_quad_band(w, .Dark, shadow.to_u64()) == .Some(want_band)
-    assert ui.ll_replay_quad_band(w, .Dark, cover.to_u64()) == .Some(want_band)
     let fb = ui.engine.FrameBuffers.empty()
     fb.ensure_for(w.slab.v.decl, w.slab.shown)
     ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, .Dark, mut fb)
@@ -126,15 +122,16 @@ priv fn quad_band_of(q: ui.engine.QuadInst) -> u32 {
     (q.flags & ui.engine.QUAD_DRAW_BAND_MASK) >> ui.engine.QUAD_DRAW_BAND_SHIFT
 }
 
-namespace ui
-
-/// Quad draw-band probe for `lint_contrast` tests, backed directly by `encode_gpu_bands`.
-priv fn ll_replay_quad_band<Msg>(
-    w: ui.Scene<Msg>, theme: ui.tokens.Theme, idx: u64,
-) -> Option<u32> {
+/// The band of the box that is 100 points wide and `h` high.
+priv fn band_of_box(w: ui.Scene<u64>, h: f32) -> Option<u32> {
     let fb = ui.engine.FrameBuffers.empty()
-    let trace = encode_gpu_bands(w.slab.v.decl, w.slab.shown, theme, mut fb)
-    if idx < trace.quad_band.len() { .Some(trace.quad_band[idx].to_u32()) } else { .None }
+    fb.ensure_for(w.slab.v.decl, w.slab.shown)
+    ui.engine.encode_gpu(w.slab.v.decl, w.slab.shown, .Dark, mut fb)
+    for q in fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[2] == 100.0 && r[3] == h { return .Some(quad_band_of(q)) }
+    }
+    .None
 }
 
 priv fn draw_focus_layer_band(_s: u64, mut v: ui.View<u64>) {
@@ -149,21 +146,20 @@ priv fn draw_focus_layer_band(_s: u64, mut v: ui.View<u64>) {
     }
 }
 
-test "encode_gpu_bands tracks the focus ring" {
+test "a focus ring over text lifts its box and what comes after it a band up" {
     let sh = ui.Window.headless(.Dark)
     let w = ui.Scene.open<u64>(16u64, 200.0, 200.0)
     w.prefer(.Instant)
     let _ = w.step_with(0u64, mut sh, ui.OutlineText {}, draw_focus_layer_band)
     let root = ui.key("root")
     let .Some(card_ix) = w.slab.shown.find(root.child("card")) else { assert false; return }
-    let .Some(after_ix) = w.slab.shown.find(root.child("after")) else { assert false; return }
 
     // Outset focus ring (3.5 pt) crosses the 1 pt gap into `above`, bumping `card` to band 1.
     w.slab.shown.focus_anchor = card_ix.to_u32()
-    assert ll_replay_quad_band(w, .Dark, card_ix) == .Some(1u32)
-    assert ll_replay_quad_band(w, .Dark, after_ix) == .Some(1u32)
+    assert band_of_box(w, 40.0) == .Some(1u32)
+    assert band_of_box(w, 20.0) == .Some(1u32)
 
     w.slab.shown.focus_anchor = ui.NO_NODE
-    assert ll_replay_quad_band(w, .Dark, card_ix) == .Some(0u32)
-    assert ll_replay_quad_band(w, .Dark, after_ix) == .Some(0u32)
+    assert band_of_box(w, 40.0) == .Some(0u32)
+    assert band_of_box(w, 20.0) == .Some(0u32)
 }

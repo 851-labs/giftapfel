@@ -254,8 +254,6 @@ pub extern service WindowHost {
     fn poll(host: u64, wait_ms: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_poll"
     /// Takes what waits in the inbox without pumping events. Zero while the window's last frame waits for its refresh.
     fn drain(host: u64, mut ev: [ui.engine.HostEvent]) -> u64 = "blood_ui_drain"
-    /// Cmd chords that the app answers before the menu bar does, each `key | mods << 24`.
-    fn set_own_keys(host: u64, keys: [u32]) -> u64 = "blood_ui_set_own_keys"
     fn poll_live(
         host: u64,
         wait_ms: u64,

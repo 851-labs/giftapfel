@@ -279,7 +279,6 @@ test "Window.set_theme and multi-window LiveRelayoutPool dispatch to any parked 
         assert w0.slab.v.decl.len() > 0u64 && w1.slab.v.decl.len() > 0u64
         // Seed non-default values on unmoved Scene fields to prove park/unpark_last preserves them.
         w0.clipboard = "seeded"
-        w0.image_boundary = 77u64
         w0.scroll_moved = true
 
         let pool = ui.LiveRelayoutPool.empty()
@@ -334,7 +333,6 @@ test "Window.set_theme and multi-window LiveRelayoutPool dispatch to any parked 
         assert w0.pending is .Idle
         assert w0.later.len() == 0u64
         assert w0.clipboard == "seeded"
-        assert w0.image_boundary == 77u64
         assert w0.scroll_moved
         assert w1.auto_confirm && !w1.staged
         assert w1.pending is .Idle

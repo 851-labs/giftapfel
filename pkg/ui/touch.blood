@@ -5,13 +5,9 @@ namespace ui.engine
 @derive(Copy, Eq)
 pub struct Touch {
     press: ui.Id = ui.Id.none()
-    since: u64 = 0
     focus: ui.Id = ui.Id.none()
     /// The control Space or Return just pressed. It looks pressed for a moment.
     tap: ui.Id = ui.Id.none()
-    /// How far right of its start a drag is, and the farthest it has been from there.
-    slide: f32 = 0.0
-    strayed: f32 = 0.0
     /// The scroll views whose content went up past their top, eight at most.
     scrolled: [ui.Id; 8] = [ui.Id.none(); 8]
 }
@@ -21,8 +17,7 @@ const TAP_NS: u64 = 110_000_000
 
 @budget(max_heap_allocs: 0)
 fn Ephemera.touch(e: Ephemera) -> Touch {
-    let (slide, strayed): (f32, f32) = if e.drag is .Some(d) { (e.pointer_x - d.start_x, d.strayed) } else { (0.0, 0.0) }
-    Touch { press: e.press, since: e.press_since, focus: e.focus, tap: e.tap, slide, strayed, scrolled: e.scrolled() }
+    Touch { press: e.press, focus: e.focus, tap: e.tap, scrolled: e.scrolled() }
 }
 
 /// The scroll views that aren't at their top, or are on the way from it.
@@ -48,19 +43,15 @@ fn DragGrip.stray(d: DragGrip, x: f32, y: f32) -> DragGrip {
     DragGrip { strayed: std.num.max<f32>(d.strayed, (dx * dx + dy * dy).sqrt()), ..d }
 }
 
-/// What a control asks of a press on it: to leave the focus alone, and the value its drag starts from.
+/// Whether a press on the control leaves the focus alone.
 @budget(max_heap_allocs: 0)
-fn Decl.press_marks(d: Decl, id: ui.Id) -> (bool, f32) {
-    let .Some(node) = d.find(id) else { return (false, 0.0) }
-    let (keep, from): (bool, f32) = (false, 0.0)
-    loop (i: u64 = first_mark(d, node)) {
-        if i < d.marks.len() && d.marks[i].node == node {
-            keep = keep || d.marks[i].keeps_focus
-            if d.marks[i].drag_from is .Some(x) { from = x }
-            continue(i + 1)
-        } else { break () }
+fn Decl.press_keeps_focus(d: Decl, id: ui.Id) -> bool {
+    let .Some(node) = d.find(id) else { return false }
+    for i in first_mark(d, node)..d.marks.len() {
+        if d.marks[i].node != node { break }
+        if d.marks[i].keeps_focus { return true }
     }
-    (keep, from)
+    false
 }
 
 namespace ui

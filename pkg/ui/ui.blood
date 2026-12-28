@@ -1,5 +1,5 @@
 /// Core UI geometry and hierarchical identity shared by `ui` and its tools:
-/// `Rect`, `Axis`, `NO_NODE`, `NO_KEY`, `ROOT_KEY`, and order-sensitive hierarchical `Id` keys
+/// `Rect`, `NO_NODE`, `NO_KEY`, `ROOT_KEY`, and order-sensitive hierarchical `Id` keys
 /// (`rotl64(parent, 13) ^ avalanche(tag, local)`, where `gcd(13, 64) == 1` makes paths
 /// order-sensitive and non-cancelling).
 namespace ui

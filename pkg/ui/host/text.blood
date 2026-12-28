@@ -477,7 +477,7 @@ priv fn fit_word_line_bounded(
 }
 
 /// Zero-allocation pull cursor yielding wrapped `(line_lo, line_hi, width)` spans over `bytes`,
-/// shared by `HostText.wrap` (measurement) and `expand_single_line_runs_with` (emission).
+/// shared by `HostText.wrap` (measurement) and the lines it draws.
 priv struct WrapCursor {
     priv breaks: ui.SoftBreaks = ui.SoftBreaks.new()
     priv lo: u64 = 0

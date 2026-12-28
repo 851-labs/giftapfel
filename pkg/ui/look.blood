@@ -70,7 +70,7 @@ pub struct DressInks {
     pane: Option<ui.Color> = .None
 }
 
-/// The same for both appearances, and how wide the focus ring is: 3 points at most. See `Scene.set_dress`.
+/// The same for both appearances, and how wide the focus ring is: 3 points at most.
 @derive(Copy, Eq)
 pub struct Dress {
     /// A number for the theme. With another one everything is drawn anew.
@@ -107,7 +107,7 @@ pub struct Look {
     /// How soon a second press has to come to make a double click.
     double_click_ns: u64 = ui.DOUBLE_CLICK_NS
     colors: ui.SystemColors
-    /// What the app's theme changes. The host doesn't know of it, and `Scene.set_dress` sets it.
+    /// What the app's theme changes. The host doesn't know of it.
     dress: ui.Dress = ui.Dress {}
 }
 

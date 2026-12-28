@@ -831,7 +831,7 @@ priv fn emit_tris_before(shown: ui.engine.Shown, limit_node: u64, mut bands: Dra
 @inline
 @budget(max_heap_allocs: 0)
 priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_node: u64,
-    mut bands: DrawBands, mut fb: FrameBuffers, mut trace: ui.BandTrace) {
+    mut bands: DrawBands, mut fb: FrameBuffers) {
     let n = shown.presented.len()
     while bands.img_cur < decl.images.len() {
         let idx = bands.img_cur
@@ -850,7 +850,6 @@ priv fn emit_images_before(decl: ui.engine.Decl, shown: ui.engine.Shown, limit_n
                 } else {
                     band_current(bands, overlay)
                 }
-                if ui.trace_active(trace) { ui.trace_img(mut trace, idx, band) }
                 let flags: u32 = (if overlay { ui.engine.QUAD_OVERLAY } else { 0u32 })
                     | (band << ui.engine.IMAGE_DRAW_BAND_SHIFT)
                 let inst = ui.engine.image_inst(at, clip, im.image, flags, alpha)
@@ -1088,8 +1087,7 @@ priv fn emit_icon(spec: ui.IconSpec, at: ui.Rect, clip: ui.Rect, ic_r: ui.engine
 @inline
 @budget(max_heap_allocs: 0)
 priv fn emit_icons_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
-    gctx: GhostTextCtx, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers,
-    mut trace: ui.BandTrace) {
+    gctx: GhostTextCtx, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     let n = decl.len()
     let pn = shown.presented.len()
     while bands.icon_cur < decl.icons.len() {
@@ -1102,10 +1100,6 @@ priv fn emit_icons_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: u
             let ic0 = fb.icons.len()
             emit_icon(ic.spec, shown.presented[node], safe_clip(shown.clip[node]), shown.clip_radii_at(node),
                 shown.style[node], paint_state(shown.state[node], shown.focus_visible), shown.alpha[node], decl.text_at[node], decl.text_len[node], theme, mut bands, mut fb)
-            if ui.trace_active(trace) {
-                let cur_b = band_current(bands, ic.spec.overlay || shown.style[node].overlay)
-                ui.trace_icon_from(mut trace, idx, fb.icons, ic0, cur_b)
-            }
         }
     }
     let gi_from = shown.ghost_icons_from.to_u64()
@@ -1154,8 +1148,7 @@ priv fn emit_icons_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: u
 @inline
 @budget(max_heap_allocs: 0)
 priv fn emit_sidecars_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
-    gctx: GhostTextCtx, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers,
-    mut trace: ui.BandTrace) {
+    gctx: GhostTextCtx, limit_node: u64, mut bands: DrawBands, mut fb: FrameBuffers) {
     let has_ghost = gctx.can_splice && shown.ghost_icons_from.to_u64() < shown.fade_icons.len()
     let use_payload = has_ghost && shown.ghost_payload.len() > 0u64
     loop {
@@ -1203,9 +1196,9 @@ priv fn emit_sidecars_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme
         let step = next + 1u64
         bands.up = shown.is_raised(next)
         emit_tris_before(shown, step, mut bands, mut fb)
-        emit_images_before(decl, shown, step, mut bands, mut fb, mut trace)
+        emit_images_before(decl, shown, step, mut bands, mut fb)
         emit_strokes_before(shown, step, mut bands, mut fb)
-        emit_icons_before(decl, shown, theme, gctx, step, mut bands, mut fb, mut trace)
+        emit_icons_before(decl, shown, theme, gctx, step, mut bands, mut fb)
     }
 }
 
@@ -1214,7 +1207,7 @@ priv fn emit_sidecars_before(decl: ui.engine.Decl, shown: ui.engine.Shown, theme
 @budget(max_heap_allocs: 0)
 priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
     gctx: GhostTextCtx, first: u64, end: u64, mut field_slide: u64,
-    mut bands: DrawBands, mut fb: FrameBuffers, mut trace: ui.BandTrace) {
+    mut bands: DrawBands, mut fb: FrameBuffers) {
     let n = decl.len()
     for i in first..end {
         let live = i < n
@@ -1239,14 +1232,10 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
         }
         let is_run = (live && (k is ui.engine.Kind.Text || is_btn) && (decl.text_len[i] > 0u32 || has_preedit)) || has_ghost_run
         if !has_surface && !is_run {
-            if live && ui.trace_active(trace) {
-                emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb, mut trace)
-                ui.trace_quad(mut trace, i, band_current(bands, shown.style[i].overlay))
-            }
             continue
         }
         let state: u8 = if live { paint_state(shown.state[i], shown.focus_visible) } else { 0u8 }
-        emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb, mut trace)
+        emit_sidecars_before(decl, shown, theme, gctx, i, mut bands, mut fb)
         bands.up = shown.is_raised(i)
         let at = shown.presented[i]
         let clip = safe_clip(shown.clip[i])
@@ -1255,12 +1244,6 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
         if has_surface {
             let q0 = fb.quads.len()
             let _ = emit_surface(shown, theme, i, is_btn, false, at, clip, clip_r, alpha, mut bands, mut fb, state)
-            if live && ui.trace_active(trace) {
-                let cur_b = band_current(bands, shown.style[i].overlay)
-                ui.trace_quad_from(mut trace, i, fb.quads, q0, cur_b)
-            }
-        } else if live && ui.trace_active(trace) {
-            ui.trace_quad(mut trace, i, band_current(bands, shown.style[i].overlay))
         }
         if is_run {
             let f = if live { decl.font[i] } else { ghost_ft.font }
@@ -1362,14 +1345,6 @@ priv fn encode_rows(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.toke
             } else {
                 band_current(bands, overlay)
             }
-            if live && ui.trace_active(trace) {
-                let vis = if is_no_clip(run_clip) {
-                    shifted_tr
-                } else {
-                    clip_to(run_clip, shifted_tr)
-                }
-                ui.trace_text(mut trace, i, run_band, vis)
-            }
             fb.runs.push(apply_run_clip_and_band(run, run_clip, run_r, run_band, mut fb, zoom, f.run_style(), zoom_y))
         }
     }
@@ -1382,11 +1357,10 @@ priv struct EncodeAt {
 
 @budget(max_heap_allocs: 0)
 priv fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
-    gctx: GhostTextCtx, end: u64, mut cur: EncodeAt, mut bands: DrawBands, mut fb: FrameBuffers,
-    mut trace: ui.BandTrace) {
+    gctx: GhostTextCtx, end: u64, mut cur: EncodeAt, mut bands: DrawBands, mut fb: FrameBuffers) {
     if cur.row < end {
         encode_rows(decl, shown, theme, gctx, cur.row, end,
-            mut cur.field_slide, mut bands, mut fb, mut trace)
+            mut cur.field_slide, mut bands, mut fb)
     }
     cur.row = end
 }
@@ -1396,12 +1370,6 @@ priv fn encode_through(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.t
 /// text or icon payload stored in `shown.fade_texts`/`fade_icons`/`fade_bytes`.
 @budget(max_heap_allocs: 0)
 pub fn encode_gpu(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme, mut fb: ui.engine.FrameBuffers) {
-    let trace = ui.trace_off()
-    encode_gpu_traced(decl, shown, theme, mut fb, mut trace)
-}
-
-priv fn encode_gpu_traced(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: ui.tokens.Theme,
-    mut fb: ui.engine.FrameBuffers, mut trace: ui.BandTrace) {
     fb.clear()
     fb.clip_index.reset()
     // Copy shown.clips into slots 0..clip_n first so StrokeInst/TriInst indices remain stable;
@@ -1471,17 +1439,13 @@ priv fn encode_gpu_traced(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: u
         }
         if cur.row <= target {
             encode_through(decl, shown, theme, gctx, target + 1,
-                mut cur, mut bands, mut fb, mut trace)
+                mut cur, mut bands, mut fb)
         }
-        emit_sidecars_before(decl, shown, theme, gctx, target, mut bands, mut fb, mut trace)
+        emit_sidecars_before(decl, shown, theme, gctx, target, mut bands, mut fb)
         bands.up = shown.is_raised(target)
         while pi < decl.paints.len() && decl.paints[pi].node.to_u64() == target {
             let q0 = fb.quads.len()
             emit_paint_rect(decl.paints[pi].mark, target, shown, false, mut bands, mut fb)
-            if ui.trace_active(trace) {
-                let cur_b = band_current(bands, shown.style[target].overlay)
-                ui.trace_paint_from(mut trace, pi, fb.quads, q0, cur_b)
-            }
             pi += 1
         }
         while fi < shown.field_paints.len() && shown.field_paints[fi].node.to_u64() == target {
@@ -1503,111 +1467,8 @@ priv fn encode_gpu_traced(decl: ui.engine.Decl, shown: ui.engine.Shown, theme: u
             ti = emit_paint_texts_at(decl, shown, theme, target, ti, mut bands, mut fb)
         }
     }
-    encode_through(decl, shown, theme, gctx, shown.id.len(), mut cur, mut bands, mut fb, mut trace)
-    emit_sidecars_before(decl, shown, theme, gctx, std.u64.MAX, mut bands, mut fb, mut trace)
+    encode_through(decl, shown, theme, gctx, shown.id.len(), mut cur, mut bands, mut fb)
+    emit_sidecars_before(decl, shown, theme, gctx, std.u64.MAX, mut bands, mut fb)
     if bands.tris_mixed { stable_partition_base_first(mut fb.tris) { t => ui.canvas.tri_is_overlay(t) } }
     if bands.strokes_mixed { stable_partition_base_first(mut fb.strokes) { s => ui.canvas.stroke_is_overlay(s) } }
-}
-
-namespace ui
-
-/// Per-item 8-bit draw bands and clipped text rects recorded directly during `encode_gpu`.
-/// Lives in `namespace ui` so `encode_gpu_traced` (same file) and `layout_lint.blood` (same
-/// namespace) share one encoder pass without adding public `ui.engine` exports.
-priv struct BandTrace {
-    priv active: bool,
-    priv quad_band: Vec<u8>,
-    priv text_band: Vec<u8>,
-    priv img_band: Vec<u8>,
-    priv icon_band: Vec<u8>,
-    priv paint_band: Vec<u8>,
-    priv text_vis: Vec<ui.Rect>,
-}
-
-@inline
-priv fn trace_off() -> BandTrace {
-    BandTrace {
-        active: false,
-        quad_band: Vec.new<u8>(),
-        text_band: Vec.new<u8>(),
-        img_band: Vec.new<u8>(),
-        icon_band: Vec.new<u8>(),
-        paint_band: Vec.new<u8>(),
-        text_vis: Vec.new<ui.Rect>(),
-    }
-}
-
-@inline(always)
-priv fn trace_active(t: BandTrace) -> bool { t.active }
-
-@inline
-priv fn quad_band_at(quads: Vec<ui.engine.QuadInst>, q0: u64, fallback: u32) -> u8 {
-    if quads.len() > q0 {
-        let fl = quads[q0].flags
-        ((fl & ui.engine.QUAD_DRAW_BAND_MASK) >> ui.engine.QUAD_DRAW_BAND_SHIFT).to_u8()
-    } else {
-        fallback.to_u8()
-    }
-}
-
-@inline
-priv fn trace_quad(mut t: BandTrace, i: u64, band: u32) { t.quad_band[i] = band.to_u8() }
-
-@inline
-priv fn trace_quad_from(
-    mut t: BandTrace, i: u64, quads: Vec<ui.engine.QuadInst>, q0: u64, fallback: u32,
-) {
-    t.quad_band[i] = quad_band_at(quads, q0, fallback)
-}
-
-@inline
-priv fn trace_paint_from(
-    mut t: BandTrace, pi: u64, quads: Vec<ui.engine.QuadInst>, q0: u64, fallback: u32,
-) {
-    t.paint_band[pi] = quad_band_at(quads, q0, fallback)
-}
-
-@inline
-priv fn trace_text(mut t: BandTrace, i: u64, band: u32, vis: ui.Rect) {
-    t.text_band[i] = band.to_u8()
-    t.text_vis[i] = vis
-}
-
-@inline
-priv fn trace_img(mut t: BandTrace, idx: u64, band: u32) { t.img_band[idx] = band.to_u8() }
-
-@inline
-priv fn trace_icon_from(
-    mut t: BandTrace, idx: u64, icons: Vec<ui.engine.IconRun>, ic0: u64, fallback: u32,
-) {
-    t.icon_band[idx] = if icons.len() > ic0 {
-        let ir = icons[ic0]
-        ((ir.kind & ui.engine.ICON_BAND_LO_MASK) >> ui.engine.ICON_BAND_LO_SHIFT)
-            | (ir.weight & ui.engine.ICON_BAND_HI_MASK)
-    } else {
-        fallback.to_u8()
-    }
-}
-
-/// Encodes `(decl, shown)` into `fb` (reserving capacity first) and returns the recorded draw
-/// bands and clipped live text rects from the single `encode_gpu` pass.
-priv fn encode_gpu_bands(
-    decl: ui.engine.Decl,
-    shown: ui.engine.Shown,
-    theme: ui.tokens.Theme,
-    mut fb: ui.engine.FrameBuffers,
-) -> BandTrace {
-    let n = decl.len()
-    let trace = BandTrace {
-        active: true,
-        quad_band: Vec.filled(n, 0u8),
-        text_band: Vec.filled(n, 0u8),
-        img_band: Vec.filled(decl.images.len(), 0u8),
-        icon_band: Vec.filled(decl.icons.len(), 0u8),
-        paint_band: Vec.filled(decl.paints.len(), 0u8),
-        text_vis: Vec.filled(n, ui.Rect.zero()),
-    }
-    fb.ensure_for(decl, shown)
-    ui.engine.encode_gpu_traced(decl, shown, theme, mut fb, mut trace)
-    trace
 }

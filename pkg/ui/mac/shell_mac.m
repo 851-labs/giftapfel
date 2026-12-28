@@ -48,7 +48,6 @@
 
 #define INBOX_CAP 256
 #define BENCH_MAX 512
-#define OWN_KEYS_MAX 16
 #define UI_OVERLAY_INLINE_CAP 32u
 // Max lead accepted from CADisplayLink.targetTimestamp ahead of mach_absolute_time (covers 24-120 Hz
 // displays with triple buffering while rejecting stale or bogus post-sleep/mock timestamps).
@@ -77,8 +76,6 @@ typedef struct MacShell {
 
     uint64_t           handle;
     // Cmd chords that go to the app and not to the menu bar: a key in the low 24 bits, its modifiers above.
-    uint32_t           own_keys[OWN_KEYS_MAX];
-    uint32_t           own_key_n;
     // It shows a sheet that Metal draws.
     bool               draws_sheet;
     bool               unified_toolbar;
@@ -2732,7 +2729,7 @@ static uint32_t pack_wheel_mods(
         | (precise ? UI_WHEEL_PRECISE : 0u);
 }
 
-// The HostEvent key code of a named key (pkg/ui/shell_core.blood's mac_key reads the same table):
+// The HostEvent key code of a named key (`mac_key` in window/core.blood reads the same table):
 // Tab 9, Enter 13, Escape 27, Backspace 127, Space 32, arrows 0xF700..0xF703, function keys F1..F12
 // 0xF704..0xF70F, and navigation/edit keys 0xF728..0xF72D; 0 for any other key (arrives as text).
 static int32_t named_key_code(unsigned short kc) {
@@ -2977,14 +2974,6 @@ static NSView *shell_hit_view(const MacShell *s, NSPoint win_pt) {
     NSView *root = cv.superview ? cv.superview : cv;
     NSPoint local_pt = root.superview ? [root.superview convertPoint:win_pt fromView:nil] : win_pt;
     return [root hitTest:local_pt];
-}
-
-static bool owns_key(const MacShell *s, NSEvent *e, uint32_t mods) {
-    if (s->own_key_n == 0u) return false;
-    int32_t named = named_key_code(e.keyCode);
-    uint32_t key = named != 0 ? (uint32_t)named : chord_key(e);
-    for (uint32_t i = 0; i < s->own_key_n; i++) if (s->own_keys[i] == (key | mods << 24)) return true;
-    return false;
 }
 
 // Takes what waits in a window's inbox, unless the window still waits for its last frame to show:
@@ -3259,7 +3248,7 @@ static uint64_t blood_ui_poll_impl(
                         // nowhere else; Edit chords stay with Blood fields when no hosted sibling owns focus.
                         // Release borrow before menu dispatch and re-borrow afterward in case the window closed.
                         bool by_menu = false;
-                        if (may_be_shortcut(e) && !owns_key(dst, e, mods)) {
+                        if (may_be_shortcut(e)) {
                             bool alone = !shell_has_foreign_view(dst);
                             end_shell_borrow(dst);
                             dst = NULL;
@@ -3388,15 +3377,6 @@ uint64_t blood_ui_drain(uint64_t host, HostEvent *ev_buf, uint64_t ev_cap) {
         pthread_mutex_unlock(&s->mu);
     }
     return drain_shell(host, ev_buf, ev_cap);
-}
-
-// Lets the app answer these Cmd chords before the menu bar does, while this window has the keyboard.
-uint64_t blood_ui_set_own_keys(uint64_t host, const uint32_t *keys, uint64_t n) {
-    BORROW_SHELL(s, host);
-    if (!s || n > OWN_KEYS_MAX || (n > 0uLL && !keys)) return 0uLL;
-    if (n > 0uLL) memcpy(s->own_keys, keys, (size_t)n * sizeof *keys);
-    s->own_key_n = (uint32_t)n;
-    return 1uLL;
 }
 
 uint64_t blood_ui_poll(uint64_t host, uint64_t wait_ms, HostEvent *ev_buf, uint64_t ev_cap) {
