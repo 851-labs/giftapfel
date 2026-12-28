@@ -145,7 +145,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Find(on) => {
             s.finding = on
             s.search = ""
-            if on { c.focus(search_id()) }
+            c.focus(if on { search_id() } else { draft_id() })
         }
         .Search(words) => s.search = move words
     }

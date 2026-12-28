@@ -57,7 +57,7 @@ fn page_bar(s: State, w: f32, mut v: ui.View<Msg>) {
                 ])
             }
         }
-        let id = v.scope_id().child("search").child("on").child("field")
+        let id = v.scope_id().child("search").child("field")
         if search > 0.0 || wide { search_field(s, if wide { std.num.min(w - 36.0 - 115.0 - 112.0 - BETWEEN * 5.0, SEARCH_MOST) } else { search }, mut v) } else {
             giftapfel.glass_button(mut v, "find", "Search", "magnifyingglass", .Find(id))
         }
@@ -66,27 +66,7 @@ fn page_bar(s: State, w: f32, mut v: ui.View<Msg>) {
 }
 
 priv fn search_field(s: State, w: f32, mut v: ui.View<Msg>) {
-    let look = v.look()
-    let words = s.filter.words
-    giftapfel.glass_box(mut v, "search", .Fixed(w), giftapfel.GLASS) { mut v =>
-        let quiet = giftapfel.glass_ink(look).with_alpha(0.5)
-        let p = kit.palette_of(look)
-        let pad = ui.Insets { left: 0.0, top: 10.0, right: 4.0, bottom: 10.0 }
-        v.spacer("lead", .Fixed(10.0), .Fill)
-        v.system_symbol_styled("glass", "magnifyingglass", 22.0, 14.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(giftapfel.glass_ink(look)) }))
-        v.decorative()
-        v.spacer("gap", .Fixed(4.0), .Fill)
-        let st = kit.bare_field(mut v, if words.is_empty() { quiet } else { giftapfel.glass_ink(look) }, pad, p)
-        v.field("field", "Search", words, ui.FieldSpec { w: .Fill, h: .Fill, style: st }) { move t => .Search(move t) }
-        v.describe_role(.SearchField)
-        v.describe_name("Search")
-        v.on_key(.Escape, ui.Mods {}, .Search(""))
-        if !words.is_empty() {
-            v.system_symbol_styled("clear", "xmark.circle.fill", 24.0, 13.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(quiet) }))
-            v.on_click(.Search(""))
-            v.describe_name("Clear")
-            v.keep_focus()
-        }
-        v.spacer("end", .Fixed(8.0), .Fill)
-    }
+    let over = v.open_stack("search", ui.Box { w: .Fixed(w), h: .Fixed(giftapfel.GLASS), style: v.style(ui.Style { overlay: true, blocks_input: false }) })
+    v.native_search("field", "Search", s.filter.words, "Search", ui.ControlLook { size: .ExtraLarge, w: .Some(w) }) { move t => .Search(move t) }
+    v.end(move over)
 }

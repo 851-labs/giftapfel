@@ -76,13 +76,22 @@ test "a search leaves the conversations that say it, also in their answers" {
     assert s.found().all({ i => s.talks[i].has_code() }) && s.found().len() == 5
 }
 
-test "the search button turns into a field, and Escape ends it" {
+test "the search button turns into a field, and an empty one is a button again" {
     let d = desk()
     d.use("Search")
-    d.kind("knot")
+    let slot = kit.testing.native_named(d.scene, "Search").slot
+    d.send(.ControlText { slot, text: "knot" })
+    d.frames(2)
     assert d.page.s.search == "knot" && d.shows("Four Useful Knots") && !d.shows("Herbs on a Balcony")
-    d.key(.Escape)
-    assert !d.page.s.finding && d.shows("Herbs on a Balcony")
+    d.send(.ControlText { slot, text: "" })
+    d.frames(2)
+    assert !d.page.s.finding && d.shows("Herbs on a Balcony") && d.focus() == "Ask Siri, text entry area"
+    // Whoever deletes the last letter goes on typing.
+    d.page.s.finding = true
+    d.page.s.search = "k"
+    d.redraw()
+    d.send(.ControlText { slot: kit.testing.native_named(d.scene, "Search").slot, text: "" })
+    assert d.page.s.finding && d.page.s.search.is_empty()
 }
 
 test "a new conversation is empty, there is only one of them, and its first question names it" {
@@ -113,7 +122,7 @@ test "it holds together in the smallest window" {
         let r = d.place("Answer")
         assert r.x >= 0.0 && r.right() <= 600.0
     }
-    assert d.place("Microphone").right() <= 600.0
+    assert kit.testing.native_named(d.scene, "Microphone").at.right() <= 600.0
 }
 
 test "a word more costs the same in a long conversation as in a short one" {
