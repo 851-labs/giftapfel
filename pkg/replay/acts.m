@@ -31,10 +31,16 @@
 static bool shoot_both(NSWindow *front, NSWindow *back, NSString *file) {
     CGImageRef (*take)(CGRect, CFArrayRef, uint32_t) = (CGImageRef (*)(CGRect, CFArrayRef, uint32_t))dlsym(RTLD_DEFAULT, "CGWindowListCreateImageFromArray");
     if (!take) return false;
-    NSWindow *sheet = front.attachedSheet;
-    const void *ids[3] = { (void *)(uintptr_t)front.windowNumber, (void *)(uintptr_t)back.windowNumber, (void *)(uintptr_t)sheet.windowNumber };
-    if (sheet) { ids[0] = (void *)(uintptr_t)sheet.windowNumber; ids[2] = (void *)(uintptr_t)front.windowNumber; }
-    CFArrayRef list = CFArrayCreate(NULL, ids, sheet ? 3 : 2, NULL);
+    // From the front to the back. A sheet has a second window for its glass.
+    NSMutableArray<NSWindow *> *all = [NSMutableArray arrayWithObjects:front, back, nil];
+    for (NSNumber *n in [NSWindow windowNumbersWithOptions:0].reverseObjectEnumerator) {
+        NSWindow *w = [NSApp windowWithWindowNumber:n.integerValue];
+        if (w && front.attachedSheet && w != front && w != back) [all insertObject:w atIndex:0];
+    }
+    const void *ids[16];
+    CFIndex n = 0;
+    for (NSWindow *w in all) if (n < 16) ids[n++] = (void *)(uintptr_t)w.windowNumber;
+    CFArrayRef list = CFArrayCreate(NULL, ids, n, NULL);
     CGImageRef image = take(CGRectNull, list, 0u);
     CFRelease(list);
     if (!image) return false;
