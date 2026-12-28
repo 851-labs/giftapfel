@@ -107,6 +107,8 @@ pub struct Frame {
     pub bar_h: f32 = BAR
     /// Off for content that draws what is under the toolbar itself, such as a table whose header goes on below it.
     pub bar_face: bool = true
+    /// How far down the line and the grip of the inspector begin: `BAR` for a toolbar with one face over both.
+    pub inspector_from: f32 = 0.0
     /// The size of a window in a window, such as an example. It doesn't move the real one. All of the real one without it.
     pub inside: Option<(f32, f32)> = .None
     /// Moves nothing, as with Reduce Motion.
@@ -219,7 +221,7 @@ priv fn grips<Msg>(mut v: ui.View<Msg>, c: Chrome, f: Frame, left: f32, right: f
     }
     if right > 0.0 {
         let most = std.num.max(c.inspector_size.min, std.num.min(c.inspector_size.max, vw - left - f.least))
-        let e = v.open_row("inspector edge", ui.Box { h: .Fill, pad: ui.Insets { left: vw - right - GRIP / 2.0 } })
+        let e = v.open_row("inspector edge", ui.Box { h: .Fill, pad: ui.Insets { left: vw - right - GRIP / 2.0, top: f.inspector_from } })
         divider(mut v, "grip", c.inspector.grip, Span { edge: .Trailing, w: right, min: c.inspector_size.min, max: most }) { m => send(.Inspector(m)) }
         v.end(move e)
     }
