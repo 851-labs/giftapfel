@@ -31,6 +31,7 @@ An example’s app is called after this repository, such as “Giftapfel Finder�
 | `pkg/replay` | What every app starts with: options, captures without a window, replays and the frame HUD |
 | `pkg/text` | Markdown and source highlighting, without drawing |
 | `pkg/appkit` | AppKit’s own colors and fonts, to hold the kit’s against in tests |
+| `examples/hello` | The smallest app with a sidebar, an inspector and a toolbar, to start your own from |
 | `examples/finder` | A copy of the Finder’s window on made-up files, with its four views. It never touches the disk |
 | `examples/messages` | A copy of the Mac’s Messages window on made-up chats. It sends nothing |
 | `examples/pixelbook` | The window, AppKit’s controls, glass and what the kit draws, on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
