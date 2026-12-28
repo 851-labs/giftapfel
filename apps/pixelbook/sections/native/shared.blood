@@ -30,7 +30,7 @@ pub fn on_glass<Msg>(
     v.native_glass("glass", ui.NativeGlass { radius: 22.0 }, .Fill, .Fill)
     let over = v.style(ui.Style { overlay: true, blocks_input: false })
     let on = v.open_col("on", ui.Box { h: .Fill, pad: ui.Insets { left: IN, top: IN }, style: over })
-    m.draw(mut v, glass_room(w), p.on_glass()) { mut v, y, x => cell(mut v, y, x) }
+    m.draw(mut v, glass_room(w), p) { mut v, y, x => cell(mut v, y, x) }
     v.end(move on)
     v.end(move pane)
     v.end(move around)

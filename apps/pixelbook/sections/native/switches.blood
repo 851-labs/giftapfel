@@ -8,7 +8,7 @@ priv const HEADS: [str; 4] = ["On", "Off", "On, disabled", "Off, disabled"]
 
 pub fn draw(s: State, r: pixelbook.Room, p: kit.Palette, mut v: ui.View<pixelbook.Part<Msg>>) {
     let room = r.shelf()
-    pixelbook.group(mut v, "Live", "All of them are one", 24.0, r, p) { mut v =>
+    pixelbook.group(mut v, "Live", "Each drawn one goes with the native one before it", 24.0, r, p) { mut v =>
         v.row("live", ui.Box { h: .Fixed(24.0), gap: 24.0, align: .Center }) { mut v =>
             v.native_switch("switch", "Wi-Fi", s.wifi, ui.ControlLook {}) { x => .Wifi(x) }
             kit.switch(mut v, "drawn", "Wi-Fi", s.wifi, kit.Switch {}, p, { (x) -> Msg => .Wifi(x) })
