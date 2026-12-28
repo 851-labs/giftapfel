@@ -3,6 +3,8 @@
 namespace giftapfel
 
 priv const STEPS: u64 = 8
+/// How much of the content the color of the ground hides.
+priv const VEIL: f32 = 0.9
 
 /// How strong the blur is in its fading part, at step `i` from the top: even at both ends, so that neither shows.
 fn fade_strength(i: u64) -> f32 { 1.0 - std.f32.smoothstep(0.0, 1.0, (i.to_f32() + 1.0) / (STEPS.to_f32() + 1.0)) }
@@ -14,10 +16,19 @@ fn fade_layer(i: u64) -> f32 {
 }
 
 /// A blur of what is under it in the open stack: whole for `whole` points from the top, and then weaker and weaker for
-/// `fade` points. `shown` goes from 0 to 1, for one that comes and goes.
-pub fn soft_blur<Msg>(mut v: ui.View<Msg>, key: str, whole: f32, fade: f32, shown: f32) {
+/// `fade` points. `shown` goes from 0 to 1, for one that comes and goes. With the color of the `ground` under the content
+/// most of the content fades into it first, so that pictures show no steps in the blur.
+pub fn soft_blur<Msg>(mut v: ui.View<Msg>, key: str, whole: f32, fade: f32, shown: f32, ground: Option<ui.Color> = .None) {
     if shown <= 0.0 { return }
     let g = v.open_stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
+    if ground is .Some(ink) {
+        let veil = ink.with_alpha(VEIL * shown)
+        let c = v.open_col("veil", ui.Box { h: .Fill })
+        v.rect("whole", ui.Box { h: .Fixed(whole), style: v.style(ui.Style { bg: .Some(veil) }) })
+        let down = ui.Gradient { from: veil, to: ink.with_alpha(0.0), vertical: true }
+        v.rect("fade", ui.Box { h: .Fixed(fade), style: v.style(ui.Style { gradient: .Some(down) }) })
+        v.end(move c)
+    }
     for n in 0..STEPS {
         let i = STEPS - 1 - n
         layer(mut v, i + 1, whole + fade * (i.to_f32() + 1.0) / STEPS.to_f32(), shown * fade_layer(i))
