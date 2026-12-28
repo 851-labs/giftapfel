@@ -28,10 +28,15 @@ fn draw_toolbar(s: State, left: f32, right: f32, mut v: ui.View<Msg>) {
     let vw = v.width()
     let over = ui.Style { overlay: true, blocks_input: false }
     let start = std.num.max(left + 8.0, giftapfel.LIGHTS)
-    round_button(mut v, "new", "New Message", "square.and.pencil", start, 8.0, giftapfel.GLASS, 17.0, .New, .New)
+    let menu = ui.ControlLook { size: .ExtraLarge, menus: 1 }
+    kit.place_styled(mut v, "new", ui.Rect.new(start, 8.0, giftapfel.GLASS, giftapfel.GLASS), over) { mut v =>
+        v.native_button("button", "sf:square.and.pencil New Message", .Glass, menu) { .New }
+    }
     // The bar lies over the sidebar too, so what is at its height there belongs to the bar.
     if left >= 150.0 {
-        round_button(mut v, "filter", "Filter", "line.3.horizontal.decrease", left - 8.0 - giftapfel.GLASS, 8.0, giftapfel.GLASS, 17.0, .Filter, .Filter)
+        kit.place_styled(mut v, "filter", ui.Rect.new(left - 8.0 - giftapfel.GLASS, 8.0, giftapfel.GLASS, giftapfel.GLASS), over) { mut v =>
+            v.native_button("button", "sf:line.3.horizontal.decrease Filter", .Glass, menu) { .Filter }
+        }
     }
     kit.place_styled(mut v, "call", ui.Rect.new(vw - right - 8.0 - giftapfel.GLASS, 8.0, giftapfel.GLASS, giftapfel.GLASS), over) { mut v =>
         v.native_button("button", "sf:video FaceTime", .Glass, ui.ControlLook { size: .ExtraLarge }) { .Call }
