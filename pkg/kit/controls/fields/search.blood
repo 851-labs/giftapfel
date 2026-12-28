@@ -9,6 +9,8 @@ pub struct Search {
     pub name: str = ""
     /// Escape clears the text. Without this the owner handles it.
     pub escape: bool = true
+    /// On a toolbar: glass. On a sidebar, where Metal's glass finds nothing to show, a quiet fill as AppKit has there.
+    pub glass: bool = true
     pub use: Use = Use {}
 }
 
