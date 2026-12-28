@@ -5346,7 +5346,7 @@ static void apply_compiled_ui_pipelines_locked(
 void ui_metal_set_clear(UiMetal *m, double r, double g, double b) {
     if (!m) return;
     m->clear = MTLClearColorMake(r, g, b, 1.0);
-    if (m->layer) m->layer.opaque = YES;
+    if (m->layer) m->layer.opaque = !m->layer_contents;
     atomic_store(&m->offscreen_fresh, false);
 }
 
@@ -5393,7 +5393,9 @@ void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
 }
 
 void ui_metal_use_layer_contents(UiMetal *m) {
-    if (m && !m->headless) m->layer_contents = true;
+    if (!m || m->headless || m->layer_contents) return;
+    m->layer_contents = true;
+    if (m->layer) m->layer.opaque = NO;
 }
 
 bool ui_metal_uses_layer_contents(const UiMetal *m) { return m && m->layer_contents; }
@@ -6101,7 +6103,9 @@ static bool encode_passes(
     rpd.colorAttachments[0].texture = target_tex;
     rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
     rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-    rpd.colorAttachments[0].clearColor = m->clear;
+    // A sidebar's material lies under this. The view behind the layer has the color for the rest (set_content_color).
+    bool over_panes = m->layer_contents && target_tex != m->offscreen_tex;
+    rpd.colorAttachments[0].clearColor = over_panes ? MTLClearColorMake(0.0, 0.0, 0.0, 0.0) : m->clear;
 
     id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rpd];
     if (!enc) return false;
