@@ -1,0 +1,204 @@
+/// The list: rows with columns under a header that sorts and resizes.
+namespace finder
+
+const ROW_H: f32 = 20.0
+/// Over the first row.
+priv const LEAD: f32 = 5.0
+const HEADER: f32 = 28.0
+/// From one depth to the next.
+priv const DEEPER: f32 = 13.0
+
+fn list(s: State, w: f32, h: f32, bottom: f32, mut v: ui.View<Msg>) {
+    let rows = s.rows()
+    let top = giftapfel.BAR + HEADER
+    let all = std.num.max(LEAD + rows.len().to_f32() * ROW_H + LEAD, h - top - bottom)
+    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { top, bottom } }) { mut v =>
+        v.stack("rows", ui.Box { h: .Fixed(all) }) { mut v =>
+            let front = s.has_keys(mut v)
+            let base = v.scope_id()
+            if s.base != base { v.tell(.Placed { keys: s.files_id(mut v), base, across: 1 }) }
+            grounds(s, rows, w, all, front, mut v)
+            v.col("all", ui.Box { pad: ui.Insets { top: LEAD } }) { mut v => }
+            let lines = s.lines(w)
+            let i: u64 = 0
+            for r in rows {
+                match r {
+                    .File { id, depth } => row(s, id, depth, LEAD + i.to_f32() * ROW_H, lines, front, mut v)
+                    .Head(name) => kit.place_at(mut v, "head $name", 0.0, LEAD + i.to_f32() * ROW_H) { mut v =>
+                        v.stack("words", ui.Box { h: .Fixed(ROW_H) }) { mut v => words(mut v, name, 13.0, 14.5, w - 30.0, font(11.0, SEMIBOLD), v.look().colors.secondary_label) }
+                        v.describe_heading(2)
+                        v.describe_name(name)
+                    }
+                }
+                i += 1
+            }
+        }
+        v.on_input { move e => pointer(e, row_under(rows, e.y - LEAD)) }
+        v.keep_focus()
+    }
+    header(s, w, top, mut v)
+}
+priv fn row_under(rows: [Row], y: f32) -> Option<u64> {
+    if y < 0.0 { return .None }
+    let i = (y / ROW_H).floor().to_u64()
+    if i >= rows.len { return .None }
+    match rows[i] { .File { id, .. } => .Some(id), .Head(_) => .None }
+}
+/// What the pointer does over files, in every view.
+fn pointer(e: ui.InputEvent, id: Option<u64>) -> ui.Reply<Msg> {
+    let .Down { button, clicks } = e.kind else { return .Pass }
+    if button is .Right || button is .Left && e.mods.ctrl { return .Menu(.Menu { id, pointer: true }) }
+    if button is .Left { .Send(.Press { id, clicks, mods: e.mods }) } else { .Pass }
+}
+
+/// The stripes, and the fills of what is chosen with a line between two of them.
+priv fn grounds(s: State, rows: [Row], w: f32, all: f32, front: bool, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let n = ((all - LEAD) / ROW_H).ceil().to_u64()
+    let above = false
+    for i in 0..n {
+        let y = LEAD + i.to_f32() * ROW_H
+        let on = i < rows.len && (match rows[i] { .File { id, .. } => s.choice.has(id), .Head(_) => false })
+        if on {
+            kit.fill(mut v, ui.Rect.new(0.0, y, w, ROW_H), chosen(look, front))
+            if above {
+                let ink = if look.dark { ui.Color.from_rgb(0xFFFFFF, 0.12) } else { ui.Color.from_rgb(0x000000, 0.1) }
+                kit.fill(mut v, ui.Rect.new(25.0, y - 1.0, w - 25.0, 1.0), ink)
+            }
+        } else if i % 2 == 1 {
+            kit.fill(mut v, ui.Rect.new(0.0, y, w, std.num.min(ROW_H, all - y)), stripe(look))
+        }
+        above = on
+    }
+}
+
+priv fn row(s: State, id: u64, depth: u64, y: f32, lines: [f32; 4], front: bool, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let c = look.colors
+    let n: view Node = s.files.all[id]
+    let on = s.choice.has(id)
+    let hold = kit.open_at(mut v, "at $id", 0.0, y)
+    let g = v.open_stack_ix(id, ui.Box { h: .Fixed(ROW_H) })
+    let ink = if on { chosen_ink(look, front) } else { c.label }
+    let soft = if on { chosen_soft(look, front) } else { c.secondary_label }
+    let x = 27.0 + depth.to_f32() * DEEPER
+    let dots = tag_count(n.tags)
+    let name_w = lines[0] - x - 20.0 - 10.0 - if dots > 0 { 12.0 + dots.to_f32() * 4.0 } else { 0.0 }
+    let body = font(13.0)
+    let naming = s.is_named(id)
+    if !naming { words(mut v, n.name, x + 20.0, 15.0, name_w, body, ink, .Middle) }
+    words(mut v, date_words(n.changed), lines[0] + 10.5, 15.0, lines[1] - lines[0] - 21.0, body, soft)
+    words_right(mut v, size_words(n), lines[2] - 10.5, 15.0, lines[2] - lines[1] - 21.0, body, soft)
+    words(mut v, n.kind.words(), lines[2] + 10.5, 15.0, lines[3] - lines[2] - 21.0, body, soft)
+    tag_dots(n.tags, lines[0] - 14.0, ROW_H / 2.0, if on && front { .Some(chosen(look, front)) } else { .None }, mut v)
+    if naming { name_field(s, x + 18.0, 1.0, std.num.max(60.0, name_w), .Left, body, mut v) }
+    if n.kind is .Folder { triangle(id, s.open.contains(id), x - 9.0, if on && front { ink } else { c.secondary_label }, mut v) }
+    icon_at(mut v, "icon", n.kind, x, 2.0, 16.0)
+    v.end(move g)
+    v.describe_role(.ListItem)
+    v.describe_name(n.name)
+    v.describe(if on { ui.SELECTED } else { 0u8 }, "${n.kind.words()}, ${date_words(n.changed)}, ${size_words(n)}")
+    v.end(move hold)
+}
+priv fn triangle(id: u64, open: bool, x: f32, ink: ui.Color, mut v: ui.View<Msg>) {
+    kit.place_at(mut v, "triangle", x - 8.0, 0.0) { mut v =>
+        v.stack("hit", ui.Box { w: .Fixed(16.0), h: .Fixed(ROW_H) }) { mut v =>
+            symbol_at(mut v, "arrow", if open { "chevron.down" } else { "chevron.right" }, 9.0, ROW_H / 2.0 + 0.5, 10.0, ui.SYMBOL_SEMIBOLD, ink)
+        }
+        v.on_click(.Triangle(id))
+        v.keep_focus()
+        v.describe_role(.Disclosure)
+        v.describe_name(if open { "Close" } else { "Open" })
+    }
+}
+
+fn tag_count(tags: u8) -> u64 {
+    let n: u64 = 0
+    for t in 0..TAGS.len { if tags & bit(t) != 0 { n += 1 } }
+    n
+}
+/// The dots of the tags, the last with its middle at `right`. Each lies a little over the one before it.
+fn tag_dots(tags: u8, right: f32, y: f32, edge: Option<ui.Color>, mut v: ui.View<Msg>) {
+    let under = edge ?? ground(v.look())
+    let left = tag_count(tags)
+    for t in 0..TAGS.len {
+        if tags & bit(t) == 0 { continue }
+        left -= 1
+        let x = right - left.to_f32() * 5.0
+        if edge is .Some(_) || left + 1 < tag_count(tags) { kit.fill(mut v, ui.Rect.new(x - 5.5, y - 5.5, 11.0, 11.0), if edge is .Some(_) { ui.Color.from_rgb(0xFFFFFF, 1.0) } else { under }, 5.5) }
+        kit.fill(mut v, ui.Rect.new(x - 4.5, y - 4.5, 9.0, 9.0), tag_color(t), 4.5)
+    }
+}
+
+/// The header goes on under the toolbar with one face, and what scrolls under both is a blur.
+priv fn header(s: State, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    bar_ground(mut v, "list", h, look)
+    let lines = s.lines(w)
+    let over = v.style(ui.Style { overlay: true, blocks_input: false })
+    let hold = v.open_col("header", ui.Box { h: .Fixed(h), pad: ui.Insets { top: giftapfel.BAR }, style: over })
+    let g = v.open_stack("cells", ui.Box { h: .Fixed(HEADER) })
+    let ink = column_line(look)
+    kit.fill(mut v, ui.Rect.new(9.0, 6.0, 1.0, 16.0), ink)
+    for i in 0..3 { kit.fill(mut v, ui.Rect.new(lines[i] - 0.5, 6.0, 1.0, 16.0), ink) }
+    for i in 0..COLUMNS.len {
+        let from = if i == 0 { 9.5 } else { lines[i - 1] }
+        head_cell(s, i, from, lines[i] - from, mut v)
+    }
+    for i in 0..3 { grip(s, i, lines[i], lines[i] - if i == 0 { 0.0 } else { lines[i - 1] }, HEADER, mut v) }
+    v.end(move g)
+    v.end(move hold)
+}
+priv fn head_cell(s: State, i: u64, x: f32, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let c = COLUMNS[i]
+    let sorted = s.sort.by == c
+    let face = font(11.0, if sorted { SEMIBOLD } else { REGULAR })
+    kit.place_at(mut v, c.title(), x, 0.0) { mut v =>
+        v.stack("cell", ui.Box { w: .Fixed(std.num.max(1.0, w)), h: .Fixed(HEADER) }) { mut v =>
+            let ink = if look.dark && look.active { ui.Color.from_rgb(0xFFFFFF, 1.0) } else { look.colors.label }
+            if c is .Size { words_right(mut v, c.title(), w - 10.5 - if sorted { 14.0 } else { 0.0 }, 17.5, w - 16.0, face, ink) }
+            else { words(mut v, c.title(), if i == 0 { 17.5 } else { 10.5 }, 17.5, w - 30.0, face, ink) }
+            if sorted { symbol_at(mut v, "arrow", if s.sort.up { "chevron.up" } else { "chevron.down" }, w - 10.75, 14.0, 8.5, ui.SYMBOL_SEMIBOLD, look.colors.secondary_label) }
+        }
+        v.on_click(.Sort(c))
+        v.keep_focus()
+        v.describe_role(.Button)
+        v.describe_name("Sort by ${c.title()}")
+    }
+}
+
+/// The part of a line that is held to make its column wider. A double click brings the usual width back.
+fn grip(s: State, line: u64, x: f32, w: f32, h: f32, mut v: ui.View<Msg>) {
+    kit.place_at(mut v, "grip $line", x - 4.0, 0.0) { mut v =>
+        let id = v.scope_id().child("line")
+        v.stack("line", ui.Box { w: .Fixed(8.0), h: .Fixed(h) }) { mut _v => }
+        let held = s.pull is .Some(p) && p.line == line
+        if v.is_hovered(id) || held { v.pointer(.ResizeEW) }
+        v.on_input { move e => match e.kind {
+            .Down { button, clicks } => if !(button is .Left) { .Pass } else if clicks == 2 { .Send(.Pull(.Reset(line))) }
+                else { .Send(.Pull(.Take { line, x: e.rect.x + e.x, w })) }
+            .Move => if held { .Send(.Pull(.Move(e.rect.x + e.x))) } else { .Pass }
+            .Up { .. } | .Cancel => if held { .Send(.Pull(.Drop)) } else { .Pass }
+            _ => .Pass
+        } }
+        v.keep_focus()
+        v.describe_role(.Splitter)
+        v.describe_name("Resize Column")
+    }
+}
+
+/// The face of the toolbar and what goes on below it, `h` high with a line under it. It lies over the scroll view
+/// `under`, which is declared beside it.
+fn bar_ground(mut v: ui.View<Msg>, under: str, h: f32, look: ui.Look) {
+    let scrolled = v.is_scrolled(v.scope_id().child(under))
+    let g = v.open_col("bar ground", ui.Box { h: .Fixed(h + 0.5) })
+    let box = v.open_stack("box", ui.Box { h: .Fixed(h - 1.0) })
+    v.rect("face", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(bar_face(look).with_alpha(if scrolled { 0.93 } else { 1.0 })) }) })
+    if scrolled { v.pane("blur", .Bar, .Fill, .Fill) }
+    v.end(move box)
+    v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(header_line(look)) }) })
+    v.rect("edge", ui.Box { h: .Fixed(0.5), style: v.style(ui.Style { bg: .Some(header_line(look).with_alpha(0.5)) }) })
+    v.end(move g)
+    v.decorative()
+}

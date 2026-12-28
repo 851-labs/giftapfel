@@ -1,0 +1,79 @@
+/// The sidebar: places in sections that close.
+namespace finder
+
+/// AppKit makes symbols 17 points, and wide ones as much smaller as they need to be to stay 17 wide.
+struct Spot { name: str, symbol: str, to: Place, points: f32 = 17.0 }
+priv fn spot(name: str, symbol: str, to: Place, points: f32 = 17.0) -> Spot { Spot { name: name.clone(), symbol: symbol.clone(), to, points } }
+priv const SECTIONS: [str; 3] = ["Favorites", "Locations", "Tags"]
+
+priv fn spots(section: u64) -> Vec<Spot> {
+    match section {
+        0 => [
+            spot("AirDrop", "dot.radiowaves.left.and.right", .AirDrop, 14.0), spot("Recents", "clock", .Recents)
+            spot("Applications", "square.grid.3x3.square", .Folder(APPS)), spot("Desktop", "menubar.dock.rectangle", .Folder(DESKTOP), 15.0)
+            spot("Documents", "document", .Folder(DOCUMENTS)), spot("Downloads", "arrow.down.circle", .Folder(DOWNLOADS))
+            spot("Pictures", "photo", .Folder(PICTURES), 15.0)
+        ]
+        1 => [
+            spot("iCloud Drive", "icloud", .Folder(CLOUD), 14.0), spot("Orchard", "externaldrive", .Folder(TOP), 15.0)
+            spot("Trash", "trash", .Folder(TRASH))
+        ]
+        _ => [spot(TAGS[t], "circle.fill", .Tag(t)) for t in 0..TAGS.len]
+    }
+}
+
+const PLACE_H: f32 = 32.0
+priv const HEAD_H: f32 = 19.0
+priv const SECTION_GAP: f32 = 13.0
+
+fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
+    v.col("places", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR } }) { mut v =>
+        v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
+            for i in 0..SECTIONS.len {
+                section_head(s, i, w, mut v)
+                if s.folded & bit(i) == 0 { for p in spots(i) { place_row(s, p, w, mut v) } }
+                v.rect("gap $i", ui.Box { h: .Fixed(SECTION_GAP) })
+            }
+        }
+    }
+}
+
+priv fn section_head(s: State, i: u64, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let key = "head $i"
+    let id = v.scope_id().child(key)
+    let shut = s.folded & bit(i) != 0
+    let g = v.open_stack(key, ui.Box { h: .Fixed(HEAD_H) })
+    words(mut v, SECTIONS[i], 16.0, 13.0, w - 60.0, font(11.0, SEMIBOLD), ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, if look.dark { 0.35 } else { 0.43 }))
+    // The arrow shows under the pointer, and always on a closed section.
+    if v.hover_within(id) || shut {
+        symbol_at(mut v, "arrow", if shut { "chevron.right" } else { "chevron.down" }, w - 17.5, 9.5, 10.0, ui.SYMBOL_BOLD, look.colors.secondary_label)
+    }
+    v.end(move g)
+    v.on_click(.Fold(bit(i)))
+    v.keep_focus()
+    v.describe_role(.Disclosure)
+    v.describe_name(SECTIONS[i])
+}
+
+priv fn place_row(s: State, p: Spot, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let c = look.colors
+    let on = s.trail.now == p.to
+    let g = v.open_stack(p.name, ui.Box { h: .Fixed(PLACE_H) })
+    if on {
+        let fill = if look.dark { ui.Color.from_rgb(0xFFFFFF, if look.active { 0.13 } else { 0.06 }) } else { ui.Color.from_rgb(0x000000, if look.active { 0.096 } else { 0.045 }) }
+        kit.fill(mut v, ui.Rect.new(10.0, 0.0, w - 20.0, PLACE_H), fill, 8.0)
+    }
+    let ink = if look.active { grey(look, 0x000000, 0xFFFFFF) } else { c.secondary_label }
+    words(mut v, p.name, 42.0, 21.0, w - 42.0 - 16.0, font(13.0, if on { SEMIBOLD } else { REGULAR }), ink)
+    let tint = match p.to { .Tag(t) => tag_color(t), _ => if look.active { grey(look, 0x0073F5, 0x0A9BFF) } else { c.secondary_label } }
+    let (dx, dy): (f32, f32) = match p.symbol { "icloud" => (0.25, -1.5), "trash" => (1.0, -0.75), "document" => (0.0, -0.25), _ => (0.0, 0.0) }
+    symbol_at(mut v, "symbol", p.symbol, 26.0 + dx, 16.0 + dy, p.points, ui.SYMBOL_REGULAR, tint)
+    v.end(move g)
+    v.on_click(.Go(p.to))
+    v.keep_focus()
+    v.describe_role(.ListItem)
+    v.describe_name(p.name)
+    v.describe(if on { ui.SELECTED } else { 0u8 }, "")
+}

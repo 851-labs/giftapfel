@@ -1,0 +1,114 @@
+/// The menus. macOS draws them.
+namespace finder
+
+priv const SHIFT: u16 = ui.tokens.MOD_SHIFT.to_u16()
+priv const CMD: u16 = ui.tokens.MOD_SUPER.to_u16()
+
+fn State.file_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let n = s.choice.ids.len()
+    if n == 0 {
+        m.item("New Folder", .Do(.NewFolder))
+        m.symbol("folder.badge.plus")
+        m.line()
+        s.add_groups(mut m)
+        s.add_sorts(mut m)
+        m.line()
+        s.add_bars(mut m)
+        return m
+    }
+    let one = s.choice.one()
+    m.item("Open", .Do(.Open))
+    m.symbol("arrow.up.forward.square")
+    m.enabled(match one { .Some(i) => s.files.is_folder(i), .None => false })
+    m.line()
+    m.item("Move to Trash", .Do(.Trash))
+    m.symbol("trash")
+    m.line()
+    m.item("Rename…", .Do(.Rename))
+    m.symbol("pencil")
+    m.enabled(one is .Some(_))
+    m.item(if one is .Some(i) { "Duplicate “${s.files.all[i].name}”" } else { "Duplicate $n Items" }, .Do(.Duplicate))
+    m.symbol("plus.square.on.square")
+    m.line()
+    s.add_tags(mut m)
+    m
+}
+priv fn State.add_tags(s: State, mut m: ui.Menu<Msg>) {
+    let all = s.choice.ids.view_of()
+    m.menu_with("Tags", "tag") { mut m =>
+        for t in 0..TAGS.len {
+            m.item(TAGS[t], .Tag(t))
+            m.symbol("circle.fill")
+            m.tint(tag_color(t))
+            m.checked(all.len > 0 && !all.any({ i => s.files.all[i].tags & bit(t) == 0 }))
+            m.enabled(all.len > 0)
+        }
+    }
+}
+fn State.tag_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let some = !s.choice.ids.is_empty()
+    for t in 0..TAGS.len {
+        m.item(TAGS[t], .Tag(t))
+        m.symbol("circle.fill")
+        m.tint(tag_color(t))
+        m.enabled(some)
+        m.checked(some && !s.choice.ids.any({ i => s.files.all[i].tags & bit(t) == 0 }))
+    }
+    m
+}
+priv fn State.add_groups(s: State, mut m: ui.Menu<Msg>) {
+    m.menu_with("Group By", "square.grid.3x1.below.line.grid.1x2") { mut m =>
+        for (g, name) in GROUPS { m.item(name, .GroupBy(g)); m.checked(s.group == g) }
+    }
+}
+priv fn State.add_sorts(s: State, mut m: ui.Menu<Msg>) {
+    m.menu_with("Sort By", "arrow.up.arrow.down") { mut m =>
+        for c in COLUMNS { m.item(c.title(), .Sort(c)); m.checked(s.sort.by == c) }
+    }
+}
+priv fn State.add_bars(s: State, mut m: ui.Menu<Msg>) {
+    m.item(if s.path_bar { "Hide Path Bar" } else { "Show Path Bar" }, .Do(.PathBar))
+    m.item(if s.status_bar { "Hide Status Bar" } else { "Show Status Bar" }, .Do(.StatusBar))
+}
+fn State.group_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    for (g, name) in GROUPS {
+        m.item(name, .GroupBy(g))
+        m.checked(s.group == g)
+        if g is .None { m.line() }
+    }
+    m
+}
+fn State.more_menu(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    let some = !s.choice.ids.is_empty()
+    m.item("New Folder", .Do(.NewFolder))
+    m.symbol("folder.badge.plus")
+    m.key(ui.KeyChord { key_code: 'n', mods: SHIFT | CMD })
+    m.item("Open", .Do(.Open))
+    m.symbol("arrow.up.forward.square")
+    m.enabled(match s.choice.one() { .Some(i) => s.files.is_folder(i), .None => false })
+    m.line()
+    m.item("Rename…", .Do(.Rename))
+    m.symbol("pencil")
+    m.enabled(s.choice.one() is .Some(_))
+    m.item("Duplicate", .Do(.Duplicate))
+    m.symbol("plus.square.on.square")
+    m.enabled(some)
+    m.item("Move to Trash", .Do(.Trash))
+    m.symbol("trash")
+    m.enabled(some)
+    m.line()
+    s.add_sorts(mut m)
+    s.add_bars(mut m)
+    m
+}
+/// Sharing is only shown: nothing leaves the window.
+fn share_menu() -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.item("Nothing to share with", .Do(.Nothing))
+    m.enabled(false)
+    m
+}

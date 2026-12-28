@@ -1,0 +1,39 @@
+/// Dragging the line after a column.
+namespace finder
+
+/// The line that is held: which one, where the pointer took it, and how wide its column was.
+@derive(Copy, Eq) struct Pull { line: u64, x: f32, w: f32 }
+@derive(Copy, Eq) enum PullMsg { Take { line: u64, x: f32, w: f32 }, Move(f32), Drop, Reset(u64) }
+
+const WIDTHS: [f32; 4] = [337.5, 187.0, 97.0, 147.0]
+/// How narrow a column gets.
+priv const LEAST: [f32; 4] = [140.0, 90.0, 60.0, 60.0]
+/// The columns of the column view, from this line on.
+const PANES: u64 = 10
+const PANE: f32 = 220.0
+
+fn State.pane_w(s: State, i: u64) -> f32 { if i < s.panes.len() { s.panes[i] } else { PANE } }
+
+fn State.pull_on(mut s: State, m: PullMsg) {
+    match m {
+        .Take { line, x, w } => s.pull = .Some(Pull { line, x, w })
+        .Move(x) => if s.pull is .Some(p) { s.set_width(p.line, p.w + x - p.x) }
+        .Drop => s.pull = .None
+        .Reset(line) => { s.pull = .None; s.set_width(line, if line < PANES { WIDTHS[line] } else { PANE }) }
+    }
+}
+priv fn State.set_width(mut s: State, line: u64, w: f32) {
+    let wide = (w * 2.0).round() / 2.0
+    if line < PANES {
+        s.widths[line] = std.num.max(LEAST[line], wide)
+        return
+    }
+    while s.panes.len() <= line - PANES { s.panes.push(PANE) }
+    s.panes[line - PANES] = std.num.clamp(wide, 120.0, 520.0)
+}
+/// The lines after the first three columns, in `w` points. When there isn't room for all of them, the names give way.
+fn State.lines(s: State, w: f32) -> [f32; 4] {
+    let rest = s.widths[1] + s.widths[2] + LEAST[3]
+    let a = std.num.max(LEAST[0], std.num.min(s.widths[0], w - rest))
+    [a, a + s.widths[1], a + s.widths[1] + s.widths[2], std.num.max(w, a + rest)]
+}

@@ -1,0 +1,82 @@
+/// A window of the Finder on made-up files. It never touches the disk. ./b finder
+namespace finder
+
+/// How the files are shown.
+@derive(Copy, Eq) enum Mode { Icons, List, Columns, Gallery }
+const MODES: [Mode; 4] = [.Icons, .List, .Columns, .Gallery]
+
+/// The groups that rows stand in.
+@derive(Copy, Eq) enum Group { None, Kind, Date, Size, Tags }
+const GROUPS: [(Group, str); 5] = [(.None, "None"), (.Kind, "Kind"), (.Date, "Date Modified"), (.Size, "Size"), (.Tags, "Tags")]
+
+struct State {
+    chrome: giftapfel.Chrome
+    files: Files
+    trail: Trail = Trail {}
+    mode: Mode = .List
+    choice: Choice = Choice {}
+    /// The folders whose triangles are down in the list.
+    open: Vec<u64> = []
+    sort: Sort = Sort {}
+    group: Group = .None
+    /// How wide the columns of the list are, up to the line after each.
+    widths: [f32; 4] = WIDTHS
+    /// How wide the columns of the column view are, by their place.
+    panes: Vec<f32> = []
+    pull: Option<Pull> = .None
+    /// Which sections of the sidebar are closed, a bit for each.
+    folded: u8 = 0
+    search: str = ""
+    searching: bool = false
+    naming: Option<Naming> = .None
+    path_bar: bool = true
+    status_bar: bool = true
+    /// How large the icons of the icon view are.
+    icon: f32 = 64.0
+    typed: str = ""
+    typed_ns: u64 = 0
+    /// What has the keyboard, and what the rows are in, once they are drawn.
+    keys: ui.Id = ui.Id.none()
+    base: ui.Id = ui.Id.none()
+    /// The words of the search field.
+    search_at: ui.Id = ui.Id.none()
+    /// How far the columns are moved back from the last one, when there is no room for all.
+    pan: f32 = 0.0
+    /// How many icons stand beside each other.
+    across: u64 = 1
+}
+
+enum Msg {
+    Chrome(giftapfel.ChromeMsg)
+    /// Draw saw where the rows are.
+    Placed { keys: ui.Id, base: ui.Id, across: u64 }
+    Go(Place), Turn(bool), Fold(u8)
+    Show(Mode), Sort(Column), GroupBy(Group), IconSize(f32)
+    Press { id: Option<u64>, clicks: u32, mods: ui.Mods }
+    Triangle(u64)
+    /// Chooses the folder of a column.
+    Column(u64)
+    Pan(f32)
+    Pull(PullMsg)
+    Key { key: ui.KeyIn, mods: ui.Mods }, Type(str)
+    Menu { id: Option<u64>, pointer: bool }
+    GroupMenu, MoreMenu, TagMenu, ShareMenu
+    Search(str), SearchAt(ui.Id), BeginSearch, EndSearch
+    Do(Act), Tag(u64)
+    Name(NameMsg)
+}
+
+/// What a menu or a key does to what is chosen.
+@derive(Copy, Eq) enum Act { Open, Rename, Duplicate, Trash, NewFolder, SelectAll, PathBar, StatusBar, Nothing }
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let frame = giftapfel.Frame { bar_face: false, least: 480.0, ground: .Some(ground(v.look())) }
+    giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
+        { mut v, w => sidebar(s, w, mut v) }, { mut v, w => content(s, w, mut v) }, { mut v, l, _ => toolbar(s, l, mut v) }, { mut _v, _ => })
+}
+
+pub fn main() -> u8 {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { side: giftapfel.PaneSize { usual: 220.0, min: 160.0, max: 320.0 } }), files: made_up() }
+    s.choice.only(12)
+    provide { ui.WindowHost } { giftapfel.run("Finder", giftapfel.WindowSize { w: 980.0, h: 600.0, least_w: 720.0 }, move s, draw, on) }
+}

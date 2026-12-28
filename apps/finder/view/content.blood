@@ -1,0 +1,147 @@
+/// The files with the keyboard on them, and the bars under them.
+namespace finder
+
+fn State.files_id<Msg>(s: State, mut v: ui.View<Msg>) -> ui.Id { s.keys }
+
+fn content(s: State, w: f32, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("files")
+    if s.keys != id { v.tell(.Placed { keys: id, base: s.base, across: s.across }) }
+    let h = v.height()
+    let bottom = (if s.path_bar { PATH_H } else { 0.0 }) + if s.status_bar { STATUS_H } else { 0.0 }
+    v.stack("files", ui.Box { h: .Fill }) { mut v =>
+        match s.mode {
+            .List => list(s, w, h, bottom, mut v)
+            .Icons => icons(s, w, h, bottom, mut v)
+            .Columns => columns(s, w, h, bottom, mut v)
+            .Gallery => gallery(s, w, h, bottom, mut v)
+        }
+    }
+    v.on_input { move e => match e.kind {
+        .Key { key, .. } => {
+            if key is .F { n } && n == 10 && e.mods.shift { return .Menu(.Menu { id: s.choice.at, pointer: false }) }
+            if s.takes(key, e.mods) { .Send(.Key { key, mods: e.mods }) } else { .Pass }
+        }
+        .Text { text } => if text.is_empty() { .Pass } else { .Send(.Type(move text)) }
+        _ => .Pass
+    } }
+    v.always_tab()
+    v.describe_role(.List)
+    v.describe_name(s.title())
+    bars(s, w, h, mut v)
+}
+
+const PATH_H: f32 = 28.0
+const STATUS_H: f32 = 24.0
+
+/// Whether the files have the keyboard, or the field on one of them.
+fn State.has_keys<Msg>(s: State, mut v: ui.View<Msg>) -> bool { (v.is_focused(s.keys) || s.naming is .Some(_)) && v.look().key }
+
+/// The path of what is chosen, and how much there is.
+fn bars(s: State, w: f32, h: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let high = (if s.path_bar { PATH_H } else { 0.0 }) + if s.status_bar { STATUS_H } else { 0.0 }
+    if high == 0.0 { return }
+    kit.place_at(mut v, "bars", 0.0, h - high) { mut v =>
+        v.col("all", ui.Box { h: .Fixed(high), style: v.style(ui.Style { bg: .Some(ground(look)) }) }) { mut v =>
+            if s.path_bar {
+                v.stack("path", ui.Box { h: .Fixed(PATH_H) }) { mut v =>
+                    kit.fill(mut v, ui.Rect.new(0.0, 0.0, w, 1.0), header_line(look))
+                    path_bar(s, w, mut v)
+                }
+                v.describe_name("Path")
+            }
+            if s.status_bar {
+                v.stack("status", ui.Box { h: .Fixed(STATUS_H) }) { mut v =>
+                    kit.fill(mut v, ui.Rect.new(0.0, 0.0, w, 1.0), header_line(look))
+                    status_bar(s, w, mut v)
+                }
+                v.describe_name("Status")
+            }
+        }
+    }
+}
+priv fn path_bar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let c = look.colors
+    let at: Option<u64> = if s.choice.at is .Some(i) && s.choice.has(i) { .Some(i) } else if s.trail.now is .Folder(i) { .Some(i) } else { .None }
+    let .Some(end) = at else { return }
+    let all = s.files.path(end)
+    let f = font(11.0)
+    let full = [v.measure_text(s.files.all[i].name, f) for i in all]
+    // Without room, names in the middle give way first.
+    let room = w - 12.0 - all.len().to_f32() * 36.0
+    let sum: f32 = 0.0
+    for x in full { sum += x }
+    let share = if sum > room { std.num.max(0.0, (room - full[full.len() - 1]) / std.num.max(1.0, all.len().to_f32() - 1.0)) } else { 10000.0 }
+    let x: f32 = 6.0
+    for k in 0..all.len() {
+        let n: view Node = s.files.all[all[k]]
+        let last = k + 1 == all.len()
+        let own = if last { std.num.min(full[k], std.num.max(24.0, w - x - 26.0)) } else { std.num.min(full[k], share) }
+        let ink = if look.active { c.secondary_label } else { c.tertiary_label }
+        kit.place_at(mut v, "step $k", x, 0.0) { mut v =>
+            v.stack("item", ui.Box { w: .Fixed(20.0 + own), h: .Fixed(PATH_H) }) { mut v =>
+                words(mut v, n.name, 20.0, 18.5, own + 0.5, f, ink)
+                if all[k] == TOP { symbol_at(mut v, "disk", "internaldrive", 8.0, 14.5, 12.0, ui.SYMBOL_REGULAR, ink) } else { icon_at(mut v, "icon", n.kind, 0.0, 6.0, 16.0) }
+            }
+            if n.kind is .Folder { v.on_click(.Go(.Folder(all[k]))) }
+            v.keep_focus()
+            v.describe_role(.Button)
+            v.describe_name(n.name)
+        }
+        x += 20.0 + own
+        if !last { symbol_at(mut v, "after $k", "chevron.right", x + 8.0, 14.5, 7.0, ui.SYMBOL_BOLD, ink) }
+        x += 16.0
+    }
+}
+priv fn status_bar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let all = s.order().len()
+    let some = s.choice.ids.len()
+    let items = if all == 1 { "1 item" } else { "$all items" }
+    let text = "${if some > 0 { "$some of $all selected" } else { items }}, 212.4 GB available"
+    let f = font(11.0)
+    let own = v.measure_text(text, f)
+    words(mut v, text, (w - own) / 2.0, 16.0, own + 1.0, f, if look.active { look.colors.secondary_label } else { look.colors.tertiary_label })
+    if s.mode is .Icons {
+        kit.place_at(mut v, "size", w - 110.0, 6.0) { mut v =>
+            v.native_slider("slider", "Icon Size", s.icon, 32.0, 128.0, ui.ControlLook { size: .Mini, w: .Some(100.0) }) { x => .IconSize(x) }
+        }
+    }
+}
+
+/// The field over a name, at `x`, `y` and as wide as what is in it, up to `most`.
+fn name_field(s: State, x: f32, y: f32, most: f32, align: ui.TextAlign, f: ui.Font, mut v: ui.View<Msg>) {
+    let .Some(n) = s.naming else { return }
+    let look = v.look()
+    let c = look.colors
+    let h: f32 = 18.0
+    let w = std.num.min(most, std.num.max(24.0, v.measure_text(n.field.value, f) + 8.0))
+    let left = if align is .Center { x - w / 2.0 } else { x }
+    kit.fill(mut v, ui.Rect.new(left - 3.0, y - 3.0, w + 6.0, h + 6.0), c.accent.with_alpha(0.5), 4.0)
+    kit.fill(mut v, ui.Rect.new(left, y, w, h), c.text_background)
+    let id = v.scope_id().child("rename").child("name")
+    let here = v.is_focused(id)
+    if here && !n.seen { v.tell(.Name(.Seen)) }
+    if !here && n.seen { v.tell(.Name(.Done(true))) }
+    kit.place_at(mut v, "rename", left, y) { mut v =>
+        let none: Option<ui.Color> = .Some(ui.Color.clear())
+        let style = v.style(ui.Style {
+            bg: none, hover_bg: none, pressed_bg: none, color: .Some(c.label), caret_ink: .Some(c.accent), font: f
+            pad: ui.Insets { left: 2.0, right: 2.0, top: 1.0, bottom: 1.0 }
+        })
+        v.text_field("name", "Name", n.field, ui.FieldSpec { w: .Fixed(w), h: .Fixed(h), style }) { move change => .Name(.Edit(move change)) }
+        v.on_key(.Enter, ui.Mods {}, .Name(.Done(true)))
+        v.on_key(.Escape, ui.Mods {}, .Name(.Done(false)))
+        // What the field doesn't take isn't for the files.
+        v.on_input { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }
+    }
+}
+
+/// What stands in a place without files.
+fn nothing(s: State, w: f32, top: f32, h: f32, mut v: ui.View<Msg>) {
+    let text = if s.searching && !s.search.trim().is_empty() { "No Results" } else if s.trail.now is .AirDrop { "Nobody Nearby" } else { return }
+    let f = font(17.0, SEMIBOLD)
+    let own = v.measure_text(text, f)
+    words(mut v, text, (w - own) / 2.0, top + h / 2.0, own + 1.0, f, v.look().colors.tertiary_label)
+}

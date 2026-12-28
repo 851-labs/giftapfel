@@ -1,0 +1,88 @@
+/// Which files are chosen, by the rules of the Finder. They are kept by number, so that they stay chosen when the order
+/// changes. `order` is always what is on screen, from the top.
+namespace finder
+
+struct Choice {
+    ids: Vec<u64> = []
+    /// Where Shift stretches from.
+    anchor: Option<u64> = .None
+    /// Where the arrow keys go on from.
+    at: Option<u64> = .None
+    /// What was chosen before Shift began to stretch, and stays.
+    priv kept: Vec<u64> = []
+}
+
+fn Choice.has(c: Choice, id: u64) -> bool { c.ids.contains(id) }
+/// The one that is chosen, if it is the only one.
+fn Choice.one(c: Choice) -> Option<u64> { if c.ids.len() == 1 { .Some(c.ids[0]) } else { .None } }
+fn Choice.clear(mut c: Choice) { c = Choice {} }
+fn Choice.only(mut c: Choice, id: u64) { c = Choice { ids: [id], anchor: .Some(id), at: .Some(id) } }
+
+/// Command adds one or lets go of it.
+fn Choice.toggle(mut c: Choice, id: u64) {
+    if c.has(id) { c.ids.retain({ x => x != id }) } else { c.ids.push(id) }
+    c.kept = c.ids.clone()
+    c.anchor = .Some(id)
+    c.at = .Some(id)
+}
+/// Shift chooses all from the anchor to `id`, and lets go of what an earlier stretch had taken beyond it.
+fn Choice.stretch(mut c: Choice, id: u64, order: [u64]) {
+    let start = c.anchor ?? id
+    let from = place(order, start) ?? 0
+    let .Some(to) = place(order, id) else { return }
+    let ids = c.kept.clone()
+    for i in std.num.min(from, to)..std.num.max(from, to) + 1 { if !ids.contains(order[i]) { ids.push(order[i]) } }
+    c.ids = move ids
+    c.anchor = .Some(start)
+    c.at = .Some(id)
+}
+fn Choice.press(mut c: Choice, id: u64, mods: ui.Mods, order: [u64]) {
+    if mods.shift { c.stretch(id, order) } else if mods.cmd { c.toggle(id) } else { c.only(id) }
+}
+/// An arrow key goes `by` places on. With nothing chosen it begins at an end. Gives what should come into sight.
+fn Choice.step(mut c: Choice, by: i64, stretch: bool, order: [u64]) -> Option<u64> {
+    if order.len == 0 { return .None }
+    let last = order.len.to_i64() - 1
+    let from: Option<u64> = match c.at { .Some(id) if c.has(id) => place(order, id), _ => .None }
+    let to = match from {
+        .Some(i) => {
+            let next = i.to_i64() + by
+            // A step over the end of a grid stays where it is, and one in a list goes no further than its end.
+            if next < 0 || next > last { if by == 1 || by == -1 { std.num.clamp(next, 0, last) } else { i.to_i64() } } else { next }
+        }
+        .None => if by > 0 { 0 } else { last }
+    }
+    let id = order[to.to_u64()]
+    if stretch && from is .Some(_) { c.stretch(id, order) } else { c.only(id) }
+    .Some(id)
+}
+fn Choice.all(mut c: Choice, order: [u64]) {
+    c.ids = [id for id in order]
+    c.kept = []
+    c.anchor = if order.len > 0 { .Some(order[0]) } else { .None }
+    c.at = c.anchor
+}
+/// Lets go of what isn't on screen anymore.
+fn Choice.keep(mut c: Choice, order: [u64]) {
+    c.ids.retain({ x => place(order, x) is .Some(_) })
+    c.kept.retain({ x => place(order, x) is .Some(_) })
+    if c.at is .Some(id) && place(order, id) is .None { c.at = .None }
+    if c.anchor is .Some(id) && place(order, id) is .None { c.anchor = .None }
+}
+fn place(order: [u64], id: u64) -> Option<u64> {
+    for i in 0..order.len { if order[i] == id { return .Some(i) } }
+    .None
+}
+/// What typing goes to: the first name that begins with `words`, or the next one after it.
+fn Files.typed(f: Files, order: [u64], words: str) -> Option<u64> {
+    let want = std.text.lower(words)
+    let best: Option<u64> = .None
+    for id in order {
+        let name = std.text.lower(f.all[id].name)
+        if name.starts_with(want) { return .Some(id) }
+        if by_name(name, want) is .Greater {
+            if best is .Some(b) { if by_name(f.all[b].name, name) is .Greater { best = .Some(id) } } else { best = .Some(id) }
+        }
+    }
+    best
+}

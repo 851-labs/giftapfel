@@ -1,0 +1,129 @@
+/// Made-up files and folders. Nothing here reads or writes a disk.
+namespace finder
+
+/// What a file is, which gives it its icon and the words in the Kind column.
+@derive(Copy, Eq) enum Kind { Folder, Text, Pdf, Sheet, Words, Slides, Png, Jpeg, Song, Film, Zip, App }
+
+fn Kind.words(k: Kind) -> str {
+    match k {
+        .Folder => "Folder", .Text => "Plain Text", .Pdf => "PDF document", .Sheet => "Spreadsheet"
+        .Words => "Rich Text", .Slides => "Presentation", .Png => "PNG image", .Jpeg => "JPEG image", .Song => "MP3 audio"
+        .Film => "MPEG-4 movie", .Zip => "ZIP archive", .App => "Application"
+    }
+}
+/// The ending whose icon macOS gives.
+fn Kind.ending(k: Kind) -> str {
+    match k {
+        .Folder => "folder", .Text => "txt", .Pdf => "pdf", .Sheet => "xlsx", .Words => "rtf", .Slides => "pptx"
+        .Png => "png", .Jpeg => "jpg", .Song => "mp3", .Film => "mp4", .Zip => "zip", .App => "app"
+    }
+}
+fn Kind.is_picture(k: Kind) -> bool { k is .Png | .Jpeg }
+
+/// A tag is a bit: 1 for the first color.
+const TAGS: [str; 7] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"]
+
+/// The bit of a tag, or of a section.
+fn bit(i: u64) -> u8 { 1u8 << i.to_u8() }
+
+struct Node {
+    name: str
+    kind: Kind = .Folder
+    /// The folder that it is in. The top is in itself.
+    up: u64 = 0
+    /// Minutes since midnight at the start of 1970.
+    changed: u64 = 0
+    bytes: u64 = 0
+    tags: u8 = 0
+}
+
+/// All of them. A node's number is its place, and stays.
+struct Files { all: Vec<Node> }
+
+/// 24 November 2026 at 15:00, when the made-up files are looked at.
+const NOW: u64 = 20781 * 1440 + 900
+const TOP: u64 = 0
+const HOME: u64 = 1
+const DESKTOP: u64 = 2
+const DOCUMENTS: u64 = 3
+const DOWNLOADS: u64 = 4
+const APPS: u64 = 5
+const CLOUD: u64 = 6
+const TRASH: u64 = 7
+const PICTURES: u64 = 8
+
+/// What is in a folder, in the order that it was made. The trash and the volume's own folders are left out of the top.
+fn Files.inside(f: Files, folder: u64) -> Vec<u64> {
+    [i for i in 1..f.all.len() if f.all[i].up == folder && i != TRASH && i != CLOUD]
+}
+fn Files.is_folder(f: Files, i: u64) -> bool { f.all[i].kind is .Folder }
+/// Whether `i` is somewhere in `folder`, or is it.
+fn Files.is_in(f: Files, i: u64, folder: u64) -> bool {
+    let at = i
+    while at != folder {
+        if at == TOP { return false }
+        at = f.all[at].up
+    }
+    true
+}
+/// The folders around `i` from the top, and `i` at the end.
+fn Files.path(f: Files, i: u64) -> Vec<u64> {
+    let out: Vec<u64> = [i]
+    let at = i
+    while at != TOP && at != CLOUD && at != TRASH {
+        at = f.all[at].up
+        out.push(at)
+    }
+    out.reverse()
+    out
+}
+/// Everything under `folder`, at any depth, whose name has `words` in it, whatever the case.
+fn Files.search(f: Files, folder: u64, words: str) -> Vec<u64> {
+    let want = std.text.lower(words.trim())
+    [i for i in 1..f.all.len() if i != folder && f.is_in(i, folder) && !f.is_in(i, TRASH) && std.text.lower(f.all[i].name).contains(want)]
+}
+
+/// A name that nothing in `folder` has: "untitled folder", "untitled folder 2".
+fn Files.free_name(f: Files, folder: u64, stem: str, ending: str) -> str {
+    let taken = [std.text.lower(f.all[i].name) for i in f.inside(folder)]
+    let name = "$stem$ending"
+    let n: u64 = 2
+    while taken.contains(std.text.lower(name)) {
+        name = "$stem $n$ending"
+        n += 1
+    }
+    name
+}
+/// How many bytes of a name come before its ending. A folder's is all stem.
+fn Node.stem(n: Node) -> u64 {
+    if n.kind is .Folder { return n.name.len() }
+    let at = n.name.len()
+    for i in 1..n.name.len() { if n.name.byte(i) == '.' { at = i } }
+    at
+}
+/// Why `name` can't be the name of `i`, or "".
+fn Files.problem(f: Files, i: u64, name: str) -> str {
+    if name.trim().is_empty() { return "A name can’t be empty." }
+    if name.contains(":") { return "A name can’t have a colon in it." }
+    let want = std.text.lower(name.trim())
+    for k in f.inside(f.all[i].up) { if k != i && std.text.lower(f.all[k].name) == want { return "The name “${name.trim()}” is already taken." } }
+    ""
+}
+/// Makes a copy beside it, with all that is in it.
+fn Files.duplicate(mut f: Files, i: u64) -> u64 {
+    let n = f.all[i].clone()
+    let stem = n.name[0..n.stem()]
+    let ending = n.name[n.stem()..]
+    let name = f.free_name(n.up, "$stem copy", ending)
+    f.duplicate_to(i, n.up, name)
+}
+priv fn Files.duplicate_to(mut f: Files, i: u64, up: u64, name: str) -> u64 {
+    let kids = f.inside(i)
+    let new = f.all.len()
+    f.all.push(Node { name: name.clone(), up, ..f.all[i].clone() })
+    for k in kids {
+        let own = f.all[k].name.clone()
+        let _ = f.duplicate_to(k, new, own)
+    }
+    new
+}

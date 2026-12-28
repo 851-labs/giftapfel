@@ -1,0 +1,114 @@
+/// Sorting, choosing and going back, without a window.
+namespace finder
+
+priv const WITH_CMD: ui.Mods = ui.Mods { cmd: true }
+priv const WITH_SHIFT: ui.Mods = ui.Mods { shift: true }
+priv fn names(f: Files, ids: [u64]) -> str { std.text.join([f.all[i].name.clone() for i in ids], ", ") }
+
+test "Names sort without their case, and numbers in them by size" {
+    assert by_name("apple 2", "Apple 10") is .Less
+    assert by_name("Zebra", "apple") is .Greater
+    assert by_name("Notes", "notes") is .Equal
+    assert by_name("Notes", "Notes 2") is .Less
+}
+
+test "A header turns its order around, and a new one begins the useful way" {
+    let s = Sort {}
+    assert s.press(.Name) == Sort { by: .Name, up: false }
+    assert s.press(.Date) == Sort { by: .Date, up: false }
+    assert s.press(.Kind) == Sort { by: .Kind, up: true }
+}
+
+test "Files sort by each column, and equal ones by name" {
+    let f = Files { all: [
+        Node { name: "top" }, Node { name: "b", kind: .Text, changed: 5, bytes: 10 }, Node { name: "a", kind: .Text, changed: 5, bytes: 90 }
+        Node { name: "c", changed: 9 }
+    ] }
+    assert names(f, f.sorted([1, 2, 3], Sort {})) == "a, b, c"
+    assert names(f, f.sorted([1, 2, 3], Sort { by: .Name, up: false })) == "c, b, a"
+    assert names(f, f.sorted([1, 2, 3], Sort { by: .Date, up: false })) == "c, a, b"
+    assert names(f, f.sorted([1, 2, 3], Sort { by: .Size, up: false })) == "a, b, c"
+    assert names(f, f.sorted([1, 2, 3], Sort { by: .Kind })) == "c, a, b"
+}
+
+test "Click, Command and Shift choose as in the Finder" {
+    let order: Vec<u64> = [10, 11, 12, 13, 14]
+    let c = Choice {}
+    c.press(11, ui.Mods {}, order)
+    c.press(13, WITH_SHIFT, order)
+    assert c.ids == [11, 12, 13]
+    c.press(12, WITH_SHIFT, order)
+    assert c.ids == [11, 12]
+    c.press(14, WITH_CMD, order)
+    assert c.ids == [11, 12, 14]
+    c.press(11, WITH_CMD, order)
+    assert c.ids == [12, 14]
+    c.press(10, ui.Mods {}, order)
+    assert c.one() == .Some(10)
+}
+
+test "Arrows go on from the last one, stretch with Shift, and stop at the ends" {
+    let order: Vec<u64> = [10, 11, 12]
+    let c = Choice {}
+    assert c.step(1, false, order) == .Some(10)
+    assert c.step(1, true, order) == .Some(11)
+    assert c.ids == [10, 11]
+    assert c.step(1, false, order) == .Some(12)
+    assert c.step(1, false, order) == .Some(12)
+    assert c.ids == [12]
+    c.clear()
+    assert c.step(-1, false, order) == .Some(12)
+    // One row up in a grid that is two wide, from its first row.
+    c.only(11)
+    assert c.step(-2, false, order) == .Some(11)
+}
+
+test "What leaves the screen isn't chosen anymore" {
+    let c = Choice {}
+    c.all([1, 2, 3])
+    c.keep([2, 3])
+    assert c.ids == [2, 3] && c.at is .None
+}
+
+test "Back and forward go over the same places, and a new place forgets those ahead" {
+    let t = Trail { now: .Folder(1) }
+    assert !t.go(.Folder(1)) && !t.can(true)
+    assert t.go(.Folder(2)) && t.go(.Recents)
+    assert t.turn(true) && t.now == .Folder(2) && t.can(false)
+    assert t.turn(true) && t.now == .Folder(1) && !t.turn(true)
+    assert t.turn(false) && t.now == .Folder(2)
+    assert t.go(.Tag(0)) && !t.can(false)
+}
+
+test "Search looks into folders, and names stay their own" {
+    let f = made_up()
+    assert names(f, f.search(DOCUMENTS, "invoice")) == "Invoice 2.pdf, Invoice 10.pdf"
+    let notes = f.search(DOCUMENTS, "notes.txt")[0]
+    let copy = f.duplicate(notes)
+    assert f.all[copy].name == "Notes copy.txt"
+    assert !f.problem(copy, "NOTES.txt").is_empty() && f.problem(copy, "More.txt").is_empty()
+    assert f.free_name(DOCUMENTS, "Letters", "") == "Letters 2"
+    assert names(f, f.path(notes)) == "Orchard, snowwhite, Documents, Notes.txt"
+}
+
+test "Sizes and dates read as in the Finder" {
+    assert bytes_words(4000) == "4 KB" && bytes_words(1_200_000) == "1.2 MB" && bytes_words(184_000_000) == "184 MB"
+    assert bytes_words(245_310_000_000) == "245.31 GB" && bytes_words(0) == "Zero KB"
+    assert date_words(NOW) == "Today at 3:00 PM"
+    assert date_words(NOW - 1440 - 895) == "Yesterday at 12:05 AM"
+    assert date_words(NOW - 21 * 1440) == "Nov 3, 2026 at 3:00 PM"
+}
+
+test "a long name goes on after a space, or in a word without one" {
+    // A letter is one wide, and a line ten.
+    assert split_at("Notes.txt", { t => t.trim().len() <= 10 }) == 9
+    assert split_at("Poison Research.rtf", { t => t.trim().len() <= 10 }) == 7
+    assert split_at("Screenshots.png", { t => t.trim().len() <= 10 }) == 10
+}
+test "a window in the gallery always has a file, and forgets what is somewhere else" {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up(), mode: .Columns }
+    let inside = s.files.inside(12)[0]
+    s.choice.only(inside)
+    let _ = on(mut s, .Show(.Gallery), ui.Cmds.new<Msg>())
+    assert s.choice.one() == .Some(s.order()[0])
+}

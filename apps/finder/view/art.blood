@@ -1,0 +1,91 @@
+/// What is in a file, drawn small or large. All of it is made here.
+namespace finder
+
+/// A picture, a page or the file's icon in the middle of a box `w` by `h`.
+fn art(mut v: ui.View<Msg>, key: str, n: Node, id: u64, w: f32, h: f32) {
+    if n.kind.is_picture() {
+        let fit = std.num.min(w / 4.0, h / 3.0)
+        let (pw, ph) = ((fit * 4.0).round(), (fit * 3.0).round())
+        kit.place_at(mut v, key, ((w - pw) / 2.0).round(), ((h - ph) / 2.0).round()) { mut v =>
+            v.stack("picture", ui.Box { w: .Fixed(pw), h: .Fixed(ph) }) { mut v =>
+                kit.fill(mut v, ui.Rect.new(-0.5, -0.5, pw + 1.0, ph + 1.0), v.look().colors.label.with_alpha(0.15), 2.5)
+                kit.images.paint(mut v, if n.name.contains("Screenshot") { "window-1" } else { "ridge-${id % 48}" }, pw, ph)
+            }
+        }
+        v.decorative()
+    } else if w >= 120.0 && (n.kind is .Pdf | .Text | .Words | .Sheet | .Slides) {
+        let wide = n.kind is .Slides
+        let shape: f32 = if wide { 16.0 / 9.0 } else { 8.5 / 11.0 }
+        let ph = std.num.min(h, w / shape).round()
+        let pw = (ph * shape).round()
+        kit.place_at(mut v, key, ((w - pw) / 2.0).round(), ((h - ph) / 2.0).round()) { mut v => page(mut v, n.kind, id, pw, ph) }
+        v.decorative()
+    } else {
+        let side = std.num.min(w, h)
+        icon_at(mut v, key, n.kind, ((w - side) / 2.0).round(), ((h - side) / 2.0).round(), side)
+    }
+}
+/// A sheet of paper with gray lines for words, or cells, or a slide.
+priv fn page(mut v: ui.View<Msg>, k: Kind, id: u64, w: f32, h: f32) {
+    let style = ui.Style { bg: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)), radius: 1.5, shadow_blur: 8.0, shadow_dy: 2.0, shadow_alpha: 0.22 }
+    v.stack("page", ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(style) }) { mut v =>
+        let u = w / 100.0
+        let ink = ui.Color.from_rgb(0x000000, 0.72)
+        let soft = ui.Color.from_rgb(0x000000, 0.22)
+        if k is .Slides {
+            kit.fill(mut v, ui.Rect.new(0.0, 0.0, w, h), ui.Color.from_rgb(0x39506B, 1.0), 1.5)
+            kit.fill(mut v, ui.Rect.new(10.0 * u, 18.0 * u, 52.0 * u, 6.0 * u), ui.Color.from_rgb(0xFFFFFF, 0.95), u)
+            for i in 0..3 { kit.fill(mut v, ui.Rect.new(10.0 * u, (30.0 + i.to_f32() * 6.0) * u, (36.0 - i.to_f32() * 6.0) * u, 2.0 * u), ui.Color.from_rgb(0xFFFFFF, 0.55), u) }
+            return
+        }
+        if k is .Sheet {
+            kit.fill(mut v, ui.Rect.new(8.0 * u, 10.0 * u, 84.0 * u, 6.0 * u), ui.Color.from_rgb(0x34C759, 0.55))
+            for r in 0..15 {
+                let y = (16.0 + r.to_f32() * 6.0) * u
+                kit.fill(mut v, ui.Rect.new(8.0 * u, y + 6.0 * u, 84.0 * u, 0.5), soft)
+                for c in 0..4 { kit.fill(mut v, ui.Rect.new((10.0 + c.to_f32() * 21.0) * u, y + 2.4 * u, (8.0 + ((id * 7 + r * 5 + c * 3) % 9).to_f32()) * u, 1.4 * u), soft, 0.7 * u) }
+            }
+            for c in 0..5 { kit.fill(mut v, ui.Rect.new((8.0 + c.to_f32() * 21.0) * u, 10.0 * u, 0.5, 96.0 * u), soft) }
+            return
+        }
+        if !(k is .Text) { kit.fill(mut v, ui.Rect.new(12.0 * u, 13.0 * u, 46.0 * u, 4.0 * u), ink, 1.2 * u) }
+        for i in 0..22 {
+            if i % 7 == 6 { continue }
+            let long = if i % 7 == 5 { 34.0 } else { 68.0 + ((id * 13 + i * 7) % 9).to_f32() }
+            kit.fill(mut v, ui.Rect.new(12.0 * u, (24.0 + i.to_f32() * 4.4) * u, long * u, 1.5 * u), soft, 0.7 * u)
+        }
+    }
+}
+
+/// The preview beside the columns and the gallery: what is in the file, its name, and what is known of it.
+fn preview(s: State, id: u64, w: f32, top: f32, big: f32, mut v: ui.View<Msg>) {
+    let look = v.look()
+    let c = look.colors
+    let n: view Node = s.files.all[id]
+    let left: f32 = 16.0
+    let room = w - left * 2.0
+    let y = top + 20.0
+    if big > 0.0 {
+        kit.place_at(mut v, "big", left, y) { mut v => v.stack("art", ui.Box { w: .Fixed(room), h: .Fixed(big) }) { mut v => art(mut v, "art", n, id, room, big) } }
+        y += big + 18.0
+    }
+    kit.place_at(mut v, "facts", 0.0, y) { mut v =>
+        v.stack("all", ui.Box { w: .Fixed(w), h: .Fixed(170.0) }) { mut v =>
+            words(mut v, n.name, left, 14.0, room, font(15.0, SEMIBOLD), c.label, .Middle)
+            words(mut v, "${n.kind.words()} - ${size_words(n)}", left, 32.0, room, font(11.0), c.secondary_label)
+            words(mut v, "Information", left, 60.0, room, font(11.0, SEMIBOLD), c.label)
+            let facts: [(str, str); 3] = [("Created", date_words(n.changed)), ("Modified", date_words(n.changed)), ("Where", s.files.all[n.up].name.clone())]
+            for i in 0..3 {
+                let line = 78.0 + i.to_f32() * 20.0
+                words(mut v, facts[i].0, left, line, 60.0, font(11.0), c.secondary_label)
+                words_right(mut v, facts[i].1, w - left, line, room - 62.0, font(11.0), c.label)
+                if i < 2 { kit.fill(mut v, ui.Rect.new(left, line + 6.5, room, 1.0), c.separator) }
+            }
+            if n.tags != 0 {
+                words(mut v, "Tags", left, 144.0, 60.0, font(11.0, SEMIBOLD), c.label)
+                tag_dots(n.tags, w - left - 5.0, 140.0, .None, mut v)
+            }
+        }
+        v.describe_name(n.name)
+    }
+}
