@@ -373,7 +373,7 @@ static UiControlBox *box_with_keys(NSWindow *win) {
 
 // AppKit takes milliseconds to make a control and to take it down, which a page that scrolls has no time for. So one
 // that leaves is only hidden, and comes back for its own node or for one that looks like it.
-enum { UI_CONTROL_SPARES = 160 };
+enum { UI_CONTROL_SPARES = 600 };
 static void turn_spinner(UiControlBox *box, bool on) {
     if (![box.control isKindOfClass:NSProgressIndicator.class] || !((NSProgressIndicator *)box.control).indeterminate) return;
     if (on) [(NSProgressIndicator *)box.control startAnimation:nil]; else [(NSProgressIndicator *)box.control stopAnimation:nil];
