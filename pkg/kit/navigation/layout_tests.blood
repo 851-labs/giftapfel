@@ -140,3 +140,10 @@ test "a theme makes every row taller by the same" {
     l.set([Item.new("a", "A", .None), move tall], false, 0.0, 300.0)
     assert l.height() == 27.0 + 40.0 + 10.0
 }
+
+test "a list that fades shows no row under what covers its top" {
+    let s = State.new("Sections", top: 97.0, fades: true)
+    assert s.fading(0.0) == 1.0 && s.fading(40.0) == 1.0 && s.fading(-14.0) == 0.0
+    assert s.fading(-7.0) > 0.4 && s.fading(-7.0) < 0.6
+    assert State.new("Files", top: 97.0).fading(-30.0) == 1.0
+}

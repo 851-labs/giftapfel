@@ -29,6 +29,9 @@ pub struct State {
     pub style: Style = .Sidebar
     /// Rows start below something this tall, such as a toolbar, and scroll under it.
     pub top: f32 = 0.0
+    /// Rows fade out before they are under what covers `top`. For a list on a material of macOS, where a blur would hide
+    /// the material too.
+    pub fades: bool = false
     /// Rows can be dragged to another place.
     pub drags: bool = false
     /// A Command-click on a row asks for `Event.Beside`, such as a tab.
@@ -73,9 +76,9 @@ pub struct State {
     priv calm: bool = false
 }
 /// What a list starts with. See the fields of `State`.
-@derive(Copy) pub struct Options { pub top: f32 = 0.0, pub drags: bool = false, pub visits_headings: bool = false }
+@derive(Copy) pub struct Options { pub top: f32 = 0.0, pub drags: bool = false, pub visits_headings: bool = false, pub fades: bool = false }
 pub fn State.new(name: str, options: Options = Options {}) -> State {
-    State { name: name.clone(), top: options.top, drags: options.drags, visits_headings: options.visits_headings }
+    State { name: name.clone(), top: options.top, drags: options.drags, visits_headings: options.visits_headings, fades: options.fades }
 }
 /// A place between two rows, from the row on one side of it.
 @derive(Eq, Show) pub enum Gap { Before(str), After(str) }
