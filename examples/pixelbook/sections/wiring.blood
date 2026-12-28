@@ -77,6 +77,13 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
+            package: "pkg/ui", id: "pickers", title: "Dates and Colors", symbol: "calendar"
+            words: "native appkit date picker time calendar color well"
+            draw: { l, r, p, mut v =>
+                part(mut v, "pickers", LiveMsg.Pickers) { mut v => pickers.draw(l.pickers, r, p, mut v) }
+            }
+        }
+        Section {
             package: "pkg/ui", id: "asks", title: "Menus, Alerts and Dialogs", symbol: "exclamationmark.bubble"
             words: "native appkit context open save question"
             draw: { l, r, p, mut v =>
@@ -190,6 +197,7 @@ struct Live {
     segments: segments.State = segments.State {}
     switches: switches.State = switches.State {}
     searches: searches.State = searches.State {}
+    pickers: pickers.State = pickers.State {}
     levels: levels.State = levels.State {}
     popups: popups.State = popups.State {}
     asks: asks.State = asks.State {}
@@ -214,6 +222,7 @@ enum LiveMsg {
     Segments(segments.Msg)
     Switches(switches.Msg)
     Searches(searches.Msg)
+    Pickers(pickers.Msg)
     Levels(levels.Msg)
     Popups(popups.Msg)
     Asks(asks.Msg)
@@ -239,6 +248,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Segments(m) => cmds.scope(LiveMsg.Segments) { mut c => segments.on(mut l.segments, move m, mut c) }
         .Switches(m) => cmds.scope(LiveMsg.Switches) { mut c => switches.on(mut l.switches, move m, mut c) }
         .Searches(m) => cmds.scope(LiveMsg.Searches) { mut c => searches.on(mut l.searches, move m, mut c) }
+        .Pickers(m) => cmds.scope(LiveMsg.Pickers) { mut c => pickers.on(mut l.pickers, move m, mut c) }
         .Levels(m) => cmds.scope(LiveMsg.Levels) { mut c => levels.on(mut l.levels, move m, mut c) }
         .Popups(m) => cmds.scope(LiveMsg.Popups) { mut c => popups.on(mut l.popups, move m, mut c) }
         .Asks(m) => cmds.scope(LiveMsg.Asks) { mut c => asks.on(mut l.asks, move m, mut c) }
