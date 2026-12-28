@@ -76,7 +76,7 @@ pub fn Strip.pills() -> Strip { Strip { look: .Pills } }
     Drag(kit.reorder.CarryMsg)
     Land { to: u64 }
     /// Scrolls to `at`, if it is something.
-    Show { what: Shown, at: ui.Id }
+    Show { what: Shown, at: ui.Id, first: First }
 }
 
 /// What the person wants.
@@ -122,9 +122,11 @@ pub fn Strip.on<Msg>(
             }
             .None => .None
         }
-        .Show { what, at } => {
-            // The first time it is simply there.
-            if at != ui.NO_KEY { cmds.scroll(at, .Reveal, s.shown is .Some(_)) }
+        .Show { what, at, first } => {
+            if s.shown is .None {
+                // The first time it is simply there, and the page around the strip stays where it is.
+                cmds.scroll(first.view, .To { y: 0.0, x: first.x }, false)
+            } else if at != ui.NO_KEY { cmds.scroll(at, .Reveal, true) }
             s.shown = .Some(move what)
             s.moved = false
             .None
@@ -148,6 +150,9 @@ pub struct Bar {
 @derive(Copy) priv struct Spot {
     i: u64, n: u64, x: f32, w: f32, selected: bool, stop: bool, away: bool, lifted: bool, k: Shape
 }
+
+/// The scroll view of a strip, and how far it scrolls to show the selected tab when nothing has scrolled yet.
+@derive(Copy, Eq) struct First { view: ui.Id, x: f32 }
 
 /// The scroll view of a strip, and the row of tabs in it.
 priv fn view_id(strip: ui.Id) -> ui.Id { kit.scroll.content(strip.child("scroll")) }
@@ -185,7 +190,8 @@ pub fn draw<Msg: std.Clone>(
         }
         let same = match s.shown { .Some(was) => was == what, .None => false }
         if !same || s.moved {
-            v.tell(send(.Show { what: move what, at: if follow { aim_id(row) } else { ui.NO_KEY } }))
+            let first = First { view: view_id(id), x: std.num.max(std.num.min(slots[i].end() + FADE, all) - b.w, 0.0) }
+            v.tell(send(.Show { what: move what, at: if follow { aim_id(row) } else { ui.NO_KEY }, first }))
         }
     }
     let held: Option<u64> = match carry.held() { .Some(h) => tabs.find_index({ t => t.id == h.id }), .None => .None }

@@ -156,3 +156,34 @@ test "a tab is dragged past the end, and the strip scrolls along under it" {
     assert last[last.len() - 1] == "window.blood" && clear(d, "window.blood")
     assert d.page.carry.held() is .None
 }
+
+test "a strip that opens with its last tab selected shows it" {
+    let tabs = [Tab { id: name.clone(), title: name.clone(), symbol: .DocText } for name in NAMES]
+    let last = NAMES[NAMES.len() - 1].clone()
+    let d = kit.testing.Desk.open(900.0, 200.0, Page { tabs: move tabs, selected: last.clone() })
+    d.frames(4)
+    assert clear(d, last)
+}
+
+/// A strip far down a page that scrolls.
+priv struct Low { strip: Strip = Strip.new(), tabs: Vec<Tab> = [Tab { id: "a", title: "a.c" }] }
+impl ui.App<TabMsg> for Low {
+    fn draw(s: Low, mut v: ui.View<TabMsg>) {
+        let p = kit.palette(false)
+        kit.scroll.area(mut v, "page", p, ui.Box { w: .Fill, h: .Fill }, kit.scroll.Spec {}) { mut v =>
+            v.rect("above", ui.Box { h: .Fixed(1000.0) })
+            let bar = Bar { label: "Editors", tabs: s.tabs, selected: "a", w: W }
+            draw(mut v, "tabs", s.strip, kit.reorder.Carry.new(), bar, p) { move m => move m }
+        }
+    }
+    fn on(mut s: Low, msg: TabMsg, mut c: ui.Cmds<TabMsg>) {
+        let carry = kit.reorder.Carry.new()
+        let _ = s.strip.on(mut carry, msg.clone(), mut c)
+    }
+}
+test "a strip that opens out of sight leaves the page around it where it is" {
+    let d = kit.testing.Desk.open(900.0, 200.0, Low {})
+    d.frames(60)
+    assert d.page.strip.shown is .Some(_)
+    assert d.scene.scroll_of(kit.scroll.content(ui.key("page"))) == 0.0
+}
