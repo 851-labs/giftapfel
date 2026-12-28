@@ -33,6 +33,19 @@ fn inks(v: ui.View<Msg>) -> Inks {
     }
 }
 
+/// Inks on a sidebar or a panel, measured on a source list of AppKit. Its material makes them stronger than on a
+/// page, and in a window behind others they fade. `chosen` is the row a person is on.
+fn pane_inks(v: ui.View<Msg>) -> Inks {
+    let look = v.look()
+    let (label, second, third, chosen) = if look.dark {
+        if look.active { (1.0f32, 0.56f32, 0.35f32, 0.13f32) } else { (0.50f32, 0.40f32, 0.23f32, 0.064f32) }
+    } else {
+        if look.active { (1.0f32, 0.51f32, 0.43f32, 0.093f32) } else { (0.53f32, 0.45f32, 0.31f32, 0.045f32) }
+    }
+    let full = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, 1.0)
+    Inks { label: full.with_alpha(label), second: full.with_alpha(second), third: full.with_alpha(third), chosen: full.with_alpha(chosen), ..inks(v) }
+}
+
 fn regular(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_REGULAR) }
 fn medium(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_MEDIUM) }
 fn semibold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_SEMIBOLD) }

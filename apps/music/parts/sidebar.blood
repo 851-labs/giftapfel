@@ -8,7 +8,7 @@ priv const LIBRARY: [(str, str, Route); 4] = [
 priv const ACCOUNT: f32 = 52.0
 
 fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
-    let k = inks(v)
+    let k = pane_inks(v)
     let p = kit.palette_of(v.look()).on_pane()
     let g = v.open_col("side", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR + 2.0 } })
     let f = v.open_row("field", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } })
@@ -22,7 +22,7 @@ fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
 
 /// The search field, as AppKit draws it on a sidebar: a clear fill with a thin edge.
 priv fn search(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
-    let (fill, edge) = if k.dark { (ui.Color.from_rgb(0xFFFFFF, 0.13), ui.Color.from_rgb(0x000000, 0.35)) } else { (ui.Color.from_rgb(0x000000, 0.06), ui.Color.from_rgb(0x000000, 0.09)) }
+    let (fill, edge) = if k.dark { (ui.Color.from_rgb(0xFFFFFF, 0.175), ui.Color.from_rgb(0x000000, 0.35)) } else { (ui.Color.from_rgb(0x000000, 0.06), ui.Color.from_rgb(0x000000, 0.09)) }
     let focused = v.is_focused(v.scope_id().child("search").child("words"))
     let look = v.look()
     let ring = ui.clamp01(v.spring("ring", if focused && look.key { 1.0 } else { 0.0 }, motion.SETTLE))
@@ -62,15 +62,14 @@ priv fn heading(mut v: ui.View<Msg>, name: str, w: f32, k: Inks) {
 }
 
 /// What a row of the sidebar stands on.
-priv fn open_row(mut v: ui.View<Msg>, key: str, on: bool) -> ui.Group {
-    let c = v.look().colors
-    let bg: Option<ui.Color> = if on { .Some(c.unemphasized_selected_content_background) } else { .None }
+priv fn open_row(mut v: ui.View<Msg>, key: str, on: bool, k: Inks) -> ui.Group {
+    let bg: Option<ui.Color> = if on { .Some(k.chosen) } else { .None }
     v.open_row(key, ui.Box { h: .Fixed(32.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 9.0, right: 8.0 }, style: v.style(ui.Style { bg, radius: 8.0 }) })
 }
 priv fn row_font(on: bool) -> ui.Font { if on { semibold(13.0) } else { regular(13.0) } }
 
 priv fn place(mut v: ui.View<Msg>, name: str, sign: str, to: Route, on: bool, w: f32, k: Inks) {
-    let g = open_row(mut v, name, on)
+    let g = open_row(mut v, name, on, k)
     symbol(mut v, "symbol", sign, 20.0, 15.0, ui.SYMBOL_REGULAR, k.accent)
     line(mut v, "name", name, row_font(on), k.label, w - 63.0)
     v.end(move g)
@@ -81,7 +80,7 @@ priv fn place(mut v: ui.View<Msg>, name: str, sign: str, to: Route, on: bool, w:
 priv fn playlist(s: State, i: u64, w: f32, k: Inks, mut v: ui.View<Msg>) {
     let p: view Playlist = s.library.lists[i]
     let on = s.route == .List(i)
-    let g = open_row(mut v, "list ${i}", on)
+    let g = open_row(mut v, "list ${i}", on, k)
     cover(mut v, "cover", p.cover, k, CoverLook { side: 20.0, radius: 4.0 })
     line(mut v, "name", p.title, row_font(on), k.label, w - 63.0)
     v.end(move g)
