@@ -1,0 +1,63 @@
+/// The page of an album and the one of a playlist: a large cover, what it is, and its songs.
+namespace music
+
+priv struct Head { cover: str, title: str, by: str, leads: Option<Route>, facts: str, about: str, from: Source, songs: u64, seconds: u64 }
+
+fn album(s: State, i: u64, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    let a: view Album = s.library.albums[i]
+    let songs = s.library.album_songs(i)
+    head(mut v, Head {
+        cover: a.cover.clone(), title: a.title.clone(), by: a.artist.clone(), leads: .Some(.Artist(s.artist_of(i)))
+        facts: "${a.genre} · ${a.year}", about: "", from: .Album(i), songs: a.count, seconds: s.library.seconds_of(songs)
+    }, w, k)
+    tracks(s, mut v, .Album(i), w, k, false)
+    let g = v.open_col("foot", ui.Box { gap: 2.0, pad: ui.Insets { left: MARGIN, top: 16.0 } })
+    line(mut v, "length", length_words(a.count, s.library.seconds_of(songs)), regular(11.0), k.second, w - MARGIN * 2.0)
+    line(mut v, "rights", "© ${a.year} Made Up Records", regular(11.0), k.second, w - MARGIN * 2.0)
+    v.end(move g)
+    let more = [n for n in s.albums_by(s.artist_of(i)) if n != i]
+    if more.is_empty() { return }
+    part_title(mut v, "more", "More by ${a.artist}", w, k)
+    grid(s, mut v, "grid", more, w, k, album_tile)
+}
+
+fn playlist_page(s: State, i: u64, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    let p: view Playlist = s.library.lists[i]
+    let seconds = s.library.seconds_of(p.songs)
+    head(mut v, Head {
+        cover: p.cover.clone(), title: p.title.clone(), by: "Quince Vale", leads: .None, facts: length_words(p.songs.len(), seconds)
+        about: p.about.clone(), from: .List(i), songs: p.songs.len(), seconds
+    }, w, k)
+    tracks(s, mut v, .List(i), w, k, true)
+}
+
+/// The cover on the left with everything else at its right. In a narrow window the cover is smaller.
+priv fn head(mut v: ui.View<Msg>, h: Head, w: f32, k: Inks) {
+    let side: f32 = if w > 760.0 { 270.0 } else if w > 560.0 { 210.0 } else { 160.0 }
+    let room = std.num.max(120.0, w - MARGIN * 2.0 - side - 28.0)
+    let g = v.open_row("head", ui.Box { gap: 28.0, pad: ui.Insets { left: MARGIN, right: MARGIN, top: 10.0, bottom: 28.0 } })
+    cover(mut v, "cover", h.cover, k, CoverLook { side, radius: 10.0, shadow: true })
+    let c = v.open_col("facts", ui.Box { w: .Fixed(room), h: .Fixed(side), justify: .End })
+    line(mut v, "title", h.title, bold(26.0), k.label, room)
+    v.describe_heading(1)
+    line(mut v, "by", h.by, regular(22.0), k.accent, room)
+    if h.leads is .Some(to) {
+        v.on_click(.Go(to))
+        v.describe_role(.Link)
+    }
+    v.spacer("a", .Fixed(1.0), .Fixed(5.0))
+    line(mut v, "facts", h.facts, semibold(11.0), k.second, room)
+    if !h.about.is_empty() {
+        v.spacer("b", .Fixed(1.0), .Fixed(12.0))
+        line(mut v, "about", h.about, regular(13.0), k.second, room)
+    }
+    v.spacer("c", .Fixed(1.0), .Fixed(22.0))
+    let b = v.open_row("buttons", ui.Box { gap: 10.0, align: .Center })
+    push(mut v, "play", "Play", "play.fill", 104.0, k, .Play(h.from, 0))
+    push(mut v, "shuffle", "Shuffle", "shuffle", 104.0, k, .Shuffled(h.from))
+    v.space()
+    tap(mut v, "more", "More", "ellipsis", Tap { w: 32.0, h: 32.0, ink: k.accent, light: k.hover }, .MenuOf(h.from))
+    v.end(move b)
+    v.end(move c)
+    v.end(move g)
+}

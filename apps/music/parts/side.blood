@@ -1,0 +1,79 @@
+/// The panel at the right: what comes next, or the words of the song.
+namespace music
+
+fn side(s: State, w: f32, mut v: ui.View<Msg>) {
+    let k = inks(v)
+    let p = kit.palette_of(v.look()).on_pane()
+    let queue = s.side is .Queue
+    let spec = kit.scroll.Spec { over_top: giftapfel.BAR, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 16.0 } }
+    kit.scroll.area(mut v, if queue { "queue" } else { "lyrics" }, p, ui.Box { h: .Fill }, spec) { mut v =>
+        if queue { up_next(s, w - 20.0, k, mut v) } else { lyrics(s, w - 40.0, 17.0, 14.0, k.label, k.third, mut v) }
+    }
+}
+
+priv fn up_next(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    let coming = s.player.queue.coming()
+    let gone = s.player.queue.gone()
+    if !gone.is_empty() {
+        title(mut v, "gone", "History", "", false, w, k)
+        for i in gone.len().saturating_sub(3)..gone.len() { next_row(s, "gone", i, gone[i], false, w, k, mut v) }
+    }
+    if s.song() is .Some(n) {
+        title(mut v, "now", "Now Playing", "", false, w, k)
+        next_row(s, "now", 0, n, false, w, k, mut v)
+    }
+    title(mut v, "next", "Up Next", match s.source {
+        .Album(i) => "From ${s.library.albums[i].title}", .List(i) => "From ${s.library.lists[i].title}", .Table => "From Songs"
+        .Artist(i) => "From ${s.library.artists[i]}", _ => ""
+    }, !coming.is_empty(), w, k)
+    if coming.is_empty() { empty(mut v, w, k) }
+    for i in 0..std.num.min(coming.len(), 60) { next_row(s, "next", i, coming[i], true, w, k, mut v) }
+}
+
+priv fn empty(mut v: ui.View<Msg>, w: f32, k: Inks) {
+    let g = v.open_col("empty", ui.Box { h: .Fixed(80.0), align: .Center, justify: .Center })
+    line_at(mut v, "words", "Nothing comes after this.", regular(13.0), k.second, w, .Center)
+    v.end(move g)
+}
+
+priv fn title(mut v: ui.View<Msg>, key: str, text: str, under: str, clears: bool, w: f32, k: Inks) {
+    let g = v.open_row("title ${key}", ui.Box { align: .End, pad: ui.Insets { left: 8.0, right: 6.0, top: 12.0, bottom: 6.0 } })
+    let c = v.open_col("words", ui.Box { w: .Fixed(w - 74.0) })
+    line(mut v, "text", text, bold(13.0), k.label, w - 74.0)
+    if !under.is_empty() { line(mut v, "under", under, regular(11.0), k.second, w - 74.0) }
+    v.end(move c)
+    if clears {
+        v.space()
+        v.text("clear", "Clear", v.style(ui.Style { font: regular(13.0), color: .Some(k.accent), text_align: .Some(.Right) }))
+        v.on_click(.ClearQueue)
+        v.describe_role(.Button)
+        v.keep_focus()
+    }
+    v.end(move g)
+}
+
+priv fn next_row(s: State, key: str, i: u64, n: u64, next: bool, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    let song: view Song = s.library.songs[n]
+    let a: view Album = s.library.albums[song.album]
+    let near = v.hover_within(v.id_at(key, i))
+    let look = ui.Style { radius: 8.0, bg: .Some(if near { k.hover } else { ui.Color.clear() }) }
+    let g = v.open_row_at(key, i, ui.Box { w: .Fixed(w), h: .Fixed(48.0), gap: 10.0, align: .Center, pad: ui.Insets { left: 8.0, right: 8.0 }, style: v.style(look) })
+    cover(mut v, "cover", a.cover, k, CoverLook { side: 36.0, radius: 5.0 })
+    let room = w - 16.0 - 46.0 - 46.0
+    let c = v.open_col("words", ui.Box { w: .Fixed(room), gap: 1.0 })
+    line(mut v, "title", song.title, regular(13.0), k.label, room)
+    line(mut v, "artist", a.artist, regular(11.0), k.second, room)
+    v.end(move c)
+    if near && next {
+        let e = v.open_row("end", ui.Box { w: .Fixed(36.0), justify: .End })
+        tap(mut v, "out", "Remove", "xmark", Tap { w: 24.0, h: 24.0, size: 11.0, ink: k.second, light: k.hover }, .TakeOut(i))
+        v.end(move e)
+    } else if key == "now" {
+        let e = v.open_row("end", ui.Box { w: .Fixed(36.0), justify: .End })
+        bars(mut v, "bars", s.player.playing, k.accent)
+        v.end(move e)
+    } else { line_at(mut v, "time", clock(song.seconds.to_u64()), regular(11.0), k.second, 36.0, .Right) }
+    v.end(move g)
+    if next { v.on_click(.Jump(i)) }
+    v.on_menu(.MenuOf(.One(n)))
+}

@@ -1,0 +1,87 @@
+/// Covers in rows: albums, artists and playlists.
+namespace music
+
+priv const GAP: f32 = 20.0
+priv const LEAST: f32 = 158.0
+
+/// How many covers go into a row of `w` points, and how large each is, on whole pixels.
+pub fn columns(w: f32, least: f32, gap: f32) -> (u64, f32) {
+    let n = std.num.max(1.0, ((w + gap) / (least + gap)).floor())
+    (n.to_u64(), std.num.max(1.0, ((w - gap * (n - 1.0)) / n * 2.0).floor() / 2.0))
+}
+
+/// `items` in rows. `one` draws a tile that is `side` wide.
+fn grid(s: State, mut v: ui.View<Msg>, key: str, items: [u64], w: f32, k: Inks, one: fn(State, u64, f32, Inks, mut ui.View<Msg>) -> ()) {
+    let (n, side) = columns(w - MARGIN * 2.0, LEAST, GAP)
+    let g = v.open_col(key, ui.Box { gap: 22.0, pad: ui.Insets { left: MARGIN, right: MARGIN } })
+    let i: u64 = 0
+    while i < items.len {
+        let r = v.open_row_ix(i / n, ui.Box { gap: GAP })
+        for at in i..std.num.min(i + n, items.len) { one(s, items[at], side, k, mut v) }
+        v.end(move r)
+        i += n
+    }
+    v.end(move g)
+}
+
+fn album_tile(s: State, i: u64, side: f32, k: Inks, mut v: ui.View<Msg>) {
+    let a: view Album = s.library.albums[i]
+    tile(mut v, "album ${i}", a.cover, a.title, a.artist, k, CoverLook { side }, Leads { to: .Album(i), plays: .Album(i) })
+}
+fn list_tile(s: State, i: u64, side: f32, k: Inks, mut v: ui.View<Msg>) {
+    let p: view Playlist = s.library.lists[i]
+    tile(mut v, "list ${i}", p.cover, p.title, "${p.songs.len()} songs", k, CoverLook { side }, Leads { to: .List(i), plays: .List(i) })
+}
+fn artist_tile(s: State, i: u64, side: f32, k: Inks, mut v: ui.View<Msg>) {
+    let of = s.albums_by(i)[0]
+    let a: view Album = s.library.albums[of]
+    tile(mut v, "artist ${i}", a.cover, a.artist, "", k, CoverLook { side, round: true }, Leads { to: .Artist(i), plays: .Artist(i) })
+}
+
+fn album_page(s: State, title: str, items: [u64], w: f32, k: Inks, mut v: ui.View<Msg>) {
+    page_title(mut v, title, w, k)
+    grid(s, mut v, "grid", items, w, k, album_tile)
+}
+fn all_lists(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    page_title(mut v, "All Playlists", w, k)
+    grid(s, mut v, "grid", [n for n in 0..s.library.lists.len()], w, k, list_tile)
+}
+fn artists(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    page_title(mut v, "Artists", w, k)
+    grid(s, mut v, "grid", [n for n in 0..s.library.artists.len()], w, k, artist_tile)
+}
+fn artist(s: State, i: u64, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    page_title(mut v, s.library.artists[i], w, k)
+    let g = v.open_row("buttons", ui.Box { gap: 10.0, pad: ui.Insets { left: MARGIN, bottom: 8.0 } })
+    push(mut v, "play", "Play", "play.fill", 104.0, k, .Play(.Artist(i), 0))
+    push(mut v, "shuffle", "Shuffle", "shuffle", 104.0, k, .Shuffled(.Artist(i)))
+    v.end(move g)
+    part_title(mut v, "albums", "Albums", w, k)
+    grid(s, mut v, "grid", s.albums_by(i), w, k, album_tile)
+    part_title(mut v, "songs", "Songs", w, k)
+    tracks(s, mut v, .Artist(i), w, k, true)
+}
+fn found(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    page_title(mut v, s.title(), w, k)
+    let (albums, songs) = (s.found_albums(), s.found_songs())
+    if albums.is_empty() && songs.is_empty() {
+        let g = v.open_col("none", ui.Box { h: .Fixed(260.0), gap: 8.0, align: .Center, justify: .Center })
+        symbol(mut v, "symbol", "magnifyingglass", 44.0, 36.0, ui.SYMBOL_REGULAR, k.third)
+        v.text("words", "No Results", v.style(ui.Style { font: bold(17.0), color: .Some(k.label) }))
+        v.text("more", "Check the spelling or try another word.", v.style(ui.Style { font: regular(13.0), color: .Some(k.second) }))
+        v.end(move g)
+        return
+    }
+    if !albums.is_empty() { grid(s, mut v, "grid", albums, w, k, album_tile) }
+    if !songs.is_empty() {
+        part_title(mut v, "songs", "Songs", w, k)
+        tracks(s, mut v, .Found, w, k, true)
+    }
+}
+
+test "Covers fill the row, and none gets smaller than it may" {
+    let (n, side) = columns(880.0, 158.0, 20.0)
+    assert n == 5 && side == 160.0
+    let (n, side) = columns(100.0, 158.0, 20.0)
+    assert n == 1 && side == 100.0
+}

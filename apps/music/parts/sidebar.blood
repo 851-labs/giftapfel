@@ -1,0 +1,102 @@
+/// The sidebar, in the measures of AppKit's source list on macOS 27: rows of 32 points, 10 from both edges.
+namespace music
+
+priv const TOP: [(str, str, Route); 3] = [("Home", "house", .Home), ("New", "square.grid.2x2", .New), ("Radio", "dot.radiowaves.left.and.right", .Radio)]
+priv const LIBRARY: [(str, str, Route); 4] = [
+    ("Recently Added", "clock", .Recent), ("Artists", "music.microphone", .Artists), ("Albums", "square.stack", .Albums), ("Songs", "music.note", .Songs)
+]
+priv const ACCOUNT: f32 = 52.0
+
+fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let k = inks(v)
+    let p = kit.palette_of(v.look()).on_pane()
+    let g = v.open_col("side", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR + 2.0 } })
+    let f = v.open_row("field", ui.Box { pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } })
+    search(s, w - 20.0, k, mut v)
+    v.end(move f)
+    let spec = kit.scroll.Spec { pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } }
+    kit.scroll.area(mut v, "list", p, ui.Box { h: .Fill }, spec) { mut v => places(s, w, k, mut v) }
+    account(mut v, w, k)
+    v.end(move g)
+}
+
+/// The search field, as AppKit draws it on a sidebar: a clear fill with a thin edge.
+priv fn search(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    let (fill, edge) = if k.dark { (ui.Color.from_rgb(0xFFFFFF, 0.13), ui.Color.from_rgb(0x000000, 0.35)) } else { (ui.Color.from_rgb(0x000000, 0.06), ui.Color.from_rgb(0x000000, 0.09)) }
+    let focused = v.is_focused(v.scope_id().child("search").child("words"))
+    let look = v.look()
+    let ring = ui.clamp01(v.spring("ring", if focused && look.key { 1.0 } else { 0.0 }, motion.SETTLE))
+    let g = v.open_stack("search", ui.Box { w: .Fixed(w), h: .Fixed(28.0) })
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(-0.5, -0.5, w + 1.0, 29.0), fill: ui.Color.clear(), radius: 14.5, border_w: 0.5, border_color: edge })
+    v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 28.0), fill, radius: 14.0 })
+    if ring > 0.0 {
+        let out = 3.0 + 5.0 * (1.0 - ring)
+        v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0 - out, 0.0 - out, w + out * 2.0, 28.0 + out * 2.0), fill: ui.Color.clear(), radius: 14.0 + out, border_w: 3.0, border_color: k.accent.with_alpha(0.45 * ring) })
+    }
+    let look = ui.Style { font: regular(13.0), color: .Some(if s.typed.is_empty() { k.second } else { k.label }), pad: ui.Insets { left: 28.0, right: 26.0, top: 6.0, bottom: 6.0 }, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()) }
+    v.field("words", "Search", s.typed, ui.FieldSpec { h: .Fill, style: v.style(look) }) { move t => .Typed(t) }
+    v.describe_role(.SearchField)
+    if !s.typed.is_empty() { v.on_key(.Escape, ui.Mods {}, .Typed("")) }
+    let glass = v.open_row("glass", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 8.0, right: 5.0 }, style: v.style(ui.Style { blocks_input: false }) })
+    symbol(mut v, "symbol", "magnifyingglass", 16.0, 13.0, ui.SYMBOL_MEDIUM, k.second)
+    v.space()
+    if !s.typed.is_empty() { tap(mut v, "clear", "Clear", "xmark.circle.fill", Tap { w: 18.0, h: 18.0, size: 13.0, weight: ui.SYMBOL_REGULAR, ink: k.second, light: ui.Color.clear() }, .Typed("")) }
+    v.end(move glass)
+    v.end(move g)
+}
+
+priv fn places(s: State, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    for (name, sign, to) in TOP { place(mut v, name, sign, to, s.route == to, w, k) }
+    heading(mut v, "Library", w, k)
+    for (name, sign, to) in LIBRARY { place(mut v, name, sign, to, s.route == to, w, k) }
+    heading(mut v, "Playlists", w, k)
+    place(mut v, "All Playlists", "square.grid.3x3", .Lists, s.route is .Lists, w, k)
+    for i in 0..s.library.lists.len() { playlist(s, i, w, k, mut v) }
+}
+
+priv fn heading(mut v: ui.View<Msg>, name: str, w: f32, k: Inks) {
+    let g = v.open_col("heading ${name}", ui.Box { h: .Fixed(32.0), justify: .End, pad: ui.Insets { left: 6.0, bottom: 3.0 } })
+    line(mut v, "name", name, bold(11.0), k.third, w - 32.0)
+    v.end(move g)
+    v.describe_heading(2)
+}
+
+/// What a row of the sidebar stands on.
+priv fn open_row(mut v: ui.View<Msg>, key: str, on: bool) -> ui.Group {
+    let c = v.look().colors
+    let bg: Option<ui.Color> = if on { .Some(c.unemphasized_selected_content_background) } else { .None }
+    v.open_row(key, ui.Box { h: .Fixed(32.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 9.0, right: 8.0 }, style: v.style(ui.Style { bg, radius: 8.0 }) })
+}
+priv fn row_font(on: bool) -> ui.Font { if on { semibold(13.0) } else { regular(13.0) } }
+
+priv fn place(mut v: ui.View<Msg>, name: str, sign: str, to: Route, on: bool, w: f32, k: Inks) {
+    let g = open_row(mut v, name, on)
+    symbol(mut v, "symbol", sign, 20.0, 15.0, ui.SYMBOL_REGULAR, k.accent)
+    line(mut v, "name", name, row_font(on), k.label, w - 63.0)
+    v.end(move g)
+    v.on_click(.Go(to))
+    v.keep_focus()
+}
+
+priv fn playlist(s: State, i: u64, w: f32, k: Inks, mut v: ui.View<Msg>) {
+    let p: view Playlist = s.library.lists[i]
+    let on = s.route == .List(i)
+    let g = open_row(mut v, "list ${i}", on)
+    cover(mut v, "cover", p.cover, k, CoverLook { side: 20.0, radius: 4.0 })
+    line(mut v, "name", p.title, row_font(on), k.label, w - 63.0)
+    v.end(move g)
+    v.on_click(.Go(.List(i)))
+    v.on_menu(.MenuOf(.List(i)))
+    v.keep_focus()
+}
+
+/// Who listens. Nobody, really.
+priv fn account(mut v: ui.View<Msg>, w: f32, k: Inks) {
+    let g = v.open_row("account", ui.Box { h: .Fixed(ACCOUNT), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 12.0 } })
+    let round = ui.Gradient { from: ui.Color.from_rgb(0xFF9F6B, 1.0), to: ui.Color.from_rgb(0xE0457B, 1.0), vertical: true }
+    let a = v.open_col("face", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 14.0, squircle: false, gradient: .Some(round) }) })
+    v.text("letters", "QV", v.style(ui.Style { font: semibold(11.0), color: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)) }))
+    v.end(move a)
+    line(mut v, "name", "Quince Vale", regular(13.0), k.label, w - 72.0)
+    v.end(move g)
+}
