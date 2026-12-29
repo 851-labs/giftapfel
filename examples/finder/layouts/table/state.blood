@@ -9,14 +9,13 @@ pub struct State {
     priv rows: kit.list.Rows = kit.list.Rows.new(kit.list.Habits { many: true, drags: true })
     priv columns: Columns
     priv lines: Vec<Line> = []
-    priv gone: Vec<Gone> = []
+    /// Rows that went, for as long as something of them shows.
+    priv gone: Vec<Line> = []
     priv sort: Option<Sort> = .None
     priv slide: kit.scroll.Held = kit.scroll.Held.new()
     priv w: f32 = 0.0
     /// How high the rows in sight are together.
     priv view: f32 = 0.0
-    /// When rows last changed places.
-    priv moved: u64 = 0
     priv edge: Option<Edge> = .None
     /// The next draw measures what this column needs.
     priv fit: Option<u64> = .None
@@ -214,7 +213,6 @@ priv fn State.on_rows<M>(mut s: State, move act: kit.list.Act, mut cmds: ui.Cmds
     if act.is_by_person() { s.slow = .None }
     match act {
         .Side(m) => s.slide.on(m, now)
-        .Roll(_) | .Creep { .. } => s.moved = 0
         .Press { row, clicks, mods, .. } => {
             s.again = clicks == 1 && !mods.cmd && !mods.shift && s.rows.picks.has(row) && s.rows.picks.count() == 1
         }

@@ -17,106 +17,22 @@ namespace finder.layouts.table
 }
 fn Line.key(l: Line) -> u64 { l.id.hash() }
 
-/// A row that went with what it was in, for as long as something of it shows.
-struct Gone { fold: u64, line: Line, y: f32 }
-
-/// Something that opens or closes, as it looked before.
-@derive(Copy) priv struct Turn {
-    key: u64
-    row: u64
-    /// Where what is in it begins, below its own row.
-    top: f32
-    /// How much of that shows, and how fast it changes.
-    open: motion.Pose
-    /// All of it was above the rows in sight.
-    above: bool
-    count: u64
-}
-
-/// The rows from top to bottom. What was chosen and still is there stays chosen. The rows `turned` were opened or closed
-/// just now, and slide. Without any, rows that are somewhere else now go there.
-pub fn State.show(mut s: State, move lines: Vec<Line>, turned: [str] = [], now: u64 = 0) {
+/// The rows from top to bottom. What was chosen and still is there stays chosen. With a time, rows that go close, new
+/// ones open, and all others move along.
+pub fn State.show(mut s: State, move lines: Vec<Line>, now: u64 = 0) {
     if lines == s.lines { return }
-    let turns: Vec<Turn> = []
-    for id in turned { if s.turn_of(id, now) is .Some(t) { turns.push(t) } }
-    if s.rows.can_fold() {
-        for t in turns { if s.lines[t.row].open == .Some(true) && t.top < s.view && !t.above { s.keep_gone(t, now) } }
-    }
-    let at = 0.0 - s.rows.top(0, now)
-    let old = std.mem.replace(mut s.lines, move lines)
-    let places = std.BTreeMap.new<u64, u64>()
-    for i in 0..s.lines.len() { places.insert(s.lines[i].key(), i) }
-    let folds: Vec<kit.list.Fold> = []
-    for f in s.rows.folds() {
-        // Those on their way go on wherever their row is now.
-        if turns.any({ t => t.key == f.key }) { continue }
-        if places.get_cloned(f.key) is .Some(row) && s.lines[row].open == .Some(!f.closes) {
-            folds.push(kit.list.Fold { at: row + 1, count: s.end_in(row) - row - 1, ..f })
-        }
-    }
-    let place: Option<f32> = .None
-    for t in turns {
-        let .Some(row) = places.get_cloned(t.key) else { continue }
-        let count = s.end_in(row) - row - 1
-        if t.above {
-            // What is in sight stays there.
-            place = .Some((place ?? at) + (count.to_f32() - t.count.to_f32()) * s.tall())
-            continue
-        }
-        if t.top >= s.view || !s.rows.can_fold() { continue }
-        let opens = s.lines[row].open == .Some(true)
-        let sight = s.view - t.top + s.tall()
-        let from = std.num.min(t.open.x, sight)
-        let to = if opens { std.num.min(s.tall() * count.to_f32(), sight) } else { 0.0 }
-        if from == to { continue }
-        let open = s.rows.slide(motion.Pose { x: from, v: t.open.v }, to, now)
-        folds.push(kit.list.Fold { key: t.key, at: row + 1, count, closes: !opens, slid: 0.0, open, from })
-    }
-    folds.sort_by({ a, b => a.at.cmp(b.at) })
-    if turns.is_empty() && folds.is_empty() && now > 0 { s.moved = now }
+    let was = [l.key() for l in s.lines]
+    let is = [l.key() for l in lines]
+    let all = kit.list.Heights.Same { h: ROW, count: is.len() }
+    let places = std.Map.with_capacity<u64, u64>(is.len())
+    for i in 0..is.len() { places.insert(is[i], i) }
+    if now == 0 { s.rows.lay(move all) { i => places.lookup(was[i]) } } else { s.rows.lay_moving(move all, was, is, now) }
+    let left = std.mem.replace(mut s.lines, move lines)
+    let rows: view kit.list.Rows = s.rows
+    s.gone.retain { l => places.lookup(l.key()) is .None && rows.is_leaving(l.key()) }
+    for l in move left { if places.lookup(l.key()) is .None && rows.is_leaving(l.key()) { s.gone.push(move l) } }
     s.aim = .None
     if s.edit is .Some(e) && s.find(e.row) is .None { s.edit = .None }
-    s.rows.lay_folding(.Same { h: ROW, count: s.lines.len() }, move folds, place, now) { i =>
-        places.get_cloned(old[i].key())
-    }
-    let rows: view kit.list.Rows = s.rows
-    s.gone.retain { g => rows.fold_of(g.fold) is .Some(f) && f.closes }
-}
-/// The first row after `row` that isn't in it.
-priv fn State.end_in(s: State, row: u64) -> u64 {
-    let end = row + 1
-    let l: view Line = s.lines[row]
-    while end < s.lines.len() && !s.lines[end].head && (l.head || s.lines[end].depth > l.depth) { end += 1 }
-    end
-}
-priv fn State.turn_of(s: State, id: str, now: u64) -> Option<Turn> {
-    let row = s.find(id)?
-    if now == 0 || s.view <= 0.0 { return .None }
-    let end = s.end_in(row)
-    let top = s.rows.top(row, now) + s.tall()
-    let bottom = s.rows.top(end, now)
-    let key = s.lines[row].key()
-    let open = match s.rows.fold_of(key) {
-        .Some(f) => f.open.sample(now), .None => motion.Pose { x: std.num.max(bottom - top, 0.0), v: 0.0 }
-    }
-    .Some(Turn { key, row, top, open, above: top + open.x <= 0.0, count: end - row - 1 })
-}
-/// Remembers the rows in sight that one takes along as it closes.
-priv fn State.keep_gone(mut s: State, t: Turn, now: u64) {
-    let (first, end) = (t.row + 1, s.end_in(t.row))
-    let new: Vec<Gone> = []
-    for p in s.rows.showing(std.num.max(t.top, 0.0), s.view, 0.0 - s.rows.top(0, now), now) {
-        if p.closes is .Some(key) {
-            if p.from <= first || p.from > end { continue }
-            for g in s.gone { if g.fold == key { new.push(Gone { fold: t.key, line: g.line.clone(), y: g.y + p.y - t.top }) } }
-            continue
-        }
-        for i in std.num.max(p.from, first)..std.num.min(p.to, end) {
-            new.push(Gone { fold: t.key, line: s.lines[i].clone(), y: p.y + s.tall() * (i - p.from).to_f32() - t.top })
-        }
-    }
-    s.gone.retain { g => g.fold != t.key }
-    for g in move new { s.gone.push(move g) }
 }
 
 // The keyboard, and the triangles

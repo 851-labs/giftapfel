@@ -6,11 +6,10 @@ fn node(id: str) -> u64 { std.text.parse_u64(id) ?? TOP }
 /// Before the title of a group in the names of the list's rows. No file is called like this.
 priv const HEAD: str = "group "
 
-/// The files of the place, in the view that shows. With a time, those that are elsewhere now go there. `turned` are the
-/// rows of the list that were just opened or closed.
-fn State.show_files(mut s: State, now: u64, turned: [str] = []) {
+/// The files of the place, in the view that shows. With a time, those that are elsewhere now go there.
+fn State.show_files(mut s: State, now: u64) {
     match s.mode {
-        .List => s.table.show(s.lines(), turned, now)
+        .List => s.table.show(s.lines(), now)
         .Icons => {
             let ids: Vec<str> = []
             let groups: Vec<layouts.grid.Group> = []
@@ -70,7 +69,7 @@ priv fn State.follow_choice(mut s: State, now: u64) {
     let one = s.chosen_one()
     if one is .Some(i) && s.files.is_folder(i) && s.has_columns() {
         let _ = s.columns.open("$i", s.names_in(i), now)
-    } else { s.columns.set_preview(one is .Some(_), now) }
+    } else { s.columns.set_preview(match one { .Some(i) => .Some("$i"), .None => .None }, now) }
 }
 
 /// What is chosen, in the view that shows.
@@ -171,7 +170,7 @@ fn State.table_on(mut s: State, move m: layouts.table.Msg, mut c: ui.Cmds<Msg>) 
         .Dropped(id) => s.move_to(s.table.dragged().to_vec(), match id { .Some(id) => node(id), .None => s.root() }, now)
         .Folded { rows, open, all } => {
             for id in rows { s.fold(id, open, all) }
-            s.show_files(now, rows)
+            s.show_files(now)
         }
     }
 }

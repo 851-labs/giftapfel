@@ -71,8 +71,6 @@ struct State {
     column: Column = .Title
     down: bool = false
     table: Vec<u64> = []
-    /// When songs or albums last changed places.
-    moved: u64 = 0
     albums: Vec<u64> = []
     album_sort: AlbumSort = .Title
     loved: Vec<u64> = []
@@ -215,8 +213,8 @@ priv fn State.go_ahead(mut s: State, mut c: ui.Cmds<Msg>) {
     }
 }
 /// Fills the pages of this kind again.
-priv fn State.refill(mut s: State, route: Route) {
-    for i in 0..s.pages.len() { if s.pages[i].route == route { s.fill(i) } }
+priv fn State.refill(mut s: State, route: Route, moves_at: u64 = 0) {
+    for i in 0..s.pages.len() { if s.pages[i].route == route { s.fill(i, moves_at) } }
 }
 
 /// Runs the clock while something plays.
@@ -339,13 +337,11 @@ priv fn act(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.down = s.column == by && !s.down
             s.column = by
             s.sort_table()
-            s.moved = now
-            s.refill(.Songs)
+            s.refill(.Songs, now)
         }
         .SortAlbums(by) => {
             s.album_sort = by
             s.sort_albums()
-            s.moved = now
             s.refill(.Albums)
         }
         .Love(n) => {

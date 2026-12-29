@@ -46,30 +46,43 @@ pub fn State.draw<M: std.Clone + std.Storable>(
     let target: Option<Place> = .None
     for i in 0..s.columns.len() {
         let one: view Column = s.columns[i]
+        let wide = one.shown(now)
+        if one.hidden.is_active(now) { v.keep_moving() }
         // The one with the keyboard is drawn out of sight too, or it would lose it.
-        if at < w && at + one.w > 0.0 || i == s.active {
+        if at < w && at + wide > 0.0 || i == s.active {
             if s.wants && i == s.active {
-                if at < w && at + one.w > 0.0 { v.tell(send(.Focus)) } else { v.keep_moving() }
+                if at < w && at + wide > 0.0 { v.tell(send(.Focus)) } else { v.keep_moving() }
             }
-            let hold = open_column(mut v, one, at, w, h + over)
+            let hold = open_column(mut v, one, at, wide, w, h + over)
             let to = s.target(mut v, one, c, over, send, about)
             s.draw_column(mut v, one, f, to, send, about, part)
             if move to is .Some(place) { target = .Some(move place) }
-            v.end(move hold)
+            v.end(move hold.1)
+            v.end(move hold.0)
         }
-        at += one.w
+        at += wide
     }
-    if s.previews && at < w {
+    for k in 1..s.leaving.len() + 1 {
+        let one: view Column = s.leaving[s.leaving.len() - k]
+        let wide = one.shown(now)
+        if one.hidden.is_active(now) { v.keep_moving() }
+        if wide > 0.0 || one.rows.drags_now() {
+            let hold = open_column(mut v, one, at, wide, w, h + over)
+            s.draw_column(mut v, one, f, .None, send, about, part)
+            v.end(move hold.1)
+            v.end(move hold.0)
+        }
+        at += wide
+    }
+    let moves = s.aside.is_active(now)
+    if moves { v.keep_moving() }
+    let left = std.num.max(at, 0.0) + ui.engine.on_pixels(s.aside.sample(now).x)
+    if (s.previews || moves) && left < w {
         let wide = std.num.max(w - std.num.max(at, 0.0), PREVIEW)
-        let hold = kit.open_at(mut v, "preview", std.num.max(at, 0.0), over)
+        let hold = kit.open_at(mut v, "preview", left, over)
         let g = v.open_stack("room", ui.Box { w: .Fixed(wide), h: .Fixed(h) })
-        part(mut v, .Preview { w: wide, h })
+        part(mut v, .Preview { id: s.preview.clone(), w: wide, h })
         v.end(move g)
-        v.end(move hold)
-    }
-    for i in 0..s.away.len() {
-        let hold = open_column(mut v, s.away[i], w, w, h + over)
-        s.draw_column(mut v, s.away[i], f, .None, send, about, part)
         v.end(move hold)
     }
     let hold = kit.open_at(mut v, "front", 0.0, over)
@@ -105,14 +118,15 @@ pub fn State.draw_carried<M>(s: State, c: kit.reorder.Carry, p: kit.Palette, mut
     }
 }
 
-/// The room of a column from `at`, cut where the box ends. What starts left of the box keeps its end where it is.
-priv fn open_column<M>(mut v: ui.View<M>, c: Column, at: f32, w: f32, h: f32) -> ui.Group {
-    let shown = std.num.clamp(if at < 0.0 { at + c.w } else { w - at }, 0.0, c.w)
-    let pad = ui.Insets { left: std.num.clamp(at, 0.0, w), right: 0.0, top: 0.0, bottom: 0.0 }
-    v.open_row_at("column", c.key(), ui.Box {
-        w: .Fixed(pad.left + shown), h: .Fixed(h), pad, justify: if at < 0.0 { .End } else { .Start }
-        style: v.style(ui.Style { clip_children: true })
-    })
+/// The room of a column from `at`, `wide` now. What starts left of the box, or isn't all out yet, keeps its end where it
+/// is.
+priv fn open_column<M>(mut v: ui.View<M>, c: Column, at: f32, wide: f32, w: f32, h: f32) -> (ui.Group, ui.Group) {
+    let left = std.num.clamp(at, 0.0, w)
+    let shown = std.num.max(at + wide - left, 0.0)
+    let pad = ui.Insets { left, right: 0.0, top: 0.0, bottom: 0.0 }
+    let own = v.open_row_at("column", c.key(), ui.Box { w: .Fixed(left + shown), h: .Fixed(h), pad })
+    let look = v.style(ui.Style { clip_children: true })
+    (own, v.open_row("room", ui.Box { w: .Fixed(shown), h: .Fixed(h), justify: .End, style: look }))
 }
 
 /// Draws a column. `to` is where in it something would land.
@@ -133,14 +147,27 @@ priv fn State.draw_column<M: std.Clone + std.Storable>(
         over: f.over
     }
     let o = col.rows.open(mut v, p, space) { move act => send(.Rows { key: col.key(), act: move act }) }
-    for i in o.first..o.end {
-        let row = row_of(col.ids, i, edited)
-        let (r, whole) = col.rows.open_row(mut v, o, space, i, { k => row_of(col.ids, k, edited) })
-        let aimed = to is .Some(.On(id)) && id == col.ids[i]
-        let shown = if aimed { kit.list.Shown { chosen: true, front: true, ..r } } else { r }
-        s.draw_row(mut v, col, f, shown, send, about, part)
-        col.rows.close_row(mut v, move whole, r, space, row) { move act =>
-            send(.Rows { key: col.key(), act: move act })
+    for piece in o.pieces {
+        if piece.closes is .Some(_) {
+            let (left, box) = col.rows.open_gone(mut v, piece, space)
+            for g in left {
+                let place = g.open(mut v)
+                let id = col.gone.find { id => id.hash() == g.key }
+                if id is .None { id = col.ids.find { id => id.hash() == g.key } }
+                if move id is .Some(id) { s.draw_row(mut v, col, id, f, g.shown, send, about, part) }
+                g.close(mut v, move place)
+            }
+            col.rows.close_gone(mut v, move box, space) { move act => send(.Rows { key: col.key(), act: move act }) }
+        }
+        for i in piece.from..piece.to {
+            let row = row_of(col.ids, i, edited)
+            let (r, whole) = col.rows.open_row(mut v, o, space, i, { k => row_of(col.ids, k, edited) })
+            let aimed = to is .Some(.On(id)) && id == col.ids[i]
+            let shown = if aimed { kit.list.Shown { chosen: true, front: true, ..r } } else { r }
+            s.draw_row(mut v, col, col.ids[i], f, shown, send, about, part)
+            col.rows.close_row(mut v, move whole, r, space, row) { move act =>
+                send(.Rows { key: col.key(), act: move act })
+            }
         }
     }
     col.rows.close(mut v, move o, p, space) { move act => send(.Rows { key: col.key(), act: move act }) }
@@ -148,12 +175,11 @@ priv fn State.draw_column<M: std.Clone + std.Storable>(
 }
 
 priv fn State.draw_row<M: std.Clone + std.Storable>(
-    s: State, mut v: ui.View<M>, col: Column, f: Frame, r: kit.list.Shown, send: (move Msg) -> M from {},
+    s: State, mut v: ui.View<M>, col: Column, id: str, f: Frame, r: kit.list.Shown, send: (move Msg) -> M from {},
     about: str -> Item, part: (mut ui.View<M>, move Part) -> (),
 ) {
     let p = f.p
-    let item = about(col.ids[r.row])
-    let id: view str = col.ids[r.row]
+    let item = about(id)
     let open = item.opens && s.columns.any({ c => c.id == id })
     r.say(mut v, item.name, if !item.opens { 0u8 } else if open { ui.EXPANDED } else { ui.COLLAPSED }, item.marks.words)
     r.fill(mut v, p, kit.SPACE_XS)
@@ -161,7 +187,7 @@ priv fn State.draw_row<M: std.Clone + std.Storable>(
     let fade: f32 = if pale { FAINT } else { 1.0 }
     let icon = ui.Rect.new(PAD, (r.h - ICON) / 2.0, ICON, ICON)
     kit.place_styled(mut v, "icon", icon, ui.Style { opacity: fade }) { mut v =>
-        part(mut v, .Icon { id: id.to_owned(), side: ICON, chosen: r.chosen, front: r.front })
+        part(mut v, .Icon { id: id.clone(), side: ICON, chosen: r.chosen, front: r.front })
     }
     v.decorative()
     if s.edit is .Some(e) && e.key == col.key() && e.id == id {
@@ -216,7 +242,7 @@ priv fn State.draw_problem<M>(s: State, mut v: ui.View<M>, p: kit.Palette, x: f3
     let .Some(k) = s.find_key(e.key) else { return }
     let c: view Column = s.columns[k]
     let .Some(row) = c.find(e.id) else { return }
-    let left = s.left(k) - x + NAME - FIELD_SIDE
+    let left = s.left_now(k, v.now_ns) - x + NAME - FIELD_SIDE
     let top = c.rows.top(row, v.now_ns) + (kit.LIST_ROW - FIELD) / 2.0
     let at = ui.Rect.new(left, top, std.num.max(c.w - NAME - PAD, 40.0), FIELD)
     kit.naming_problem(mut v, e.name.problem, at, size, p)
@@ -228,7 +254,7 @@ priv fn State.draw_edges<M>(
 ) {
     let at = 0.0 - x
     for c in s.columns {
-        at += c.w
+        at += c.shown(v.now_ns)
         if at < GRIP || at > size.w + GRIP / 2.0 { continue }
         let key = c.key()
         let held = s.edge is .Some(e) && e.key == key
@@ -257,6 +283,13 @@ priv fn State.draw_edges<M>(
         v.skip_tab()
         v.keep_focus()
         v.end(move hold)
+    }
+    for k in 1..s.leaving.len() + 1 {
+        let c: view Column = s.leaving[s.leaving.len() - k]
+        at += c.shown(v.now_ns)
+        if at <= 0.0 || at > size.w || c.shown(v.now_ns) <= 0.0 { continue }
+        let line = ui.Rect.new(at - 1.0, 0.0, 1.0, size.h)
+        kit.ornament(mut v, "line ${c.id}", line, ui.Style { bg: .Some(p.separator), blocks_input: false }) { mut _v => }
     }
 }
 

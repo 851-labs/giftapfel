@@ -66,6 +66,34 @@ test "a folder chosen in the columns opens beside, and a file shows its preview"
     d.wait(400)
     assert !d.shows("Pears.txt") && d.page.chosen_one() is .Some(_)
 }
+test "a deleted row closes, and the rows below go along" {
+    let d = desk(.List)
+    let old = d.place("Letters").y
+    d.click("Harvest")
+    d.key(.Backspace, ui.Mods { cmd: true })
+    let (between, new) = way(mut d, "Letters")
+    assert between < old && between > new && old - new == 24.0
+}
+test "a column slides out from behind the one before it, turns around on its way, and slides back" {
+    let d = desk(.Columns)
+    d.click("Harvest")
+    d.wait(60)
+    let first = d.place("Pears.txt").x
+    d.wait(1500)
+    let open = d.place("Pears.txt").x
+    assert first < open
+    d.click("Notes.txt")
+    d.wait(60)
+    let between = d.place("Pears.txt").x
+    assert between < open
+    d.click("Harvest")
+    assert (d.place("Pears.txt").x - between).abs() < 60.0
+    d.wait(1500)
+    assert d.place("Pears.txt").x == open
+    d.click("Notes.txt")
+    d.wait(1500)
+    assert !d.shows("Pears.txt")
+}
 test "a press on a button of the toolbar opens its menu, and letting go leaves it open" {
     let d = desk(.List)
     let r = d.place("Group")

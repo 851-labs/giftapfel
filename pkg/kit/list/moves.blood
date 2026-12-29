@@ -155,33 +155,53 @@ fn Rows.drop_gone(mut r: Rows) {
 /// Something of a row that went still shows.
 pub fn Rows.is_leaving(r: Rows, key: u64) -> bool { r.gone.any { g => g.key == key } }
 
-/// `Rows.draw` for a list with `Rows.lay_moving`. `gone` draws a row that went, by its key: nothing in it can be pressed.
+/// A row that went, and what shows of it in the piece that closes over it.
+pub struct Leaving { pub key: u64, pub shown: Shown, priv at: ui.Rect }
+
+/// Opens the piece that closes over the rows it answers. Each of them is drawn between `Leaving.open` and
+/// `Leaving.close`, and nothing in it can be pressed. `Rows.close_gone` ends the piece.
+pub fn Rows.open_gone<M>(r: Rows, mut v: ui.View<M>, piece: Piece, at: Space) -> (Vec<Leaving>, ui.Group) {
+    let key = piece.closes ?? 0
+    let from = if r.fold_of(key) is .Some(f) { f.from } else { piece.h }
+    let look = ui.Style { clip_children: true, opacity: ui.clamp01(piece.h / std.num.max(from, 1.0)) }
+    let left = [Leaving {
+        key: g.key, at: ui.Rect.new(0.0, g.y, at.w, g.shows)
+        shown: Shown {
+            row: 0, w: at.w, h: g.h, y: piece.y - at.over + g.y, cut: true, chosen: false, front: false, hovered: false, ringed: false
+            above: false, below: false
+        }
+    } for g in r.gone if g.fold == key && g.y < piece.h]
+    (move left, v.open_stack("gone $key", ui.Box { w: .Fixed(at.w), h: .Fixed(piece.h), style: v.style(look) }))
+}
+pub fn Leaving.open<M>(l: Leaving, mut v: ui.View<M>) -> kit.Placed {
+    kit.open_place(mut v, "row ${l.key}", l.at, v.style(ui.Style { clip_children: true }))
+}
+pub fn Leaving.close<M>(_l: Leaving, mut v: ui.View<M>, move own: kit.Placed) { kit.close_place(mut v, move own) }
+pub fn Rows.close_gone<M>(r: Rows, mut v: ui.View<M>, move piece: ui.Group, at: Space, send: (move Act) -> M from {}) {
+    let cover = v.open_stack("cover", ui.Box { h: .Fill })
+    v.end(move cover)
+    v.on_input { move e => if e.kind is .Wheel { .. } { with_send(r.wheel(e, at) ?? .Pass, send) } else { .Take } }
+    v.skip_tab()
+    v.keep_focus()
+    v.end(move piece)
+    v.decorative()
+}
+
+/// `Rows.draw` for a list with `Rows.lay_moving`. `gone` draws a row that went, by its key.
 pub fn Rows.draw_moving<M: std.Storable>(
     r: Rows, mut v: ui.View<M>, p: kit.Palette, at: Space, send: (move Act) -> M from {}, about: u64 -> Row,
     draw: (mut ui.View<M>, move Shown) -> (), gone: (mut ui.View<M>, u64, move Shown) -> ()
 ) {
     let o = r.open(mut v, p, at, send)
     for piece in o.pieces {
-        if piece.closes is .Some(key) {
-            let from = if r.fold_of(key) is .Some(f) { f.from } else { piece.h }
-            let look = ui.Style { clip_children: true, opacity: ui.clamp01(piece.h / std.num.max(from, 1.0)) }
-            let box = v.open_stack("gone $key", ui.Box { w: .Fixed(at.w), h: .Fixed(piece.h), style: v.style(look) })
-            for g in r.gone {
-                if g.fold != key || g.y >= piece.h { continue }
-                kit.place_styled(mut v, "row ${g.key}", ui.Rect.new(0.0, g.y, at.w, g.shows), ui.Style { clip_children: true }) { mut v =>
-                    gone(mut v, g.key, Shown {
-                        row: 0, w: at.w, h: g.h, y: piece.y - at.over + g.y, cut: true, chosen: false, front: false, hovered: false, ringed: false
-                        above: false, below: false
-                    })
-                }
+        if piece.closes is .Some(_) {
+            let (left, box) = r.open_gone(mut v, piece, at)
+            for l in left {
+                let own = l.open(mut v)
+                gone(mut v, l.key, l.shown)
+                l.close(mut v, move own)
             }
-            let cover = v.open_stack("cover", ui.Box { h: .Fill })
-            v.end(move cover)
-            v.on_input { move e => if e.kind is .Wheel { .. } { with_send(r.wheel(e, at) ?? .Pass, send) } else { .Take } }
-            v.skip_tab()
-            v.keep_focus()
-            v.end(move box)
-            v.decorative()
+            r.close_gone(mut v, move box, at, send)
         }
         for i in piece.from..piece.to {
             let (s, own) = r.open_row(mut v, o, at, i, about)

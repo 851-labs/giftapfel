@@ -95,15 +95,24 @@ priv fn State.draw_body<M: std.Storable>(
     let front = v.is_focused(s.rows.focus_id()) && p.key
     let space = kit.list.Space {
         w: at.w, h: at.h, name: s.name.clone(), keys: .Sides, wide: end_of(places) > at.w, typing: s.edit is .Some(_)
-        glides: s.moved > 0 && v.now_ns < s.moved + GLIDE_NS
     }
-    if space.glides { v.keep_moving() }
     let f = Frame { p, x: at.x, lifted: hands.lifted }
     let edits = false
     s.paint_stripes(mut v, p, at.w, at.h)
     let o = s.rows.open(mut v, p, space) { move a => send(.Rows(move a)) }
     for piece in o.pieces {
-        if piece.closes is .Some(key) { s.draw_gone(mut v, f, key, at.w, piece.h, places, send, text, cell) }
+        if piece.closes is .Some(_) {
+            let (left, box) = s.rows.open_gone(mut v, piece, space)
+            for g in left {
+                let own = g.open(mut v)
+                // One that changes places leaves its old one, and is still in the table.
+                let line = s.gone.find { l => l.key() == g.key }
+                if line is .None { line = s.lines.find { l => l.key() == g.key } }
+                if move line is .Some(l) { let _ = s.draw_row(mut v, Frame { leaves: true, ..f }, g.shown, l, places, send, text, cell) }
+                g.close(mut v, move own)
+            }
+            s.rows.close_gone(mut v, move box, space) { move a => send(.Rows(move a)) }
+        }
         for i in piece.from..piece.to {
             let (r, own) = s.rows.open_row(mut v, o, space, i, { i => s.about(i) })
             let shown = if hands.to == .Some(.On(i)) { kit.list.Shown { chosen: true, front: true, ..r } } else { r }
@@ -130,32 +139,9 @@ priv fn State.paint_stripes<M>(s: State, mut v: ui.View<M>, p: kit.Palette, w: f
         y += tall * 2.0
     }
 }
-/// How long rows that changed places are on their way.
-priv const GLIDE_NS: u64 = 700_000_000
-
-/// What is left of rows that close, cut off where the ones below are. It only shows.
-priv fn State.draw_gone<M: std.Storable>(
-    s: State, mut v: ui.View<M>, f: Frame, key: u64, w: f32, h: f32, places: [Place], send: (move Msg) -> M from {},
-    text: (str, u64) -> str, cell: (mut ui.View<M>, move Cell) -> bool,
-) {
-    let look = v.style(ui.Style { clip_children: true, blocks_input: false })
-    let box = v.open_stack_at("gone", key, ui.Box { w: .Fixed(w), h: .Fixed(h), style: look })
-    for i in 0..s.gone.len() {
-        let g: view Gone = s.gone[i]
-        if g.fold != key || g.y >= h { continue }
-        kit.place(mut v, "row $i", ui.Rect.new(0.0, g.y, w, s.tall())) { mut v =>
-            let r = kit.list.Shown {
-                row: s.lines.len(), w, h: s.tall(), y: g.y, chosen: false, front: false, hovered: false, ringed: false
-                above: false, below: false
-            }
-            let _ = s.draw_row(mut v, f, r, g.line, places, send, text, cell)
-        }
-    }
-    v.end(move box)
-    v.decorative()
-}
-/// What all rows of a frame share: how far they are scrolled sideways, and whether what is chosen is in the hand.
-@derive(Copy) priv struct Frame { p: kit.Palette, x: f32, lifted: bool }
+/// What all rows of a frame share: how far they are scrolled sideways, and whether what is chosen is in the hand. A row
+/// that `leaves` only shows.
+@derive(Copy) priv struct Frame { p: kit.Palette, x: f32, lifted: bool, leaves: bool = false }
 /// Where what the hand holds would go, and whether it came from here.
 @derive(Copy) priv struct Hands { p: kit.Palette, to: Option<Target>, lifted: bool }
 @derive(Copy, Eq) priv enum Target { On(u64), Inside }
@@ -225,7 +211,7 @@ priv fn State.draw_row<M: std.Storable>(
             style: v.style(ui.Style { clip_children: true, opacity: if pale { FAINT } else { 1.0 } })
         })
         let whole = v.open_stack("whole", ui.Box { w: .Fixed(q.w), h: .Fixed(r.h) })
-        if s.edit is .Some(e) && q.at == 0 && e.row == l.id {
+        if s.edit is .Some(e) && q.at == 0 && e.row == l.id && !f.leaves {
             if one.lead > 0.0 { let _ = cell(mut v, Cell { edited: true, ..one.clone() }) }
             s.draw_field(mut v, p, e, one, r.row, send)
             edits = true

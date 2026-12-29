@@ -54,7 +54,7 @@ priv fn State.draw_files(s: State, size: ui.Size, over: f32, p: kit.Palette, mut
         .Columns => s.columns.draw(s.carry, p, mut v, size, over, { move m => .Columns(move m) }, { id => files.in_columns(id) }) { mut v, move part =>
             match move part {
                 .Icon { id, side, .. } => icon_at(mut v, "icon", files.all[node(id)].kind, 0.0, 0.0, side)
-                .Preview { w, h } => if s.chosen_one() is .Some(i) { draw_preview(mut v, files.all[i], i, w, h, p) }
+                .Preview { id, w, h } => draw_preview(mut v, files.all[node(id)], node(id), w, h, p)
             }
         }
         .Gallery => s.gallery.draw(s.carry, p, mut v, size, { move m => .Gallery(move m) }, { id => files.in_gallery(id) }) { mut v, move part =>

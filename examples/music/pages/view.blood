@@ -20,20 +20,21 @@ priv fn State.draw_page(s: State, at: u64, w: f32, rests: f32, h: f32, p: kit.Pa
     let over = if table { 0.0 } else { giftapfel.BAR }
     let top = if table { giftapfel.BAR + HEAD } else { 0.0 }
     let space = kit.list.Space {
-        w, h: std.num.max(1.0, h - over - top), over, name: s.title_of(pg.route), hovers: !table, keys: .Sides, wide: true, glides: s.moved > 0 && v.now_ns < s.moved + GLIDE_NS
+        w, h: std.num.max(1.0, h - over - top), over, name: s.title_of(pg.route), hovers: !table, keys: .Sides, wide: true
     }
-    if space.glides { v.keep_moving() }
     kit.place_styled(mut v, "lines", ui.Rect.new(0.0, top, w, h - top), ui.Style { clip_children: table }) { mut v =>
         if table { pg.paint_stripes(mut v, p, w, h - top) }
-        pg.rows.draw(mut v, p, space, { (move act: kit.list.Act) -> Msg => .Lines { page: at, act: move act } }, { i => pg.about(i) }) { mut v, move r =>
-            s.draw_line(at, pg, r, rests, p, mut v)
-        }
+        pg.rows.draw_moving(
+            mut v, p, space, { (move act: kit.list.Act) -> Msg => .Lines { page: at, act: move act } }, { i => pg.about(i) }
+            { mut v, move r => s.draw_line(at, pg, r, rests, p, mut v) }
+            { mut v, key, move r =>
+                // A song leaves its old place, and is still on the page.
+                for i in 0..pg.lines.len() { if pg.about(i).key == key { s.draw_line(at, pg, kit.list.Shown { row: i, ..r }, rests, p, mut v) } }
+            }
+        )
     }
     if table { s.draw_heads(w, p, mut v) }
 }
-
-/// How long songs and albums that changed places are on their way.
-priv const GLIDE_NS: u64 = 700_000_000
 
 priv fn State.draw_line(s: State, at: u64, pg: Page, r: kit.list.Shown, rests: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = r.w - MARGIN * 2.0

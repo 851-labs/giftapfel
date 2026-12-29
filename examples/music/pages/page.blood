@@ -60,14 +60,23 @@ fn State.title_of(s: State, route: Route) -> str {
 /// Songs with a cover have a second line. Those of one album only have a number.
 fn Page.has_covers(p: Page) -> bool { !(p.from is .Album(_) | .Table) }
 
-/// Puts the content of page `at` together. What is chosen and how far it is scrolled stay.
-fn State.fill(mut s: State, at: u64) {
+/// Puts the content of page `at` together. What is chosen and how far it is scrolled stay. With a time, songs go to their
+/// new places.
+fn State.fill(mut s: State, at: u64, moves_at: u64 = 0) {
+    let was = [s.pages[at].about(i).key for i in 0..s.pages[at].lines.len()]
     let new = s.content(s.pages[at].route)
     let old = std.mem.replace(mut s.pages[at], move new)
     let Page { rows, shelves, lines, songs, w, counts, .. } = move old
     for i in 0..std.num.min(shelves.len(), s.pages[at].shelves.len()) { s.pages[at].shelves[i].roll = shelves[i].roll }
     let now: view Page = s.pages[at]
-    rows.lay(.of([now.height(l, w, counts) for l in now.lines])) { i => if lines[i] is .Song(k) {
+    let heights = [now.height(l, w, counts) for l in now.lines]
+    if moves_at > 0 {
+        rows.lay_moving(.of(heights), was, [now.about(i).key for i in 0..now.lines.len()], moves_at)
+        s.pages[at].rows = move rows
+        s.pages[at].size(w, counts)
+        return
+    }
+    rows.lay(.of(heights)) { i => if lines[i] is .Song(k) {
         now.lines.find_index({ l => if l is .Song(j) { now.songs[j] == songs[k] } else { false } })
     } else { .None } }
     s.pages[at].rows = move rows
@@ -75,11 +84,14 @@ fn State.fill(mut s: State, at: u64) {
 }
 /// Gives everything its size for this width.
 fn Page.lay(mut p: Page, w: f32, counts: Counts) {
+    p.size(w, counts)
+    let heights = [p.height(l, w, counts) for l in p.lines]
+    p.rows.lay(.of(heights)) { i => .Some(i) }
+}
+priv fn Page.size(mut p: Page, w: f32, counts: Counts) {
     p.w = w
     p.counts = counts
     for i in 0..p.shelves.len() { p.shelves[i].lay(w, counts) }
-    let heights = [p.height(l, w, counts) for l in p.lines]
-    p.rows.lay(.of(heights)) { i => .Some(i) }
 }
 
 priv fn State.content(s: State, route: Route) -> Page {

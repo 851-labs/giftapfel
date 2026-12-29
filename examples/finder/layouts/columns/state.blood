@@ -21,10 +21,18 @@ pub struct Item {
 pub enum Part {
     /// The icon of a row, in a square.
     Icon { id: str, side: f32, chosen: bool, front: bool }
-    Preview { w: f32, h: f32 }
+    Preview { id: str, w: f32, h: f32 }
 }
 
-struct Column { id: str, w: f32, ids: Vec<str>, rows: kit.list.Rows }
+struct Column {
+    id: str, w: f32, ids: Vec<str>, rows: kit.list.Rows
+    /// Rows that went, for as long as something of them shows.
+    gone: Vec<str> = []
+    /// How much of its width doesn't show, while it comes or goes.
+    hidden: ui.motion.Track = ui.motion.Track.rest(0.0)
+}
+/// How wide it is now. It comes out from behind the one before it.
+fn Column.shown(c: Column, now: u64) -> f32 { std.num.max(ui.engine.on_pixels(c.w - c.hidden.sample(now).x), 0.0) }
 /// Tells its messages from those of the other columns.
 pub fn Column.key(c: Column) -> u64 { c.id.hash() }
 fn Column.find(c: Column, id: str) -> Option<u64> { c.ids.find_index({ one => one == id }) }
@@ -34,10 +42,14 @@ pub struct State {
     /// How wide a new column is: as the last one that was resized.
     priv width: f32 = 220.0
     priv columns: Vec<Column> = []
-    /// One that is closed while a row of it is in the hand. It has the pointer until the button goes up. Others
-    /// are never in here.
-    priv away: Vec<Column> = []
+    /// Those that were closed, while something of them shows. The last one stands right behind the others. One with a row in the hand stays until
+    /// the button goes up, because it has the pointer.
+    priv leaving: Vec<Column> = []
     priv previews: bool = false
+    /// What the preview is of, or was.
+    priv preview: str = ""
+    /// How far the preview is to the right of its place, while it comes or goes.
+    priv aside: ui.motion.Track = ui.motion.Track.rest(0.0)
     /// The column with the keyboard.
     priv active: u64 = 0
     /// It has it now, in the window in front.
@@ -135,10 +147,13 @@ priv fn State.make(s: State, id: str, move ids: Vec<str>) -> Column {
 
 /// Shows one column, and nothing chosen in it. The ones that were there go.
 pub fn State.start(mut s: State, id: str, move ids: Vec<str>) {
-    s.cut(0)
+    s.leaving = []
+    s.cut(0, 0)
     let first = s.make(id, move ids)
     s.columns.push(move first)
     s.active = 0
+    s.previews = false
+    s.aside = ui.motion.Track.rest(0.0)
     s.slide.all = s.wide()
     s.slide.put(0.0)
 }
@@ -150,13 +165,34 @@ pub fn State.open(mut s: State, id: str, move ids: Vec<str>, now: u64) -> bool {
         return true
     }
     let .Some(k) = s.columns.find_index({ c => c.find(id) is .Some(_) }) else { return false }
-    s.cut(k + 1)
+    s.cut(k + 1, now)
     if s.columns[k].find(id) is .Some(row) && !s.columns[k].rows.picks.has(row) {
         s.columns[k].rows.picks.only(row)
         s.active = k
     }
-    s.previews = false
+    s.show_preview(false, now)
     let next = s.make(id, move ids)
+    let from = motion.Pose { x: next.w, v: 0.0 }
+    // It takes the place of the one that was there, and as much of it as shows.
+    if !s.leaving.is_empty() {
+        let old = s.leaving.pop() catch { std.NotFound { .. } => return false }
+        let was = old.hidden.sample(now)
+        from = motion.Pose { x: next.w - old.w + was.x, v: was.v }
+        if old.rows.drags_now() {
+            if old.id == id {
+                // The pointer stays with its rows.
+                s.columns.push(Column { hidden: next.rows.slide(from, 0.0, now), ..old })
+                s.fill(k + 1, move next.ids, now)
+                s.settle(now)
+                s.to_end(now)
+                return true
+            }
+            old.hidden = ui.motion.Track.rest(old.w)
+            s.leaving.push(move old)
+        }
+    }
+    s.leaving.retain { c => c.id != id }
+    if from.x != 0.0 && s.can_slide(now) { next.hidden = next.rows.slide(from, 0.0, now) }
     s.columns.push(move next)
     s.settle(now)
     s.to_end(now)
@@ -164,40 +200,69 @@ pub fn State.open(mut s: State, id: str, move ids: Vec<str>, now: u64) -> bool {
 }
 priv fn State.fill(mut s: State, i: u64, move ids: Vec<str>, now: u64) {
     if s.columns[i].ids == ids { return }
-    let places = std.BTreeMap.new<str, u64>()
-    if s.columns[i].rows.follows() { for k in 0..ids.len() { places.insert(ids[k].clone(), k) } }
+    let was = [id.hash() for id in s.columns[i].ids]
+    let is = [id.hash() for id in ids]
+    s.columns[i].rows.lay_moving(.Same { h: kit.LIST_ROW, count: is.len() }, was, is, now)
     let old = std.mem.replace(mut s.columns[i].ids, move ids)
-    let count = s.columns[i].ids.len()
-    s.columns[i].rows.lay(.Same { h: kit.LIST_ROW, count }, { k => places.get_cloned(old[k]) })
+    let gone: Vec<str> = []
+    for id in s.columns[i].gone { if s.columns[i].rows.is_leaving(id.hash()) { gone.push(id.clone()) } }
+    for id in old { if s.columns[i].rows.is_leaving(id.hash()) { gone.push(id.clone()) } }
+    s.columns[i].gone = move gone
     if s.edit is .Some(e) && e.key == s.columns[i].key() && s.columns[i].find(e.id) is .None { s.edit = .None }
     // The next column was in something that is gone.
     if i + 1 < s.columns.len() && s.columns[i].find(s.columns[i + 1].id) is .None {
-        s.cut(i + 1)
+        s.cut(i + 1, now)
         s.settle(now)
     }
 }
-/// The place at the end for a preview of what is chosen.
-pub fn State.set_preview(mut s: State, on: bool, now: u64) {
+/// The place at the end for a preview of this.
+pub fn State.set_preview(mut s: State, move id: Option<str>, now: u64) {
+    let on = id is .Some(_)
+    if move id is .Some(id) { s.preview = move id }
     if s.previews == on { return }
-    s.previews = on
+    s.show_preview(on, now)
     s.settle(now)
     if on { s.to_end(now) }
 }
+/// It comes from the right end, and goes there.
+priv fn State.show_preview(mut s: State, on: bool, now: u64) {
+    if s.previews == on { return }
+    s.previews = on
+    if !s.can_slide(now) {
+        s.aside = ui.motion.Track.rest(0.0)
+        return
+    }
+    let wide = std.num.max(s.slide.view - s.left(s.columns.len()), PREVIEW)
+    let pose = if s.aside.is_active(now) { s.aside.sample(now) } else { motion.Pose { x: if on { wide } else { 0.0 }, v: 0.0 } }
+    s.aside = s.columns[0].rows.slide(pose, if on { 0.0 } else { wide }, now)
+}
+/// Whether motion shows at all.
+priv fn State.can_slide(s: State, now: u64) -> bool { now > 0 && !s.calm && s.slide.view > 0.0 && !s.columns.is_empty() }
 
 /// Closes the columns from this one on.
-priv fn State.cut(mut s: State, from: u64) {
+priv fn State.cut(mut s: State, from: u64, now: u64) {
+    s.leaving.retain { c => c.hidden.is_active(now) || c.rows.drags_now() }
+    let slides = s.can_slide(now)
     while s.columns.len() > from {
         let c = s.columns.pop() catch { std.NotFound { .. } => return }
         if s.edit is .Some(e) && e.key == c.key() { s.edit = .None }
         if s.edge is .Some(e) && e.key == c.key() { s.edge = .None }
-        if c.rows.drags_now() { s.away = [move c] }
+        let hidden = c.hidden.sample(now)
+        c.hidden = if slides { c.rows.slide(hidden, c.w, now) } else { ui.motion.Track.rest(c.w) }
+        if slides || c.rows.drags_now() { s.leaving.push(move c) }
     }
     if s.active >= from { s.active = std.num.max(from, 1) - 1 }
 }
-/// Where a column starts in the content.
+/// Where a column starts in the content, when nothing moves.
 fn State.left(s: State, column: u64) -> f32 {
     let x: f32 = 0.0
     for i in 0..column { x += s.columns[i].w }
+    x
+}
+/// Where it starts now.
+fn State.left_now(s: State, column: u64, now: u64) -> f32 {
+    let x: f32 = 0.0
+    for i in 0..column { x += s.columns[i].shown(now) }
     x
 }
 fn State.wide(s: State) -> f32 { s.left(s.columns.len()) + if s.previews { PREVIEW } else { 0.0 } }
@@ -286,9 +351,9 @@ priv fn State.trim(mut s: State, k: u64, now: u64) {
     let stays = k + 1 < s.columns.len() && c.rows.picks.count() == 1
         && c.rows.picks.at() is .Some(i) && i < c.ids.len() && c.ids[i] == s.columns[k + 1].id
     if stays {
-        s.cut(k + 2)
+        s.cut(k + 2, now)
         s.columns[k + 1].rows.picks.clear()
-    } else { s.cut(k + 1) }
+    } else { s.cut(k + 1, now) }
     // The preview was of something else. The place stays until the owner has answered, or it would flicker.
     s.active = k
     s.settle(now)
@@ -408,7 +473,7 @@ priv fn State.set_width(mut s: State, key: u64, w: f32, all: bool, now: u64) {
 priv fn State.on_rows<M>(
     mut s: State, key: u64, move act: kit.list.Act, mut cmds: ui.Cmds<M>, about: str -> Item,
 ) -> Option<Out> {
-    let .Some(k) = s.find_key(key) else { return s.on_away(key, move act, mut cmds) }
+    let .Some(k) = s.find_key(key) else { return s.on_leaving(key, move act, mut cmds) }
     let id = s.columns[k].id.clone()
     let now = cmds.now()
     if act is .Side(m) { s.slide.on(m, now) }
@@ -496,13 +561,13 @@ fn row_of(ids: [str], i: u64, edited: Option<str>) -> kit.list.Row {
     kit.list.Row { key: ids[i].hash(), busy }
 }
 /// The rest of a drag from a column that is closed.
-priv fn State.on_away<M>(
+priv fn State.on_leaving<M>(
     mut s: State, key: u64, move act: kit.list.Act, mut cmds: ui.Cmds<M>,
 ) -> Option<Out> {
-    if s.away.is_empty() || s.away[0].key() != key { return .None }
-    let ids = s.away[0].ids.clone()
-    let e = s.away[0].rows.on(move act, mut cmds, { i => row_of(ids, i, .None) }) { _i, _letters => false }
-    if !s.away[0].rows.drags_now() { s.away = [] }
+    let k = s.leaving.find_index({ c => c.key() == key })?
+    if !s.leaving[k].rows.drags_now() { return .None }
+    let ids = s.leaving[k].ids.clone()
+    let e = s.leaving[k].rows.on(move act, mut cmds, { i => row_of(ids, i, .None) }) { _i, _letters => false }
     if move e is .Some(.Carried(m)) { .Some(.Carry(move m)) } else { .None }
 }
 
