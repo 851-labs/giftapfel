@@ -14,7 +14,8 @@ Every app that uses `pkg/replay` has these.
 
 | Flag | What it does |
 | --- | --- |
-| `--page NAME`, `--light`, `--dark` | where to start and the look to hold, which is the Mac’s without them |
+| `--page NAME` | Pixelbook: where to start |
+| `--light`, `--dark` | the look to hold, which is the Mac’s without them |
 | `--headless` | no window, Dock icon or permission. It goes with `--shot`, `--script` and `--bench` |
 | `--size WxH`, `--scale 1` or `2` | the window of `--headless`, in points, and how many pixels a point has |
 | `--shot NAME`, `--out FOLDER` | capture the page at rest, then quit. Captures go to `build/shots` without `--out` |
@@ -26,9 +27,9 @@ Every app that uses `pkg/replay` has these.
 | `--listen NAME` | take requests from `./b drive` under this name, only with `--headless` |
 | `--wide N` | Pixelbook: how wide the window opens, 820 at least and 1240 without it |
 
-`--shot`, `--script` and `--bench` without `--headless` open the window behind the others and leave the keyboard alone (`GIFTAPFEL_BACKGROUND=1`). Such captures show what macOS draws too, and need the Screen Recording permission for the terminal.
+`--shot`, `--script` and `--bench` without `--headless` open the window behind the others and leave the keyboard alone (`GIFTAPFEL_BACKGROUND=1`). Such captures need the Screen Recording permission for the terminal.
 
-What `--headless` can’t show is what macOS draws itself: its materials, glass, AppKit’s controls, menus and the title bar.
+What `--headless` can’t show is what macOS draws itself: the title bar, the menu bar and its own menus and file panels.
 
 ## Drive
 

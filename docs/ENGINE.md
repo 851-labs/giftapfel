@@ -1,4 +1,8 @@
-# The engine and Blood upstream
+# The engine
+
+The engine came from [Miso](https://github.com/851-labs/miso), an app that is made with it, and goes its own way from there.
+
+## Blood upstream
 
 `pkg/ui` and `pkg/abi` are changed copies of the packages of the same name in [Blood](https://github.com/anomalyco/blood). **They hold everything up to v0.0.26**, the version of the compiler in `workspace.blood`. Upgrade both together.
 
@@ -12,11 +16,11 @@
 6. Run `./b check`, `./b test pkg/ui pkg/abi`, then the other packages. Compare the Pixelbook's pictures and `--bench` with those from before.
 7. Change the version in this file.
 
-A file that only we have shows as `only ours`. Upstream can't conflict with it, so put new things in files of our own where you can, and list them below. `./b style` compares the tables with the folders.
+A file that only we have shows as `only ours`. Upstream can't conflict with it, so put new things in files of our own where you can, and list them below. `merge-upstream.py` also compares the tables with the folders.
 
 ## Tests
 
-`./b test pkg/ui pkg/abi` runs upstream's tests with ours. Some build small Mac programs with Apple's compiler; `b` starts them with `MISO_BACKGROUND=1`, so they open behind everything and never take the keyboard. `pkg/ui/mac/smoke_mac.m` draws into a texture and reads its pixels.
+`./b test pkg/ui pkg/abi` runs upstream's tests with ours. Some build small Mac programs with Apple's compiler; `b` starts them with `GIFTAPFEL_BACKGROUND=1`, so they open behind everything and never take the keyboard. `pkg/ui/mac/smoke_mac.m` draws into a texture and reads its pixels.
 
 Where we differ on purpose, the test checks what we do and says why. When one fails after a merge, first ask whether upstream found a bug of ours.
 
@@ -81,7 +85,7 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m`, `a11y_m
 | `share_mac.inc` | frames in memory that the GPU reads from two processes |
 | `guest_mac.inc` | the app's end: its first window is the pane |
 | `panes_mac.inc` | the window's end: events, pictures, menus and focus of its panes |
-| `pane_menus_mac.inc` | the menu bar for the pane with the keyboard: the multiplexer's menus around those of its app |
+| `pane_menus_mac.inc` | the menu bar for the pane with the keyboard: the window's menus around those of its app |
 | `pane_drops_mac.inc`, `pane_blob_mac.h` | drags over panes and out of them, and more bytes for an app in a pane than a message holds |
 | `panels_mac.inc` | the share sheet and Quick Look for files, also for the apps in panes |
 | `photos_mac.inc` | the photo picker, which macOS runs beside the app, and the copies of what was chosen |
@@ -95,7 +99,7 @@ C, in `pkg/ui/mac`. An `.inc` is a part of `shell_mac.m`, `metal_mac.m`, `a11y_m
 | `look_mac.inc` | reads the system for `look.blood` |
 | `menu_mac.inc` | AppKit's menus, alerts and panels, for `menu_host.blood` |
 | `offers_mac.inc`, `offers_mac.h` | tables that packages bring along, such as symbols and painters, found without code that runs at the start |
-| `outlines_mac.inc`, `ui_outlines.h` | symbols that a package brings along as outlines, in one or more layers that can have colors or a lighter tone of their own; `pkg/brand`, `pkg/pierre_icons` and `pkg/material_icons` do |
+| `outlines_mac.inc`, `ui_outlines.h` | symbols that a package brings along as outlines, in one or more layers that can have colors or a lighter tone of their own |
 | `pictures_mac.inc`, `ui_pictures.h` | paints and keeps the pictures of `picture.blood`; programs offer painters |
 | `picture_sources_mac.inc` | the pictures that a program makes in its own time, such as thumbnails |
 | `place_mac.inc` | puts a window where the last one of its kind was |
@@ -129,10 +133,10 @@ What macOS does decides. We keep our side of a conflict in these places.
 - Materials are those of `NSVisualEffectView`, one a line in the table in `glass.blood`, with the numbers of AppKit's own layers. `View.material_within` shows what the window drew under it: a Gaussian of 29 points, more color, a fill, and a lightest or darkest tone. In a window that isn't active, and with Reduce Transparency, it is a plain color. `View.material` is for what lies directly on the window. It is always plain, because Metal can't see the desktop behind the window. For the same reason materials lack the tint of about 5 % that macOS takes from the desktop picture.
 - `mac_tests/native.m` draws every bar and material with AppKit and with our shaders over the same pictures, and fails when they differ by more than 1 of 255 on average or by more than 14 anywhere. Glass is judged with `legible` off and may differ by 125 in a single pixel, because its rim is a line of one pixel. It can print the numbers, as the head of the file says. After an update of macOS they say what Apple changed. It has AppKit's layers drawn into a texture by `CARenderer`; the apps don't, because the layers inside are private.
 - Glass and materials are ours (`glass.blood`, `mac/glass_mac.inc`). Glass shows what the same frame drew under it, blurred and bent at the rim. Its optics began as a port of ZeroKit's (`THIRD_PARTY_NOTICES.md`) and are now fitted to pictures of `NSGlassEffectView` on macOS 27.2. For each stop of the frame, `glass_near` draws what is under the glass with a texel for each point, and `glass_blur` makes six blurred levels of that, redrawn whole when something that glass can see changes. The rim is as wide and bends as much as half the height of the glass says, up to a limit (`glass_body`), and a lift of 0.5 has the shadow of AppKit's large glass. Words and symbols on it can have vibrant ink (`Color.vibrant`), which adds light to the glass or takes it away in the pass that is open anyway. How frosted it is goes from the Mac's clear glass to its regular one (`GlassLook.frost`), and a theme chooses (`Metrics.frost`). A held thumb is a lens (`GlassLook.lens`), which makes what is under it smaller and parts its colors along the rim, as AppKit's switch does. It reads a copy of every pixel under it (`glass_sharp`), because it doesn't blur. A press can send a ripple through glass (`GlassLook.ripple`). In a window that isn't active, AppKit's glass is flat: it has other tones and no light along its rim. Ours stays as it is.
-- Some things about glass are our choice and not Apple's behaviour, so that words on it can be read. Small pieces, such as a toolbar's buttons, turn to the light or the dark look by what lies under them (`kit.glass_turn`, `Metrics.glass_turns` switches it off); Apple's keep the window's look. The GPU measures the brightness when it blurs (`fs_look`), nobody waits for it, and an event tells the app only when it has clearly changed. And dark glass is dimmed further over bright things (`glass_dim`), and light glass with less frost gets lighter over dark ones, so that labels keep a contrast of 4.5 and secondary text one of 3 over any color. The last two are off in the Mac theme, whose glass looks as Apple's does, unless Increase Contrast is on: `GlassLook.legible` and `Metrics.glass_legible`.
+- Some things about glass are our choice and not Apple's behaviour, so that words on it can be read. Small pieces, such as a toolbar's buttons, turn to the light or the dark look by what lies under them (`kit.glass_turn`, `Metrics.glass_turns` switches it off); Apple's keep the window's look. The GPU measures the brightness when it blurs (`fs_look`), nobody waits for it, and an event tells the app only when it has clearly changed. And dark glass is dimmed further over bright things (`glass_dim`), and light glass with less frost gets lighter over dark ones, so that labels keep a contrast of 4.5 and secondary text one of 3 over any color. The last two are off in the Mac theme, unless Increase Contrast is on: `GlassLook.legible` and `Metrics.glass_legible`. `giftapfel.palette` turns the first off too, so its glass does what Apple's does.
 - Without a GPU of Apple's, clear glass shows a slightly blurred copy instead of what is under it. The window has one Metal layer, and none of macOS's glass or vibrancy, so a see-through sidebar is a solid tone. Upstream's `set_glass`, `set_overlay_hits` and overlay layer are gone. A view that the app hosts (`View.surface`) can't have content drawn over it.
 - The caret of a window at rest blinks by drawing the last frame again with the caret lighter or darker (`mac/caret_mac.inc`, `QUAD_CARET`). Nothing is laid out for that. Upstream's `FieldBlink` and `FieldFocus` are gone.
-- A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). So does one whose display is gone, and each window draws once when displays wake or change. `MISO_BACKGROUND=1` turns that off for captures.
+- A window that nobody can see draws nothing, and its motion ticks slowly until it shows again, once a second if it never ends (`mac/cover_mac.inc`). So does one whose display is gone, and each window draws once when displays wake or change. `GIFTAPFEL_BACKGROUND=1` turns that off for captures.
 - After five seconds, a window at rest keeps only the picture it shows: not its other drawables, nor its blurs. A blinking caret needs them, so a window with one keeps them.
 
 **Input**
@@ -146,13 +150,13 @@ What macOS does decides. We keep our side of a conflict in these places.
 - An editor whose letters are commands says so with `View.text_commands` (`IME_COMMANDS`). Keys then skip input methods but not the menu bar, Option types the letter of the layout, and an accent doesn’t wait for a letter.
 - `View.text_input` is our editor (`field/area.blood`). With the focus in one, the clipboard is read at once. An app can read it too, when a person asks for that (`Cmds.read_clipboard`).
 - The menu bar comes from the app (`mac/menu_mac.inc`). Context menus carry symbols, headers, destructive items and standard commands (wire version 2). A submenu can be filled when it opens (`Menu.later`, `Cmds.fill_menu`): AppKit tracks a menu on a stack of its own, so the app goes on and its answer changes the open menu. `Cmds.menu_over` opens one with an item on the words of its control. macOS 27 hides the images of menu items, except those with a color of their own, which we ask it to show. Undo and Redo are on only when they would do something, and Hide and Quit name the app. While the window has a sheet, one of macOS or one it draws (`has_sheet`), its items are off, except those marked `Menu.app_wide`, and so are Close and Full Screen.
-- While a pane has the keyboard, the menu bar is the multiplexer's menu, one with the name of its app, the app's other menus and the rest of the multiplexer's (`mac/pane_menus_mac.inc`). Menus with the same title become one. Of two items with the same shortcut the multiplexer's keeps it, and Close Window of the app closes its pane.
+- While a pane has the keyboard, the menu bar is the window's own first menu, one with the name of the app in the pane, that app's other menus and the rest of the window's (`mac/pane_menus_mac.inc`). Menus with the same title become one. Of two items with the same shortcut the window's keeps it, and Close Window of the app closes its pane.
 - Files and pictures come from the clipboard and from drags (`drop.blood`, `mac/drag_mac.inc`). Every text field takes dropped text and links, and selected text can be dragged to move or copy it. Over a pane its app takes the drag, and one that begins there is the window's, which macOS asks for (`mac/pane_drops_mac.inc`).
 - The cursor belongs to what lies under the pointer (`routing/cursor.blood`). A node has one by its role, with `View.cursor`, or in places with `View.cursor_in`; what can be pressed has the arrow. Each frame asks the nodes on screen, also when nothing is drawn, and a press keeps its cursor until the button is up. Upstream's `View.cursor` field is gone. On the Mac only `mac/cursor_mac.inc` sets the cursor, again after each event of the mouse if something else changed it, and there are no cursor rects. It leaves the edges of the window, menus, sheets and drags to AppKit. Dividers have macOS 15's cursors for columns and rows, with one arrow where they only go one way.
 - The button under a mouse's wheel arrives as `Middle`. Further buttons do nothing.
 - One committed text can be long, for dictation (`ui_ime.h`). Clicks count up within half a second.
 - A gesture that ends over a view that takes the wheel still lets go of stretched content.
-- The owner doesn't want spelling, autocorrect, Writing Tools, Look Up or Services. Don't take upstream's work on them.
+- We leave out spelling, autocorrect, Writing Tools, Look Up and Services. Don't take upstream's work on them.
 
 **Accessibility**
 - A box without a name isn't in the tree; what is in it counts as its parent's. There are more roles, text ranges, help, heading levels and "open the shortcut menu". `inspect/access_lint.blood` finds controls without a name.
@@ -166,6 +170,8 @@ What macOS does decides. We keep our side of a conflict in these places.
 
 **Windows**
 - AppKit remembers where windows were (`mac/place_mac.inc`).
+- A double click on the title bar zooms the window, and the app draws every step. A zoom runs until its last step, so it begins on AppKit's stack with the next poll (`run_title_zoom` in `shell_mac.m`).
+- `View.is_scrolled` tells `draw` that the content of a scroll view went up past its top (`touch.blood`).
 - When another program or a logout asks the app to quit, it closes its windows and then says yes (`mac/quit_mac.inc`). With `Shell.on_quit` the app is asked first and can say no, which stops a logout.
 - `ui.app.Runner` (`window/runner.blood`) runs all windows of an app as equals. It is smaller than upstream's.
 
