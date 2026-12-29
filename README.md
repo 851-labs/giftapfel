@@ -14,7 +14,7 @@ You need Apple silicon, macOS 26 or newer and Xcode’s command line tools.
 
 ```sh
 ./b check     # installs the pinned compiler into .toolchain, then checks everything
-./b pixelbook # opens the gallery of all parts
+./b giftapfel # opens the gallery of all parts
 ./b help      # lists the examples and the rest
 ```
 
@@ -34,7 +34,7 @@ An example’s app is called after this repository, such as “Giftapfel Finder�
 | `examples/hello` | The smallest app with a sidebar, an inspector and a toolbar, to start your own from |
 | `examples/finder` | A copy of the Finder’s window on made-up files, with its four views. It never touches the disk |
 | `examples/messages` | A copy of the Mac’s Messages window on made-up chats. It sends nothing |
-| `examples/pixelbook` | Every control, menu and piece of glass, on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
+| `examples/giftapfel` | Every control, menu and piece of glass, on one page. [docs/TOOLS.md](docs/TOOLS.md) says how to capture it |
 | `examples/mail` | A copy of Mail’s window on made-up letters: mailboxes, a list and threads. It never sends or reads mail |
 | `examples/siri` | A copy of the Mac’s Siri app on made-up conversations, with answers in Markdown and code. It asks nobody and never listens |
 | `examples/music` | A copy of Apple Music’s window on made-up artists, with covers drawn in code. It plays no sound |

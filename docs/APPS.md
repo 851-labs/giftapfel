@@ -16,7 +16,7 @@ Metal draws everything in a window, and all of it is called from Blood. The engi
 | A row on a toolbar, its title | `giftapfel.bar_row`, `giftapfel.bar_title` |
 | Glass buttons, groups and boxes | `giftapfel.glass_button`, `glass_group`, `glass_box` |
 | Colors, type and motion | `giftapfel.palette`, once in every draw. Each control takes it |
-| Controls | `kit.button`, `switch`, `checkbox`, `radios`, `slider`, `segmented`, `popup`, `progress`, `spinner`, `search`, `text_field`, `text_area`, `number_field`, `date_field`, `color_well` and more: `./b pixelbook` shows them all |
+| Controls | `kit.button`, `switch`, `checkbox`, `radios`, `slider`, `segmented`, `popup`, `progress`, `spinner`, `search`, `text_field`, `text_area`, `number_field`, `date_field`, `color_well` and more: `./b giftapfel` shows them all |
 | Menus | `kit.drawn_menu`, with a `kit.MenuState` in the app’s state |
 | Alerts, popovers | `kit.dialog` with a `kit.Modal`, `kit.popper` |
 | Text cut to its room, with an ellipsis | `kit.shorten` |

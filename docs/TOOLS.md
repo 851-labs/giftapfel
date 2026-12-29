@@ -1,11 +1,11 @@
 # Tools for looking and measuring
 
 ```sh
-./b pixelbook [SECTION]                  # open the gallery, at a section
-./b pixelbook --list                     # the sections
-./b pixelbook markdown --headless --dark --shot markdown-dark   # build/shots/markdown-dark.png, without a window
-./b drive start pixelbook fields         # run it without a window and use it from here, see ./b drive help
-./b hot                                  # open Pixelbook and load every saved change into it
+./b giftapfel [SECTION]                  # open the gallery, at a section
+./b giftapfel --list                     # the sections
+./b giftapfel markdown --headless --dark --shot markdown-dark   # build/shots/markdown-dark.png, without a window
+./b drive start giftapfel fields         # run it without a window and use it from here, see ./b drive help
+./b hot                                  # open the gallery and load every saved change into it
 ```
 
 ## Flags
@@ -14,7 +14,7 @@ Every app that uses `pkg/replay` has these.
 
 | Flag | What it does |
 | --- | --- |
-| `--page NAME` | Pixelbook: where to start |
+| `--page NAME` | The gallery: where to start |
 | `--light`, `--dark` | the look to hold, which is the Mac’s without them |
 | `--headless` | no window, Dock icon or permission. It goes with `--shot`, `--script` and `--bench` |
 | `--size WxH`, `--scale 1` or `2` | the window of `--headless`, in points, and how many pixels a point has |
@@ -25,7 +25,7 @@ Every app that uses `pkg/replay` has these.
 | `--hud` | show the frame HUD; ⌃⌘P toggles it |
 | `--slow`, `--calm` | slow motion, and Reduce Motion for this window |
 | `--listen NAME` | take requests from `./b drive` under this name, only with `--headless` |
-| `--wide N` | Pixelbook: how wide the window opens, 820 at least and 1240 without it |
+| `--wide N` | The gallery: how wide the window opens, 820 at least and 1240 without it |
 
 `--shot`, `--script` and `--bench` without `--headless` open the window behind the others and leave the keyboard alone (`GIFTAPFEL_BACKGROUND=1`). Such captures need the Screen Recording permission for the terminal.
 

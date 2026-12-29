@@ -1,4 +1,4 @@
-> Our copy of Blood's `pkg/ui`. `ui.kit` and `examples/`, which this page mentions, are not here: our controls are in `pkg/kit`, and Pixelbook has the examples. [docs/ENGINE.md](../../docs/ENGINE.md) says what we changed.
+> Our copy of Blood's `pkg/ui`. `ui.kit` and `examples/`, which this page mentions, are not here: our controls are in `pkg/kit`, and `examples/giftapfel` shows them. [docs/ENGINE.md](../../docs/ENGINE.md) says what we changed.
 
 # ui
 
