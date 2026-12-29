@@ -1,6 +1,0 @@
-# Scrolls through the controls that macOS draws and back, as fast as one reads. Each of them is a view of AppKit's.
-0 settle
-0.05 move 265 400
-0.1 wheel 0 -7500 5
-5.4 wheel 0 7500 5
-10.6 settle

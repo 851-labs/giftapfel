@@ -1,4 +1,4 @@
 Workspace {
-    members: ["examples/*", "pkg/*", "pkg/ui/*"]
+    members: ["pkg/*", "pkg/ui/*"]
     toolchain: "0.0.25"
 }
