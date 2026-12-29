@@ -1,0 +1,27 @@
+/// `View.is_scrolled`, by which a toolbar knows that something is under it.
+namespace ui
+
+priv struct Page { top: bool = true }
+priv fn page(_s: Page, mut v: ui.View<u32>) {
+    v.col("root", ui.Box {}, |mut v| {
+        if v.is_scrolled(v.scope_id().child("list")) { v.text("edge", "Edge", ui.StyleId.none()) }
+        v.scroll("list", ui.Box { w: .Fixed(200.0), h: .Fixed(100.0) }, |mut v| { for r: u64 in 0..10 { v.button("r${r}", "row", 0) } })
+    })
+}
+priv fn page_on(mut _s: Page, move _m: u32, move cmds: ui.Cmds<u32>) -> ui.Cmds<u32> { cmds }
+
+test "is_scrolled tells when content went up past the top, and when it came back" {
+    let w = ui.Scene.open<u32>(64, 400.0, 300.0)
+    let (app, sh) = (Page {}, ui.FakeShell {})
+    let edge = ui.key("root").child("edge")
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    assert w.slab.shown.find(edge) is .None
+    w.input_with(mut app, ui.Input.Pan { x: 10.0, y: 10.0, dy: 40.0 }, page, page_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    assert w.slab.shown.find(edge) is .Some(_)
+    w.input_with(mut app, ui.Input.Pan { x: 10.0, y: 60.0, dy: -40.0 }, page, page_on)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, page)
+    assert w.slab.shown.find(edge) is .None
+}
