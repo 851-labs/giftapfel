@@ -55,6 +55,8 @@ fn Ink.color(k: Ink, p: kit.Palette) -> ui.Color {
     /// A color that is the same in every look, instead of `symbol_ink`.
     pub symbol_color: Option<ui.Color> = .None
     pub symbol_size: f32 = kit.BODY
+    /// The name of a picture in the place of the symbol, such as a cover. See `ui.Picture`.
+    pub picture: str = ""
     pub actions: Vec<Action> = []
     /// For a group: what a row dragged onto it does.
     pub drops: Drops = Drops.Among
