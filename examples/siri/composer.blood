@@ -1,0 +1,163 @@
+/// The field at the bottom: a panel of glass with an editor that grows, a plus with its menu, a microphone, and the
+/// round button that sends or stops.
+namespace siri
+
+/// The panel at rest, and the most it grows to.
+const REST: f32 = 104.0
+priv const MOST: f32 = 212.0
+/// Where the text starts in the panel, and everything in it that isn't the editor.
+priv const TEXT_X: f32 = 16.0
+priv const TEXT_Y: f32 = 14.0
+priv const AROUND: f32 = 64.0
+priv const RADIUS: f32 = 24.0
+/// The controls keep this far from the panel's sides and from its lower edge.
+priv const EDGE: f32 = 12.0
+priv const FOOT: f32 = 11.0
+/// A quiet button, and the round one.
+priv const QUIET: f32 = 26.0
+priv const ROUND: f32 = 30.0
+
+/// Where the keyboard goes to write.
+fn draft_id() -> ui.Id {
+    let content = ui.key("root").child("chrome").child("window").child("middle").child("content")
+    content.child("composer").child("at").child("panel").child("on").child("in").child("edit").child("area").child("text")
+}
+
+priv fn line_h(m: kit.Metrics) -> f32 { kit.line_of(m.type.body) }
+/// The height the panel settles at for so many lines of text.
+fn height(lines: u64, m: kit.Metrics) -> f32 { std.num.clamp(lines.to_f32() * line_h(m) + 66.0, REST, MOST) }
+
+priv fn area_look(p: kit.Palette) -> ui.AreaLook {
+    ui.AreaLook {
+        font: p.font(.Body), line_h: line_h(p.m), color: p.ink(1.0), caret: p.accent, bar: p.ink(0.4)
+        selection: p.text_selection, behind: p.text_selection_quiet, front: p.key, label: "Ask Siri", hint: "Ask Siri"
+    }
+}
+/// The height the panel settles at when it is `w` wide, and how far its text is scrolled there.
+fn State.settled(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) -> (f32, f32) {
+    let flow = s.draft.flow(area_look(p), w - TEXT_X * 2.0, mut v)
+    let to = height(flow.lines.len(), p.m)
+    (to, s.draft.offset(flow, to - AROUND))
+}
+/// Where the text is in a panel at `at`, scrolled by `scroll`, for a question to fly from.
+fn launch_from(at: ui.Rect, scroll: f32, m: kit.Metrics) -> transcript.Launch {
+    transcript.Launch {
+        x: at.x + TEXT_X, y: at.y + TEXT_Y, w: at.w - TEXT_X * 2.0, line_h: line_h(m), scroll, room: at.h - AROUND
+    }
+}
+
+/// Whether there is something to send.
+fn State.has_words(s: State) -> bool { !s.draft.shown().trim().is_empty() }
+
+/// Draws the panel `w` by `h`, on its way to the height `to`.
+fn State.draw_composer(s: State, mut v: ui.View<Msg>, w: f32, h: f32, to: f32, p: kit.Palette) {
+    let look = area_look(p)
+    let wide = w - TEXT_X * 2.0
+    let flow = s.draft.flow(look, wide, mut v)
+    let empty = s.draft.shown().is_empty()
+    let hint = ui.clamp01(v.spring("hint", if empty { 1.0 } else { 0.0 }, p.moves(motion.SETTLE)))
+    v.glass_box("panel", p.glass(p.corner(RADIUS)), ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.stack("in", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            // The hint goes at once, as text takes its place, and fades back in.
+            if empty {
+                let _ = v.paint_text(look.hint, ui.PaintText {
+                    at: ui.Rect.new(TEXT_X, TEXT_Y, wide, look.line_h), font: look.font
+                    color: p.on_glass().secondary.scale_alpha(hint)
+                })
+            }
+            s.draw_controls(mut v, w, h, p)
+            let pad = ui.Insets { left: TEXT_X, top: TEXT_Y }
+            v.col("edit", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+                v.scope("area", Msg.Draft) { mut v => s.draft.draw("text", flow, look, h - AROUND, to - AROUND, mut v) }
+            }
+        }
+    }
+}
+
+/// The colors of the panel's quiet controls, as on any glass.
+@derive(Copy) priv struct Tones { full: ui.Color, off: ui.Color, plate: ui.Color, plate_off: ui.Color, down: ui.Color }
+priv fn plate(p: kit.Palette, dark: f32, light: f32) -> ui.Color {
+    p.ink(ui.clamp01(p.m.fill * if p.dark { dark } else { light }))
+}
+priv fn tones(p: kit.Palette) -> Tones {
+    let plate_off = plate(p, 0.065, 0.034)
+    Tones {
+        full: p.ink(1.0), off: p.off_words(p.ink(1.0), plate_off, 0.25), plate: plate(p, 0.13, 0.071), plate_off
+        down: plate(p, 0.23, 0.154)
+    }
+}
+
+priv fn State.draw_controls(s: State, mut v: ui.View<Msg>, w: f32, h: f32, p: kit.Palette) {
+    let t = tones(p)
+    let pad = ui.Insets { left: EDGE, right: EDGE, bottom: FOOT }
+    let foot = ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .End, pad }
+    // Two rows, one from each side: a panel that gets wider or narrower takes the trailing one along.
+    v.col("trailing", foot) { mut v =>
+        v.row("row", ui.Box { h: .Fixed(ROUND), gap: kit.SPACE_S, justify: .End, align: .Center }) { mut v =>
+            s.draw_quiet(mut v, "microphone", "Microphone", .Custom { name: "microphone", width: 11.0 }, t, false, p, .Microphone)
+            s.draw_round(mut v, t, p)
+        }
+    }
+    v.col("leading", foot) { mut v =>
+        v.row("row", ui.Box { h: .Fixed(ROUND), align: .Center }) { mut v =>
+            let open = s.menu.is_open_at(kit.anchor(v, "plus"))
+            s.draw_quiet(mut v, "plus", "Add", .Plus, t, open, p, .Menu(.Plus, .Toggle(kit.anchor(v, "plus"))))
+        }
+    }
+}
+/// A symbol that shows its capsule under the pointer, and while its menu is `open`.
+priv fn State.draw_quiet(
+    s: State, mut v: ui.View<Msg>, key: str, name: str, symbol: kit.Symbol, t: Tones, open: bool, p: kit.Palette
+    move msg: Msg
+) {
+    let q = kit.Quiet { rest: p.on_glass().secondary, full: t.full, off: t.off, hover: t.plate, down: t.down, m: p.m }
+    let q = if open { kit.Quiet { rest: t.full, fill: t.down, hover: t.down, ..q } } else { q }
+    kit.quiet(mut v, key, QUIET, QUIET, q) { mut v, mark =>
+        kit.quiet_press(mut v, name, true, msg.clone())
+        v.keep_focus()
+        kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v =>
+            v.system_symbol_styled("s", symbol.name(), 20.0, 14.0, 0u8, .StyleInk, mark)
+        }
+    }
+    kit.tip(mut v, key, s.tips, name) { move m => .Tip(move m) }
+}
+/// The arrow leaves upward as the square grows in its place, and comes back as it shrinks.
+priv fn State.draw_round(s: State, mut v: ui.View<Msg>, t: Tones, p: kit.Palette) {
+    let stops = s.stops()
+    let on = stops || s.has_words()
+    let stop = v.spring("stop", if stops { 1.0 } else { 0.0 }, p.moves(kit.SWAP))
+    let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, p.moves(motion.SNAP)))
+    let fill = ui.Color.mix_srgb(t.plate_off, t.plate, lit)
+    let mark = ui.Color.mix_srgb(t.off, t.full, lit)
+    let look = v.style(ui.Style {
+        corners: .Circle, clip_children: true, bg: .Some(fill), focus_for: v.scope_id().child("send")
+        hover_bg: .Some(if on { ui.Color.mix_srgb(fill, t.down, 0.45) } else { fill })
+        pressed_bg: .Some(if on { t.down } else { fill })
+    })
+    v.stack("send", ui.Box { w: .Fixed(ROUND), h: .Fixed(ROUND), style: look }) { mut v =>
+        if on { v.on_click(.Press) }
+        v.describe_role(.Button)
+        v.describe_name(if stops { "Stop" } else { "Send" })
+        v.describe(if on { 0u8 } else { ui.DISABLED }, "")
+        let me = v.scope_id()
+        kit.tip_for(mut v, me, s.tips, if stops { "Stop" } else { kit.tip_text("Send", "↩") }) { move m => .Tip(move m) }
+        if stop > 0.01 {
+            let side = 10.5 * stop
+            let _ = v.paint_rect(ui.PaintRect {
+                at: ui.Rect.new(0.0, 0.0, side, side), pin_x: .Center, pin_y: .Center
+                radius: 1.5 + 3.0 * (1.0 - ui.clamp01(stop)), fill: mark.scale_alpha(ui.clamp01(stop * 1.6))
+            })
+        }
+        let gone = ui.clamp01(stop)
+        if gone < 0.99 {
+            // Held from below, so that it can pass the top edge.
+            let hold = ui.Box {
+                w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { left: 5.0, bottom: 5.0 + 20.0 * gone }
+                style: v.style(ui.Style { opacity: 1.0 - ui.clamp01(gone * 1.4) })
+            }
+            v.col("arrow", hold) { mut v =>
+                v.system_symbol("s", kit.Symbol.ArrowUp.name(), 20.0, 13.0, 0u8, .Color { color: mark })
+            }
+        }
+    }
+}

@@ -1,4 +1,4 @@
-/// The menus, and what is in each.
+/// The menus of the window, and what is in each. The conversation has its own.
 namespace siri
 
 @derive(Copy, Eq) enum Menus {
@@ -8,19 +8,13 @@ namespace siri
     Filter
     /// Of a conversation in the sidebar.
     Talk(u64)
-    /// Of a question, and of the pages that its answer is from, by turn.
-    Asked(u64), Sources(u64)
-    /// Of the words of a turn's answer, for a right click on a link or beside one.
-    Answer { turn: u64, link: Option<u32> }
 }
-fn Menus.name(m: Menus) -> str {
-    match m { .Plus => "Add", .Filter => "Filter", .Talk(_) => "Conversation", .Asked(_) => "Question", .Sources(_) => "Sources", .Answer { .. } => "Answer" }
-}
+fn Menus.name(m: Menus) -> str { match m { .Plus => "Add", .Filter => "Filter", .Talk(_) => "Conversation" } }
 
 priv const FILTERS: [(str, Only); 3] = [("All Conversations", .All), ("With Code", .Code), ("With Pictures", .Pictures)]
 
-/// What is in the menu that is open. That of an answer comes from its text.
-priv fn State.own_menu(s: State) -> ui.Menu<Msg> {
+/// What is in the menu that is open.
+fn State.own_menu(s: State) -> ui.Menu<Msg> {
     let menu = ui.Menu.new<Msg>()
     match s.which {
         .Plus => {
@@ -35,55 +29,21 @@ priv fn State.own_menu(s: State) -> ui.Menu<Msg> {
             menu.checked(s.only == only)
         }
         .Talk(id) => {
+            menu.item("Rename", .Rename(id))
+            kit.menu_symbol(mut menu, .Pencil)
+            menu.line()
             menu.item("Delete", .Delete(id))
-            menu.symbol("trash")
-            menu.destructive()
+            kit.menu_symbol(mut menu, .Trash)
         }
-        .Asked(id) => if s.turn(id) is .Some((i, k)) {
-            menu.item("Copy", .Copy(s.talks[i].turns[k].ask.clone()))
-            menu.symbol("document.on.document")
-            menu.item("Ask Again", .Ask(s.talks[i].turns[k].ask.clone()))
-            menu.symbol("arrow.clockwise")
-        }
-        .Sources(id) => if s.turn(id) is .Some((i, k)) {
-            menu.header("Sources")
-            for one in s.talks[i].turns[k].sources {
-                menu.item("${one.title} – ${one.name}", .Page("https://${one.name}"))
-                menu.symbol("safari")
-            }
-        }
-        .Answer { .. } => {}
     }
     move menu
 }
-fn State.menu_nodes(s: State) -> Vec<ui.MenuNode> {
-    if s.which is .Answer { turn, link } && s.turn(turn) is .Some((i, k)) {
-        return [n.clone() for n in s.talks[i].turns[k].answer.menu(link).nodes()]
-    }
-    let own = s.own_menu()
-    [n.clone() for n in own.nodes()]
-}
-
 /// Moves on in the menu `which`. Gives what was chosen in it.
-fn State.on_menu(mut s: State, which: Menus, m: kit.MenuMsg, mut c: ui.Cmds<Msg>) -> Option<Msg> {
+fn State.open_menu(mut s: State, which: Menus, m: kit.MenuMsg, mut c: ui.Cmds<Msg>) -> Option<Msg> {
     // A late message of the last menu doesn't bring that one back.
-    if m is .Toggle(_) | .OpenAt { .. } { s.which = which }
+    if m is .Toggle(_) | .OpenHere(_) { s.which = which }
     let which = s.which
-    let nodes = s.menu_nodes()
-    let id = s.menu.on(m, nodes, mut c, { m => .Menu(which, m) })?
-    if which is .Answer { turn, link } {
-        let (i, k) = s.turn(turn)?
-        let menu = s.talks[i].turns[k].answer.menu(link)
-        return .Some(.Answer(turn, menu.take(id)?))
-    }
     let menu = s.own_menu()
+    let id = s.menu.on(m, menu.nodes(), mut c, { m => .Menu(which, m) })?
     menu.take(id)
-}
-
-/// Makes what was just closed open the menu `which`, where it is clicked or under it from the keyboard. `me` is its id.
-fn right_click(mut v: ui.View<Msg>, me: ui.Id, which: Menus) {
-    v.on_input { move e =>
-        if e.kind is .Down { button, .. } && kit.opens_menu(button, e.mods) { return .Send(.Menu(which, .OpenAt { id: me, x: e.x, y: e.y })) }
-        .Pass
-    }
 }

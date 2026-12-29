@@ -5,41 +5,120 @@ namespace siri
 priv const THINKS: i64 = 700
 priv const WORD: i64 = 32
 
-fn State.talk(s: State, id: u64) -> Option<u64> {
-    for i in 0..s.talks.len() { if s.talks[i].id == id { return .Some(i) } }
-    .None
-}
-/// Where a turn is: its conversation and its place in it.
-fn State.turn(s: State, id: u64) -> Option<(u64, u64)> {
-    for i in 0..s.talks.len() { for k in 0..s.talks[i].turns.len() { if s.talks[i].turns[k].id == id { return .Some((i, k)) } } }
-    .None
-}
+fn State.talk(s: State, id: u64) -> Option<u64> { s.talks.find_index({ t => t.id == id }) }
+/// Which conversation shows. There is always one.
+fn State.at(s: State) -> u64 { s.talk(s.open) ?? 0 }
 priv fn State.fresh(mut s: State) -> u64 {
     s.next += 1
     s.next
 }
+/// Whether the round button stops an answer. With something typed it sends that.
+fn State.stops(s: State) -> bool { !s.has_words() && s.talks[s.at()].is_busy() }
 
-/// Opens an empty conversation. One is enough.
-priv fn State.start(mut s: State) {
-    for t in s.talks { if t.turns.is_empty() { s.open = t.id; return } }
-    let id = s.fresh()
-    let month = if s.talks.is_empty() { NOW } else { s.talks[0].month.clone() }
-    let _ = try { s.talks.insert(0, Talk.new(id, "New Conversation", month))? } catch { _ => () }
+/// Shows the rows of the conversation as they are now.
+priv fn State.show_talk(mut s: State, now: u64) { s.view.sync(s.talks[s.at()].rows(), now) }
+
+/// Shows another conversation, as it was left.
+fn State.select(mut s: State, id: u64, now: u64) {
+    if s.open == id { return }
+    let was_fresh = true
+    // The last one may be gone.
+    if s.talk(s.open) is .Some(old) {
+        was_fresh = s.talks[old].turns.is_empty()
+        s.talks[old].draft = s.draft.shown().clone()
+        s.kept.insert(s.open, s.view.memory())
+    }
     s.open = id
+    let i = s.at()
+    s.draft.reset(s.talks[i].draft)
+    s.view.clear()
+    s.view.recall_place(s.kept.remove(id) ?? transcript.Memory.new(), s.talks[i].rows(), now)
+    s.view.fade_in(now)
+    if was_fresh != s.talks[i].turns.is_empty() { s.turned = .Some(now) }
+    s.show_list(now)
+}
+/// Opens an empty conversation. One is enough.
+priv fn State.start(mut s: State, now: u64) {
+    for t in s.talks {
+        if t.turns.is_empty() {
+            s.select(t.id, now)
+            return
+        }
+    }
+    let id = s.fresh()
+    let all: Vec<Talk> = [Talk.new(id, "New Conversation", NOW)]
+    all.append_move(std.mem.replace(mut s.talks, []))
+    s.talks = move all
+    s.select(id, now)
 }
 
-/// Asks in the open conversation, which shows its end.
+/// Asks in the open conversation, and shows its end.
 fn State.ask(mut s: State, words: str, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    s.stop(now)
     let i = s.at()
     let (whole, sources) = answer_to(words, s.answered)
     s.answered += 1
     let turn = s.fresh()
-    if s.talks[i].turns.is_empty() { s.talks[i].title = title_of(words) }
-    s.talks[i].turns.push(Turn { id: turn, ask: words.clone(), whole: move whole, out: 0, answer: kit.markdown.State.answer_of(""), sources: move sources })
-    s.talks[i].scroll.to_end(c.now())
-    c.after(std.time.millis(THINKS), .Word { talk: s.talks[i].id, turn })
+    if s.talks[i].turns.is_empty() {
+        s.talks[i].title = title_of(words)
+        s.turned = .Some(now)
+        s.show_list(now)
+    }
+    s.talks[i].turns.push(Turn { id: turn, ask: words.clone(), whole: move whole, out: 0, sources: move sources })
+    s.show_talk(now)
+    s.view.follow(now)
+    c.after(std.time.millis(THINKS), .Word { talk: s.open, turn })
 }
-
+/// Sends what is typed. It flies from the field to its row.
+priv fn State.send(mut s: State, mut c: ui.Cmds<Msg>) {
+    if !s.has_words() { return }
+    let words = s.draft.shown().trim().clone()
+    let typed = s.draft.shown().clone()
+    let from = s.typed
+    s.draft.reset("")
+    s.ask(words, mut c)
+    if from is .Some(from) { s.view.fly(typed, from, c.now()) }
+}
+/// Ends the answer that is on its way in the open conversation, with the words that are there.
+priv fn State.stop(mut s: State, now: u64) {
+    let i = s.at()
+    for turn in mut s.talks[i].turns {
+        if turn.is_done() { continue }
+        turn.whole = turn.whole[0..turn.out].clone()
+        turn.sources = []
+        turn.stopped = true
+    }
+    s.talks[i].sum_up()
+    s.show_talk(now)
+    s.show_list(now)
+}
+/// The next word of an answer.
+priv fn State.say(mut s: State, talk: u64, turn: u64, mut c: ui.Cmds<Msg>) {
+    let i = s.talk(talk) ?? return
+    let k = s.talks[i].turns.find_index({ x => x.id == turn }) ?? return
+    if s.talks[i].turns[k].is_done() { return }
+    let first = s.talks[i].turns[k].out == 0
+    let out = next_word(s.talks[i].turns[k].whole, s.talks[i].turns[k].out)
+    s.talks[i].turns[k].out = out
+    let done = s.talks[i].turns[k].is_done()
+    if done {
+        s.talks[i].sum_up()
+        s.show_list(c.now())
+    } else { c.after(std.time.millis(WORD), .Word { talk, turn }) }
+    if s.open != talk { return }
+    if first || done { s.show_talk(c.now()) } else {
+        let _ = s.view.rewrite(row_id(turn, .Answer), s.talks[i].turns[k].whole[0..out], c.now())
+    }
+}
+priv fn State.delete(mut s: State, id: u64, now: u64) {
+    let was = s.talk(id) ?? return
+    s.talks.retain({ t => t.id != id })
+    let _ = s.kept.remove(id)
+    if s.talks.is_empty() { s.start(now) } else if s.open == id {
+        s.select(s.talks[std.num.min(was, s.talks.len() - 1)].id, now)
+    } else { s.show_list(now) }
+}
 priv fn State.tell(mut s: State, title: str, words: str) {
     s.says = Notice { title: title.clone(), words: words.clone() }
     s.alert.open()
@@ -49,66 +128,51 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let now = c.now()
     match move m {
         .Chrome(m) => s.chrome.on(m, now)
-        .Pick(id) => s.open = id
-        .Delete(id) => {
-            let was = s.talk(id) ?? return c
-            s.talks.retain({ t => t.id != id })
-            if s.talks.is_empty() { s.start() } else if s.open == id { s.open = s.talks[std.num.min(was, s.talks.len() - 1)].id }
-        }
+        .List(m) => s.on_list(move m, mut c)
+        .Rename(id) => c.scope(Msg.List) { mut c => s.list.begin_rename(talk_row(id), mut c) }
+        .Delete(id) => s.delete(id, now)
         .New => {
-            s.start()
+            s.start(now)
             c.focus(draft_id())
         }
-        .Scroll(m) => {
-            let i = s.at()
-            s.talks[i].scroll.on(move m, now)
-        }
-        .Answer(id, m) => {
-            let .Some((i, k)) = s.turn(id) else { return c }
-            // One text at a time has a selection.
-            if m is .Press { .. } | .SelectAll | .Menu { .. } { for x in 0..s.talks[i].turns.len() { if x != k { s.talks[i].turns[x].answer.clear() } } }
-            // Code that wraps is taller.
-            if m is .Act(.Wrap(_)) { s.talks[i].turns[k].stamp += 1 }
-            let ask = c.scope({ (move m: kit.markdown.Msg) -> Msg => .Answer(id, move m) }) { mut c => s.talks[i].turns[k].answer.on(move m, mut c) }
-            match ask {
-                .Some(.Open(page)) => return on(mut s, .Page(page.clone()), move c)
-                .Some(.Menu { link, id: at, x, y }) => return on(mut s, .Menu(.Answer { turn: id, link }, .OpenAt { id: at, x, y }), move c)
+        .View(m) => {
+            let asked = c.scope({ (move m: transcript.Msg) -> Msg => .View(move m) }) { mut c => s.view.on(move m, mut c) }
+            match move asked {
+                .Some(.Open(page)) => s.tell("This page is made up", "Nothing was opened. A real app would go to $page.")
+                .Some(.Extra { row, key }) => if key == AGAIN && s.talks[s.at()].turn_of(row) is .Some(k) {
+                    s.ask(s.talks[s.at()].turns[k].ask.clone(), mut c)
+                }
                 _ => {}
             }
         }
-        .Word { talk, turn } => {
-            let .Some((i, k)) = s.turn(turn) else { return c }
-            let out = next_word(s.talks[i].turns[k].whole, s.talks[i].turns[k].out)
-            let words = s.talks[i].turns[k].whole[0..out].clone()
-            s.talks[i].turns[k].out = out
-            s.talks[i].turns[k].stamp += 1
-            s.talks[i].turns[k].answer.write(words, now)
-            if s.talks[i].turns[k].is_done() { s.talks[i].sum_up() } else { c.after(std.time.millis(WORD), .Word { talk, turn }) }
-        }
+        .Word { talk, turn } => s.say(talk, turn, mut c)
         .Draft(m) => {
-            let out = c.scope(Msg.Draft) { mut c => s.draft.on(move m, mut c) }
-            if out is .Submit {
-                let words = s.draft.shown().trim().clone()
-                if !words.is_empty() {
-                    s.draft.reset("")
-                    s.ask(words, mut c)
-                }
-            }
+            let did = c.scope(Msg.Draft) { mut c => s.draft.on(move m, mut c) }
+            if did is .Submit { s.send(mut c) }
         }
-        .Write => c.focus(draft_id())
+        .Typed(from) => s.typed = .Some(from)
+        .Take => {
+            s.wants = false
+            c.focus(draft_id())
+        }
+        .Press => if s.stops() { s.stop(now) } else if !s.draft.composing() { s.send(mut c) }
         .Ask(words) => s.ask(words, mut c)
-        .Copy(words) => c.copy_text(move words)
-        .Menu(which, m) => if s.on_menu(which, m, mut c) is .Some(chosen) { return on(mut s, chosen, move c) }
+        .Menu(which, m) => if s.open_menu(which, m, mut c) is .Some(chosen) { return on(mut s, chosen, move c) }
         .Alert(m) => { let _ = s.alert.on(m, mut c) }
+        .Tip(m) => s.tips.on(move m, mut c) { move m => .Tip(move m) }
         .Microphone => s.tell("This copy doesn’t listen", "It never uses the microphone. Write your question in the field.")
-        .Show(only) => s.only = only
-        .Page(page) => s.tell("This page is made up", "Nothing was opened. A real app would go to $page.")
-        .Find(on) => {
-            s.finding = on
-            s.search = ""
-            c.focus(if on { search_id() } else { draft_id() })
+        .Show(only) => {
+            s.only = only
+            s.show_list(now)
         }
-        .Search(words) => s.search = move words
+        .Find => {
+            if !s.chrome.shows_side() { s.chrome.on(.ToggleSide, now) }
+            c.focus(search_id())
+        }
+        .Search(words) => {
+            s.search = move words
+            s.show_list(now)
+        }
     }
     c
 }

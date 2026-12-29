@@ -1,81 +1,118 @@
 /// The conversations by month, each with its title, the first lines of its last answer and sometimes a small picture.
 namespace siri
 
-priv const SIDE: f32 = 10.0
-priv const ROW: f32 = 80.0
-priv const MONTH: f32 = 34.0
-/// The first month begins here, and goes on up under the window's buttons.
-priv const LIST_TOP: f32 = 38.0
-priv const PICTURE: f32 = 48.0
+priv const TALK: str = "talk:"
+priv const MONTH: str = "month:"
+/// A title and two lines of an answer.
+priv const ROW_H: f32 = 60.0
+priv const PICTURE: f32 = 36.0
+
+fn talk_row(id: u64) -> str { "$TALK$id" }
+/// The conversation that a row is for.
+priv fn talk_of(row: str) -> Option<u64> { 
+    if !row.starts_with(TALK) { return .None }
+    let id = std.text.parse_u64(row[TALK.len()..]) ?? return .None
+    .Some(id)
+}
 
 /// The conversations that the filter and the search leave, by their places.
 fn State.found(s: State) -> Vec<u64> {
     let want = std.text.lower(std.text.trim(s.search))
-    [i for i in 0..s.talks.len() if (match s.only { .All => true, .Code => s.talks[i].has_code(), .Pictures => s.talks[i].sign is .Some(_) })
-        && (want.is_empty() || s.talks[i].says(want))]
+    [i for i in 0..s.talks.len() if (match s.only {
+        .All => true, .Code => s.talks[i].has_code(), .Pictures => s.talks[i].sign is .Some(_)
+    }) && (want.is_empty() || s.talks[i].says(want))]
+}
+/// Shows the conversations as they are now.
+fn State.show_list(mut s: State, now: u64) {
+    let rows: Vec<kit.navigation.Item> = []
+    let month = ""
+    for i in s.found() {
+        let t = s.talks[i]
+        let group = "$MONTH${t.month}"
+        let is_open = !s.folded.contains(group)
+        if t.month != month {
+            month = t.month.clone()
+            rows.push(kit.navigation.Item { expanded: .Some(is_open), ..kit.navigation.Item.heading(group, month) })
+        }
+        if !is_open { continue }
+        rows.push(kit.navigation.Item {
+            height: ROW_H, subtitle: t.preview.clone(), parent: .Some(group)
+            ..kit.navigation.Item.new(talk_row(t.id), t.title, .None)
+        })
+    }
+    s.list.apply(move rows, .Some(talk_row(s.open)), .None, now)
 }
 
-fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
-    let found = s.found()
-    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { top: LIST_TOP, bottom: 10.0 } }) { mut v =>
-        let month = ""
-        for i in found {
-            let t = s.talks[i]
-            if t.month != month {
-                month = t.month.clone()
-                v.stack("month $month", ui.Box { h: .Fixed(MONTH) }) { mut v =>
-                    kit.place_text(mut v, "name", month, ui.Rect.new(14.5, 14.0, w - 24.0, 16.0), ui.Font.sized(13.0, ui.FACE_BOLD), p.tertiary, 2)
-                }
-            }
-            draw_row(mut v, t, t.id == s.open, w, p)
+fn State.on_list(mut s: State, move m: kit.navigation.Msg, mut c: ui.Cmds<Msg>) {
+    let event = c.scope(Msg.List) { mut c => s.list.on(move m, mut c) }
+    match move event {
+        .Some(.Selected { id, .. }) => if talk_of(id) is .Some(talk) { s.select(talk, c.now()) }
+        .Some(.Toggled(id)) => {
+            if s.folded.contains(id) { s.folded.retain { f => f != id } } else { s.folded.push(id) }
+            s.show_list(c.now())
+        }
+        .Some(.Menu(.Some(id))) => if talk_of(id) is .Some(talk) {
+            let _ = s.open_menu(.Talk(talk), .OpenHere(s.list.menu_id(.Some(id))), mut c)
+        }
+        .Some(.Renamed { id, title }) => if talk_of(id) is .Some(talk) && s.talk(talk) is .Some(i) {
+            s.talks[i].title = title
+            s.show_list(c.now())
+        }
+        // What is typed here belongs into the field.
+        .Some(.Typed(text)) => {
+            c.focus(draft_id())
+            let _ = c.scope(Msg.Draft) { mut c => s.draft.on(ui.AreaMsg { act: .Insert { text } }, mut c) }
+        }
+        _ => {}
+    }
+}
+
+fn State.draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32, page: kit.Palette) {
+    let p = page.on_pane()
+    let h = v.height()
+    if s.list.items().is_empty() {
+        let top = kit.navigation.UNDER_SEARCH
+        kit.place(mut v, "room", ui.Rect.new(0.0, top, w, std.num.max(1.0, h - top))) { mut v =>
+            let none = kit.EmptyState { symbol: .Magnifyingglass, title: "No Conversations" }
+            kit.empty_state(mut v, "none", none, p, .None, .None)
         }
     }
-    // Rows fade on their way under the window's buttons.
-    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: 0.0, shown: 0.1 }, giftapfel.EdgeStop { at: 44.0, shown: 1.0 }], p.pane)
-    if found.is_empty() {
-        let font = ui.Font.sized(13.0, ui.FACE_REGULAR)
-        let words = "No Conversations"
-        let wide = v.measure_text(words, font)
-        kit.place_text(mut v, "none", words, ui.Rect.new(((w - wide) / 2.0).round(), 96.0, wide + 2.0, 16.0), font, p.tertiary)
-    }
+    v.scope("list", Msg.List) { mut v => s.list.draw_own(p, mut v, w, h, .None) { mut v, f => s.draw_row(mut v, f, p) } }
+    s.list.draw_search(mut v, s.search, "Search", w, page) { move words => .Search(move words) }
 }
 
-priv fn draw_row(mut v: ui.View<Msg>, t: Talk, chosen: bool, w: f32, p: kit.Palette) {
-    let lit = chosen && p.active
-    let ground: Option<ui.Color> = if lit { .Some(p.accent) } else if chosen { .Some(p.selected_quiet) } else { .None }
-    let (ink, quiet) = if lit { (p.on_accent, p.on_accent.with_alpha(0.8)) } else { (p.ink(1.0), p.secondary) }
-    let (bold, plain) = (ui.Font.sized(13.0, ui.FACE_SEMIBOLD), ui.Font.sized(11.0, ui.FACE_REGULAR))
-    v.stack("row ${t.id}", ui.Box { h: .Fixed(ROW), pad: ui.Insets { left: SIDE, right: SIDE } }) { mut v =>
-        let wide = w - SIDE * 2.0
-        let g = v.open_stack("talk", ui.Box { h: .Fill, style: v.style(ui.Style { bg: ground, radius: 8.0 }) })
-        let room = wide - 16.0 - if t.sign is .Some(_) { PICTURE + 10.0 } else { 0.0 }
-        let flow = v.text_flow(t.preview, plain, 13.0, room)
-        let lines = if t.preview.is_empty() { 0 } else { std.num.min(2, flow.lines.len()) }
-        let tall = 16.0 + if lines > 0 { 1.5 + lines.to_f32() * 13.0 } else { 0.0 }
-        let y = ((ROW - tall) / 2.0 * 2.0).round() / 2.0
-        kit.place_text(mut v, "title", kit.shorten(mut v, t.title, bold, room, .End), ui.Rect.new(8.0, y, room + 2.0, 16.0), bold, ink)
-        for k in 0..lines {
-            let l = flow.lines[k]
-            // The second line ends in an ellipsis where there is more.
-            let words = if k == 1 { kit.shorten(mut v, t.preview[l.start..].clone(), plain, room, .End) } else { t.preview[l.start..l.end].clone() }
-            kit.place_text(mut v, "line $k", words, ui.Rect.new(8.0, y + 17.5 + k.to_f32() * 13.0, room + 2.0, 13.5), plain, quiet)
-        }
-        if t.sign is .Some(sign) { draw_sign(mut v, sign, wide - 8.0 - PICTURE, (ROW - PICTURE) / 2.0) }
-        v.end(move g)
-        v.on_click(.Pick(t.id))
-        right_click(mut v, kit.anchor(v, "talk"), .Talk(t.id))
-        v.describe_name(t.title)
-        v.describe(if chosen { ui.SELECTED } else { 0u8 }, t.preview)
-        v.keep_focus()
+priv fn State.draw_row(s: State, mut v: ui.View<kit.navigation.Msg>, f: kit.navigation.Face, p: kit.Palette) -> bool {
+    let .Some(id) = talk_of(f.item.id) else { return false }
+    let .Some(i) = s.talk(id) else { return false }
+    let t = s.talks[i]
+    let quiet = f.ink(p, p.secondary)
+    let x = f.pad + kit.SPACE_S
+    let end = f.w - x
+    let room = end - x - if t.sign is .Some(_) { PICTURE + kit.SPACE_S } else { 0.0 }
+    let (body, small) = (p.line(.Body), p.line(.Subheadline))
+    let (bold, plain) = (p.weight(.Body, ui.FACE_SEMIBOLD), p.font(.Subheadline))
+    let flow = v.text_flow(t.preview, plain, small, room)
+    let lines = if t.preview.is_empty() { 0 } else { std.num.min(flow.lines.len(), 2) }
+    let y = (f.h - body - small * lines.to_f32()) / 2.0
+    let title = kit.shorten(mut v, f.item.title, bold, room, .End)
+    kit.place_text(mut v, "title", title, ui.Rect.new(x, y, room + 2.0, body), bold, f.ink(p, p.label))
+    for k in 0..lines {
+        let line = flow.lines[k]
+        // The second line ends in an ellipsis where there is more.
+        let words = t.preview[line.start..(if k == 1 { t.preview.len() } else { line.end })].clone()
+        let r = ui.Rect.new(x, y + body + k.to_f32() * small, room + 2.0, small)
+        kit.place_text(mut v, "line $k", kit.shorten(mut v, words, plain, room, .End), r, plain, quiet)
     }
+    if t.sign is .Some(sign) { draw_sign(mut v, sign, end - PICTURE, (f.h - PICTURE) / 2.0, p) }
+    true
 }
-
-priv fn draw_sign(mut v: ui.View<Msg>, sign: Sign, x: f32, y: f32) {
+priv fn draw_sign(mut v: ui.View<kit.navigation.Msg>, sign: Sign, x: f32, y: f32, p: kit.Palette) {
     let fall = ui.Gradient { from: ui.Color.from_rgb(sign.top, 1.0), to: ui.Color.from_rgb(sign.bottom, 1.0), vertical: true }
-    kit.place_styled(mut v, "picture", ui.Rect.new(x, y, PICTURE, PICTURE), ui.Style { radius: 8.0, gradient: .Some(fall) }) { mut v =>
-        let g = v.open_col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center })
-        v.system_symbol_styled("symbol", sign.symbol, 40.0, 24.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xFFFFFF, 0.95)) }))
-        v.decorative()
-        v.end(move g)
+    let look = ui.Style { radius: p.corner(8.0), gradient: .Some(fall) }
+    kit.place_styled(mut v, "picture", ui.Rect.new(x, y, PICTURE, PICTURE), look) { mut v =>
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.system_symbol("symbol", sign.symbol, 32.0, 18.0, 0u8, .Color { color: ui.Color.from_rgb(0xFFFFFF, 0.95) })
+        }
     }
+    v.decorative()
 }

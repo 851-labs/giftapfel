@@ -1,0 +1,130 @@
+/// The conversation that shows: its turns as rows, and the field over their end. All of it reads the same numbers, so
+/// nothing slides apart.
+namespace siri
+
+/// Below the field, and between it and the end of the conversation.
+const UNDER: f32 = 20.0
+const CLEAR: f32 = 6.0
+/// How far under the field the conversation goes until it is gone.
+priv const GONE: f32 = 62.0
+/// What the column leaves free on both sides, together.
+priv const MARGINS: f32 = 68.0
+/// How long the field takes between the middle of an empty conversation and the bottom of one that has begun, and how
+/// long the question over it takes to appear.
+priv const GLIDE_NS: f32 = 190_000_000.0
+priv const FADE_NS: f32 = 160_000_000.0
+/// Larger than any text style.
+priv const GREETING: ui.Font = ui.Font { size_pt: 29.0, face: ui.FACE_SEMIBOLD, align: .Center }
+
+/// The parts of a turn that have a row of their own.
+@derive(Copy) enum Part { Asked, Answer, Sources, Actions, Stopped }
+fn row_id(turn: u64, part: Part) -> transcript.RowId {
+    let k: u64 = match part { .Asked => 0, .Answer => 1, .Sources => 2, .Actions => 3, .Stopped => 4 }
+    transcript.RowId.lasting(turn * 8 + k)
+}
+const AGAIN: str = "again"
+
+/// The rows of a conversation as it is now.
+fn Talk.rows(t: Talk) -> Vec<transcript.Next> {
+    let out: Vec<transcript.Next> = []
+    let again = transcript.Extra { key: AGAIN, label: "Ask Again", symbol: .ArrowClockwise }
+    for x in t.turns {
+        let asked = transcript.Row.prompt(x.ask)
+        asked.extras.push(again.clone())
+        out.push(.Row(asked.with_id(row_id(x.id, .Asked))))
+        if !x.is_done() && x.out == 0 {
+            out.push(.Row(transcript.Row.status("Thinking").with_id(.lasting(1))))
+            continue
+        }
+        if x.out > 0 {
+            let answer = transcript.Row.reply(x.whole[0..x.out].clone())
+            let answer = if x.is_done() { answer } else { answer.writing() }
+            out.push(.Row(answer.with_id(row_id(x.id, .Answer))))
+        }
+        if x.stopped { out.push(.Row(transcript.Row.note("Stopped").with_id(row_id(x.id, .Stopped)))) }
+        if !x.is_done() || x.whole.is_empty() { continue }
+        if !x.sources.is_empty() {
+            let pages = [transcript.Given { name: s.title.clone(), path: "https://${s.name}" } for s in x.sources]
+            out.push(.Row(transcript.Row.links(pages).with_id(row_id(x.id, .Sources))))
+        }
+        let actions = transcript.Row.actions(x.whole)
+        actions.extras.push(again.clone())
+        out.push(.Row(actions.with_id(row_id(x.id, .Actions))))
+    }
+    out
+}
+/// The turn whose question or answer this row is about.
+fn Talk.turn_of(t: Talk, row: transcript.RowId) -> Option<u64> {
+    t.turns.find_index({ x => row == row_id(x.id, .Asked) || row == row_id(x.id, .Actions) })
+}
+
+/// Core Animation's ease-out: the cubic Bézier curve through (0, 0) and (0.58, 1).
+priv fn ease_out(x: f32) -> f32 {
+    if x <= 0.0 || x >= 1.0 { return ui.clamp01(x) }
+    let (low, high) = (0.0f32, 1.0f32)
+    for _ in 0..16 {
+        let t = (low + high) / 2.0
+        if 3.0 * (1.0 - t) * t * t * 0.58 + t * t * t < x { low = t } else { high = t }
+    }
+    let t = (low + high) / 2.0
+    3.0 * (1.0 - t) * t * t + t * t * t
+}
+/// How far a way that began at `start` is, from 0 to 1.
+priv fn way(start: Option<u64>, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
+    let .Some(from) = start else { return 1.0 }
+    if p.reduce_motion || v.now_ns >= from + long.to_u64() { return 1.0 }
+    v.keep_moving()
+    if v.now_ns > from { (v.now_ns - from).to_f32() / long } else { 0.0 }
+}
+
+fn State.draw_page(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let h = v.height()
+    let fresh = s.talks[s.at()].turns.is_empty()
+    let column = std.num.min(kit.COLUMN_WIDTH, std.num.max(120.0, w - MARGINS))
+    let x = std.f32.floor((w - column) / 2.0)
+    let (to, scroll) = s.settled(mut v, column, p)
+    let tall = v.spring("tall", to, p.moves(kit.GROW), column)
+    // In an empty conversation it is a little under the middle, so that it and its heading are in it.
+    let (low, middle) = (h - tall - UNDER, (h - tall) / 2.0 + 17.0)
+    let gone = ease_out(way(s.turned, GLIDE_NS, p, mut v))
+    let y = if fresh { low + (middle - low) * gone } else { middle + (low - middle) * gone }
+    // The transcript has the same column, so a question leaves from its left edge.
+    let from = launch_from(ui.Rect.new(0.0, y, column, tall), scroll, p.m)
+    if s.typed != .Some(from) { v.tell(.Typed(from)) }
+    if !fresh {
+        // It scrolls under the glass of the field, and at its end it is clear of it.
+        v.scope("talk", { (move m: transcript.Msg) -> Msg => .View(move m) }) { mut v =>
+            let _ = s.view.draw_under(p, mut v, w, h, tall + UNDER + CLEAR)
+        }
+        draw_end(mut v, w, y, h, p)
+    } else {
+        // The question stays where the field goes, and fades in there.
+        let look = ui.Style { opacity: 0.3 + 0.7 * way(s.turned, FADE_NS, p, mut v), blocks_input: false }
+        kit.place_styled(mut v, "heading", ui.Rect.new(0.0, middle - 71.0, w, 36.0), look) { mut v =>
+            let words = v.style(ui.Style { color: .Some(p.label), font: GREETING })
+            v.text_box("t", "What can I help with?", .Fill, .Fill, words)
+            v.describe_heading(1)
+        }
+    }
+    kit.place(mut v, "composer", ui.Rect.new(x, y, column, tall)) { mut v =>
+        // What the panel doesn't use must not reach the conversation behind it.
+        v.on_input({ (move e) -> ui.Reply<Msg> => match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+        v.skip_tab()
+        s.draw_composer(mut v, column, tall, to, p)
+    }
+}
+/// What of the conversation is under the field fades into the page, so nothing of it comes out below.
+priv fn draw_end(mut v: ui.View<Msg>, w: f32, y: f32, h: f32, p: kit.Palette) {
+    kit.place(mut v, "end", ui.Rect.new(0.0, y, w, std.num.max(0.0, h - y))) { mut v =>
+        // What can't be seen can't be pressed.
+        v.on_input({ (move e) -> ui.Reply<Msg> => if e.kind is .Down { .. } { .Take } else { .Pass } })
+        v.skip_tab()
+        v.keep_focus()
+        v.decorative()
+        v.col("fade", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let ramp = ui.Gradient { from: p.content.with_alpha(0.0), to: p.content, vertical: true }
+            v.rect("ramp", ui.Box { w: .Fill, h: .Fixed(GONE), style: v.style(ui.Style { gradient: .Some(ramp) }) })
+            v.rect("page", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) })
+        }
+    }
+}

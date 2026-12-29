@@ -1,20 +1,19 @@
-/// A copy of the Mac's Siri app on made-up conversations: ./b siri. It shows how the kit sets Markdown and code. What you
-/// ask gets one of a few made-up answers, word by word. Nothing listens, and nothing leaves the window.
+/// A copy of the Mac's Siri app on made-up conversations: ./b siri. It shows how `transcript` sets Markdown and code. What
+/// you ask gets one of a few made-up answers, word by word. Nothing listens, and nothing leaves the window.
 namespace siri
 
 enum Msg {
-    Chrome(giftapfel.ChromeMsg), Pick(u64), Delete(u64), New
-    Scroll(kit.transcript.Msg)
-    /// Something in the answer of a turn.
-    Answer(u64, kit.markdown.Msg)
+    Chrome(giftapfel.ChromeMsg), List(kit.navigation.Msg), Rename(u64), Delete(u64), New
+    /// Something in the conversation.
+    View(transcript.Msg)
     /// The next word of a turn's answer is due.
     Word { talk: u64, turn: u64 }
-    Draft(ui.AreaMsg), Write, Ask(str), Copy(str)
+    /// `Typed` says where the words in the field are, and `Take` gives it the keyboard.
+    Draft(ui.AreaMsg), Typed(transcript.Launch), Take, Press, Ask(str)
     /// Something in this menu. One is open at a time.
     Menu(Menus, kit.MenuMsg)
-    Alert(kit.DialogMsg)
-    Microphone, Show(Only), Page(str)
-    Find(bool), Search(str)
+    Alert(kit.DialogMsg), Tip(kit.TipMsg)
+    Microphone, Show(Only), Find, Search(str)
 }
 /// Which conversations the sidebar has.
 @derive(Copy, Eq) enum Only { All, Code, Pictures }
@@ -25,10 +24,19 @@ struct State {
     talks: Vec<Talk>
     /// The id of the conversation that shows.
     open: u64 = 1
-    draft: ui.TextArea
+    view: transcript.State = transcript.State.new()
+    /// How the others were left.
+    kept: Map<u64, transcript.Memory> = Map.new()
+    list: kit.navigation.State
+    /// The months that are closed.
+    folded: Vec<str> = []
+    draft: ui.TextArea = ui.TextArea.of("")
+    typed: Option<transcript.Launch> = .None
+    /// When the field left for its other place.
+    turned: Option<u64> = .None
+    /// The field should have the keyboard.
+    wants: bool = true
     only: Only = .All
-    /// The search field is there.
-    finding: bool = false
     search: str = ""
     /// How many questions were answered.
     answered: u64 = 0
@@ -36,45 +44,56 @@ struct State {
     /// The menu that is open, or was last.
     menu: kit.MenuState = kit.MenuState.new()
     which: Menus = .Plus
+    tips: kit.Tips = kit.Tips.new()
     alert: kit.Modal = kit.Modal.new()
     /// What the alert says.
     says: Notice = Notice { title: "", words: "" }
 }
 fn State.new() -> State {
-    let panes = giftapfel.Panes { side: giftapfel.PaneSize { usual: 336.0, min: 220.0, max: 420.0 } }
-    State { chrome: giftapfel.Chrome.new(panes), talks: opening_talks(), draft: ui.TextArea.of("") }
-}
-/// Which conversation shows. There is always one.
-fn State.at(s: State) -> u64 {
-    for i in 0..s.talks.len() { if s.talks[i].id == s.open { return i } }
-    0
+    let panes = giftapfel.Panes { side: giftapfel.PaneSize { usual: 280.0, min: 220.0, max: 390.0 } }
+    let list = kit.navigation.State.new("Conversations", kit.navigation.Options { top: kit.navigation.UNDER_SEARCH })
+    list.hands_typing = true
+    let s = State { chrome: giftapfel.Chrome.new(panes), talks: opening_talks(), list }
+    s.view.top = kit.TOOLBAR_HEIGHT
+    s.view.bottom = REST + UNDER + CLEAR
+    s.view.rest = 25.0
+    // This copy has no voice.
+    s.view.speaks = false
+    s.view.recall_place(transcript.Memory.new(), s.talks[0].rows(), 0)
+    s.show_list(0)
+    s
 }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let p = giftapfel.palette(mut v)
+    if s.wants && v.place_of(draft_id()) is .Some(_) { v.tell(.Take) }
     // Tips, menus and alerts lie over the window, so all of them share a stack.
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: 340.0, bar_face: false }, Msg.Chrome
-            { mut v, w => draw_sidebar(s, mut v, w, p.on_pane()) }
-            { mut v, w =>
-                draw_transcript(s, mut v, w, p)
-                draw_compose(s, mut v, w, p)
-            }
-            { mut v, l, _r => draw_toolbar(s, l, mut v, p) }
+        giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: 460.0, bar_face: false }, Msg.Chrome
+            { mut v, w => s.draw_sidebar(mut v, w, p) }
+            { mut v, w => s.draw_page(mut v, w, p) }
+            { mut v, left, _right => s.draw_bar(mut v, left, p) }
             { mut _v, _w => })
-        for t in s.talks[s.at()].turns {
-            let id = t.id
-            v.scope("tips $id", { (move m: kit.markdown.Msg) -> Msg => .Answer(id, move m) }) { mut v => t.answer.draw_tips(p, mut v) }
-        }
+        v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .New)
+        v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
+        v.scope("talk", { (move m: transcript.Msg) -> Msg => .View(move m) }) { mut v => s.view.draw_over(p, mut v) }
         let which = s.which
-        kit.drawn_menu(mut v, "menu", s.menu, s.menu_nodes(), kit.DrawnMenu { name: which.name(), top: 0.0 }, p) { m => .Menu(which, m) }
+        let look = kit.DrawnMenu { name: which.name() }
+        let menu = s.own_menu()
+        kit.drawn_menu(mut v, "menu", s.menu, menu.nodes(), look, p) { m => .Menu(which, m) }
         let alert = kit.Dialog { title: s.says.title.clone(), text: s.says.words.clone(), cancel: "", w: 320.0 }
         kit.dialog(mut v, "alert", s.alert, alert, p, { m => .Alert(m) }) { mut _v, _w => () }
+        kit.tip_layer(mut v, s.tips, p) { move m => .Tip(move m) }
     }
 }
 
+/// The search field of the sidebar.
+fn search_id() -> ui.Id {
+    kit.navigation.search_id(ui.key("root").child("chrome").child("window").child("side").child("slide").child("content"))
+}
+
 pub fn main() -> u8 {
-    let size = giftapfel.WindowSize { w: 1116.0, h: 900.0, least_w: 600.0, least_h: 420.0 }
+    let size = giftapfel.WindowSize { w: 1180.0, h: 820.0, least_w: 480.0, least_h: 420.0 }
     provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PaneArrival, ui.PrivateBoard, replay.drive.Socket } {
         replay.app.run("Giftapfel Siri", size.spec("Main"), State.new(), draw, on)
     }

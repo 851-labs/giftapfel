@@ -1,35 +1,38 @@
-/// What floats at the top: a button that filters the conversations, one for a new conversation, and one that turns into
-/// a search field. There is no bar under them.
+/// What is on the toolbar: the sidebar's button, the filter and a new conversation, which follow the edge of the sidebar,
+/// and the title of the conversation.
 namespace siri
 
-priv const EDGE: f32 = 8.0
-priv const FIELD: f32 = 220.0
+/// What the window's three buttons take.
+priv const BUTTONS: f32 = 90.0
 
-fn draw_toolbar(s: State, left: f32, mut v: ui.View<Msg>, p: kit.Palette) {
-    let vw = v.width()
-    let high = giftapfel.GLASS
-    // In a very narrow window the sidebar is gone, and its button with it.
-    if left >= 150.0 {
-        kit.place(mut v, "filter", ui.Rect.new(left - EDGE - high, EDGE, high, high)) { mut v =>
-            let filter: Msg = .Menu(.Filter, .Toggle(giftapfel.glass_anchor(v, "button")))
-            let symbol: kit.Symbol = .Custom { name: "line.3.horizontal.decrease", width: 16.0 }
-            let item = giftapfel.GlassItem<Msg> { symbol, label: "Filter", menu: true, arrow: false, on: !(s.only is .All), msg: move filter }
-            giftapfel.glass_group(mut v, "button", "Filter", [move item])
+/// `left` is how much of the bar is over the sidebar.
+fn State.draw_bar(s: State, mut v: ui.View<Msg>, left: f32, p: kit.Palette) {
+    let h = kit.TOOLBAR_HEIGHT
+    let least = BUTTONS + p.m.toolbar_control + kit.SPACE_S + kit.ACTIONS_WIDTH
+    let lead = std.num.max(least, left - kit.SPACE_S)
+    v.row("lead", ui.Box { w: .Fixed(lead), h: .Fixed(h), align: .Center }) { mut v =>
+        let box = ui.Box { w: .Fixed(lead), h: .Hug, justify: .SpaceBetween, pad: ui.Insets { left: BUTTONS } }
+        v.row("buttons", box) { mut v =>
+            let name = if s.chrome.shows_side() { "Hide sidebar" } else { "Show sidebar" }
+            kit.toolbar_button(mut v, "sidebar", name, .SidebarLeft, kit.Use {}, p, .Chrome(.ToggleSide))
+            kit.tip(mut v, "sidebar", s.tips, name) { move m => .Tip(move m) }
+            let filter: Msg = .Menu(.Filter, .Toggle(kit.action_id(kit.anchor(v, "actions"), 0)))
+            let both: [kit.ToolbarAction; 2] = [
+                kit.ToolbarAction {
+                    symbol: .Custom { name: "line.3.horizontal.decrease", width: 16.0 }, name: "Filter", opens: true
+                    bare: true, chosen: !(s.only is .All)
+                }
+                kit.ToolbarAction { symbol: .SquareAndPencil, name: "New conversation" }
+            ]
+            let group = kit.ToolbarGroup { w: kit.ACTIONS_WIDTH }
+            kit.toolbar_group(mut v, "actions", "Conversations", both, group, p) { i => if i == 0 { filter.clone() } else { .New } }
+            kit.group_tips(mut v, "actions", s.tips, ["Filter", kit.tip_text("New conversation", "⌘N")]) { move m => .Tip(move m) }
         }
     }
-    kit.place(mut v, "new", ui.Rect.new(std.num.max(left + EDGE, giftapfel.LIGHTS), EDGE, high, high)) { mut v =>
-        giftapfel.glass_button(mut v, "button", "New Conversation", .SquareAndPencil, .New)
-    }
-    if !s.finding {
-        kit.place(mut v, "find", ui.Rect.new(vw - EDGE - high, EDGE, high, high)) { mut v =>
-            giftapfel.glass_button(mut v, "button", "Search", .Magnifyingglass, .Find(true))
-        }
-        return
-    }
-    kit.place(mut v, "search", ui.Rect.new(vw - EDGE - FIELD, EDGE, FIELD, high)) { mut v =>
-        kit.toolbar_search(mut v, "find", s.search, kit.Search { w: FIELD, escape: false }, high, p) { move t => .Search(move t) }
-        v.key(.Escape, ui.Mods {}, .Find(false))
-    }
+    let x = std.num.max(lead + kit.SPACE_M, left + 14.0) + kit.CELL
+    let (font, line) = (p.weight(.Large, ui.FACE_MEDIUM), p.line(.Large))
+    let room = std.num.max(1.0, v.width() - x - kit.SPACE_M)
+    // A title is a little above the middle of its bar.
+    let at = ui.Rect.new(x, ((h - line) / 2.0 - 1.5).round(), room, line)
+    kit.place_text(mut v, "title", kit.shorten(mut v, s.talks[s.at()].title, font, room, .End), at, font, p.label, 1)
 }
-/// The search field, for the keyboard to go to.
-fn search_id() -> ui.Id { kit.field_id(ui.key("root").child("chrome").child("bar").child("on").child("search").child("at").child("find")) }
