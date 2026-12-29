@@ -1,0 +1,152 @@
+/// The smallest whole window: a sidebar, an inspector, a toolbar over a long list, and controls. ./b hello
+namespace hello
+
+enum Msg {
+    Chrome(giftapfel.ChromeMsg), Pick(u64), Mode(u64), Wifi(bool), Check, Volume(f32), Size(u64), Step(i64), Ask, Modal(kit.DialogMsg), Sizes(kit.MenuMsg)
+}
+
+struct State {
+    chrome: giftapfel.Chrome
+    picked: u64 = 0
+    mode: u64 = 0
+    wifi: bool = true
+    check: bool = true
+    volume: f32 = 0.4
+    size: u64 = 1
+    copies: i64 = 1
+    answered: bool = false
+    /// What the alert asks.
+    asks: kit.Modal = kit.Modal.new()
+    sizes: kit.MenuState = kit.MenuState.new()
+}
+
+const PLACES: [(str, str); 5] = [("Orchard", "tree"), ("Apples", "apple.logo"), ("Mirror", "sparkles.rectangle.stack"), ("Letters", "envelope"), ("Cellar", "archivebox")]
+const SIZES: [str; 3] = ["Small", "Medium", "Large"]
+const MODES: [str; 3] = ["Day", "Week", "Month"]
+
+fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        .Chrome(m) => s.chrome.on(m, c.now())
+        .Pick(i) => s.picked = i
+        .Mode(i) => s.mode = i
+        .Wifi(x) => s.wifi = x
+        .Check => s.check = !s.check
+        .Volume(x) => s.volume = x
+        .Size(i) => s.size = i
+        .Step(by) => s.copies = std.num.max(1, s.copies + by)
+        .Ask => s.asks.open()
+        .Sizes(m) => {
+            let menu = sizes(s)
+            if s.sizes.on(m, menu.nodes(), mut c, { m => .Sizes(m) }) is .Some(id) && menu.take(id) is .Some(.Size(i)) { s.size = i }
+        }
+        .Modal(m) => if s.asks.on(m, mut c) is .Some(.Confirm) { s.answered = true }
+    }
+    c
+}
+
+priv fn words(size: f32, face: u8, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) } }
+
+priv fn sizes(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    for i in 0..SIZES.len {
+        m.item(SIZES[i], .Size(i))
+        m.checked(i == s.size)
+    }
+    move m
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = giftapfel.palette(mut v)
+    // Menus and alerts lie over the window, so all three share a stack.
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        let frame = giftapfel.Frame { scroll: giftapfel.content_id(v, "list") }
+        giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
+            { mut v, _ => sidebar(s, mut v) }, { mut v, _ => list(mut v) }
+            { mut v, l, r => toolbar(s, l, r, mut v) }, { mut v, _ => inspector(s, mut v) })
+        kit.drawn_menu(mut v, "sizes", s.sizes, sizes(s).nodes(), kit.DrawnMenu { name: "Size" }, p) { m => .Sizes(m) }
+        let ask = kit.Dialog { title: "Eat the apple?", text: "It looks very good, and someone kind gave it to you.", confirm: "Eat" }
+        kit.dialog(mut v, "ask", s.asks, ask, p, { m => .Modal(m) }) { mut _v, _w => () }
+    }
+}
+
+priv fn sidebar(s: State, mut v: ui.View<Msg>) {
+    let p = giftapfel.palette(mut v)
+    v.col("places", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, right: 10.0, top: giftapfel.BAR + 6.0 } }) { mut v =>
+        for i in 0..PLACES.len {
+            let (name, symbol) = PLACES[i]
+            let on = i == s.picked
+            let bg: Option<ui.Color> = if on { .Some(p.fill) } else { .None }
+            v.row(name, ui.Box { h: .Fixed(30.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 8.0 }, style: v.style(ui.Style { bg, radius: 8.0 }) }) { mut v =>
+                v.system_symbol_styled("symbol", symbol, 20.0, 14.0, ui.SYMBOL_REGULAR, .StyleInk, v.style(ui.Style { color: .Some(p.accent) }))
+                v.text("name", name, v.style(words(13.0, ui.FACE_REGULAR, p.label)))
+            }
+            v.on_click(.Pick(i))
+        }
+    }
+}
+
+priv fn list(mut v: ui.View<Msg>) {
+    let p = giftapfel.palette(mut v)
+    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: 12.0 } }) { mut v =>
+        for i in 0..400 {
+            let c = v.look().colors
+            let hue = [c.red, c.orange, c.yellow, c.green, c.blue][i % 5]
+            v.row_ix(i, ui.Box { h: .Fixed(44.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 20.0, right: 20.0 } }) { mut v =>
+                v.rect("dot", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: v.style(ui.Style { bg: .Some(hue), radius: 12.0 }) })
+                v.text("name", "Apple ${i + 1}", v.style(words(13.0, ui.FACE_REGULAR, p.label)))
+                v.space()
+                v.text("note", if i % 7 == 3 { "poisoned" } else { "fresh" }, v.style(words(12.0, ui.FACE_REGULAR, p.secondary)))
+            }
+        }
+    }
+}
+
+priv fn toolbar(s: State, left: f32, right: f32, mut v: ui.View<Msg>) {
+    let (name, _) = PLACES[s.picked]
+    let p = giftapfel.palette(mut v)
+    giftapfel.bar_row(mut v, "row", left, right) { mut v =>
+        giftapfel.glass_button(mut v, "side", "Toggle Sidebar", .SidebarLeft, .Chrome(.ToggleSide))
+        giftapfel.bar_title(mut v, "title", name, "400 apples", std.num.max(0.0, v.width() - left - right - 400.0))
+        giftapfel.glass_group(mut v, "mode", "Range", [
+            giftapfel.GlassItem { title: MODES[i].clone(), label: MODES[i].clone(), on: i == s.mode, msg: Msg.Mode(i) } for i in 0..MODES.len
+        ])
+        giftapfel.glass_group(mut v, "actions", "Actions", [
+            giftapfel.GlassItem { symbol: .SquareAndArrowUp, label: "Share", msg: Msg.Ask }
+            giftapfel.GlassItem { symbol: .Trash, label: "Delete", msg: Msg.Ask }
+        ])
+        giftapfel.glass_button(mut v, "inspector", "Toggle Inspector", .SidebarRight, .Chrome(.ToggleInspector))
+    }
+}
+
+priv fn inspector(s: State, mut v: ui.View<Msg>) {
+    let p = giftapfel.palette(mut v)
+    v.col("controls", ui.Box { h: .Fill, gap: 16.0, pad: ui.Insets { left: 16.0, right: 16.0, top: giftapfel.BAR + 12.0 } }) { mut v =>
+        v.row("wifi", ui.Box { align: .Center }) { mut v =>
+            v.text("name", "Switch", v.style(words(13.0, ui.FACE_REGULAR, p.label)))
+            v.space()
+            kit.switch(mut v, "switch", "Switch", s.wifi, kit.Switch {}, p) { x => .Wifi(x) }
+        }
+        kit.slider(mut v, "volume", "Volume", s.volume, kit.Slider { w: 200.0 }, p) { x => .Volume(x) }
+        kit.progress(mut v, "bar", "Progress", .Some(s.volume), kit.Progress { w: 200.0 }, p)
+        kit.popup(mut v, "size", "Size", SIZES[s.size], kit.Popup { w: 110.0 }, p, .Sizes(.OpenOver { id: kit.anchor(v, "size"), lead: 10.0, row: s.size.to_u32() + 1 }))
+        kit.segmented(mut v, "mode", "Range", kit.titled(MODES[..]).view_of(), [s.mode], kit.Segmented {}, p) { i => .Mode(i) }
+        kit.checkbox(mut v, "check", "Only fresh ones", if s.check { .On } else { .Off }, kit.Labeled {}, p, .Check)
+        v.row("copies", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            v.text("name", "${s.copies} copies", v.style(words(13.0, ui.FACE_REGULAR, p.label)))
+            kit.icon_button(mut v, "less", "Fewer Copies", .Minus, kit.IconButton {}, p, .Step(-1))
+            kit.icon_button(mut v, "more", "More Copies", .Plus, kit.IconButton {}, p, .Step(1))
+            kit.spinner(mut v, "spinner", "Working", 16.0, p)
+        }
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            kit.button(mut v, "ask", "Ask…", kit.Button { role: .Primary }, p, .Ask)
+            kit.button(mut v, "other", if s.answered { "Eaten" } else { "Leave" }, kit.Button {}, p, .Ask)
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { inspector_open: true }) }
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PaneArrival, ui.PrivateBoard, replay.drive.Socket } {
+        replay.app.run("Giftapfel Hello", giftapfel.WindowSize { w: 980.0, h: 620.0 }.spec("Main"), move s, draw, on)
+    }
+}
