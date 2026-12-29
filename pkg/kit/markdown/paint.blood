@@ -116,7 +116,7 @@ priv fn LineArt.chip(t: LineArt, a: Art, run: ui.RichRun) -> Option<ui.Rect> {
     let span = spans[run.span.to_u64()]
     if span.mark & MARK_CHIP == 0 { return .None }
     // Code that goes on in the next line has the same room around each part.
-    let size = a.p.size(.Body)
+    let size = a.p.size(.Body) + a.doc.style.body() - kit.BODY
     let tall = std.f32.ceil(size * (kit.ASCENT + kit.DESCENT))
     // Capitals and digits have as much room above them as below, on whole pixels as the letters are.
     let y = t.base - std.f32.floor(tall + size * CAP) / 2.0
@@ -152,8 +152,10 @@ priv fn paint_run<Msg>(mut v: ui.View<Msg>, a: Art, t: LineArt, run: ui.RichRun)
     let settled = !a.full || has_settled(a.births, end, a.now)
     let line = std.f32.round(t.base)
     if span.mark & MARK_STRIKE != 0 { kit.fill(mut v, ui.Rect.new(x, line - 4.0, run.w, 1.0), color) }
-    if link_of(span.mark) is .Some(link) && a.hover == .Some(link) {
-        kit.fill(mut v, ui.Rect.new(x, line + 2.0, run.w, 1.0), color)
+    if link_of(span.mark) is .Some(link) && (a.hover == .Some(link) || a.doc.style is .Answer) {
+        let shade = if settled { 1.0 } else { shade_at(a.births, end - 1, a.now) }
+        let under = if a.hover == .Some(link) { color } else { color.scale_alpha(0.45) }
+        kit.fill(mut v, ui.Rect.new(x, line + 2.0, run.w, 1.0), under.scale_alpha(shade))
     }
     if settled {
         kit.put_text(mut v, t.value[run.start.to_u64()..run.end.to_u64()], x, t.base, run.w, span.font, color)

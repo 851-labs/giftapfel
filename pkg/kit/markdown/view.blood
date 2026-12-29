@@ -26,6 +26,8 @@ pub struct State {
     /// The code that was just copied.
     priv copied: Option<u64> = .None
     priv tips: kit.Tips = kit.Tips.new()
+    /// When its words came, while it is being written.
+    priv births: Vec<Birth> = []
 }
 
 pub enum Msg {
@@ -61,6 +63,27 @@ pub fn State.with(markdown: str, move assets: Assets) -> State {
     doc.show_images(assets)
     State { doc: move doc, assets: move assets, reads: .Markdown }
 }
+/// Markdown set as an answer in a conversation.
+pub fn State.answer_of(markdown: str) -> State {
+    State { doc: Doc.reply(markdown, Assets {}, .Answer), reads: .Markdown }
+}
+/// The text goes on: `markdown` is all of it so far. New words fade in, and what is selected stays selected. `now` is
+/// `cmds.now()`.
+pub fn State.write(mut s: State, markdown: str, now: u64) {
+    let doc = Doc.reply(markdown, s.assets, s.doc.style)
+    doc.show_images(s.assets)
+    let moves = Moves.between(s.doc.text, doc.text)
+    s.births = carry(s.births, moves)
+    add_births(mut s.births, doc.text, moves.kept, now)
+    if s.selection is .Some(chosen) { s.selection = chosen.carried(0, moves, s.doc.text, doc.text) }
+    s.doc = move doc
+}
+/// Nothing is selected any more, as after a press in another text.
+pub fn State.clear(mut s: State) { s.selection = .None }
+/// Whether there is anything to copy.
+pub fn State.has_selection(s: State) -> bool { !s.selected().is_empty() }
+/// Its words as they were written, without marks.
+pub fn State.words(s: State) -> view str { s.doc.words() }
 /// Words as they are, without reading any Markdown in them.
 pub fn State.plain(value: str) -> State { State { doc: Doc.plain(value) } }
 /// `source` in the code font, colored for `language`. Long lines wrap.
@@ -177,11 +200,11 @@ priv fn State.menu(s: State, link: Option<u32>) -> ui.Menu<Msg> {
     }
     m.item("Copy", .Copy(.Words))
     kit.menu_symbol(mut m, .DocOnDoc)
-    m.enabled(!s.selected().is_empty())
+    m.enabled(s.has_selection())
     if s.reads is .Markdown {
         m.item("Copy as Markdown", .Copy(.Markdown))
         kit.menu_symbol(mut m, .DocOnDoc)
-        m.enabled(!s.selected().is_empty())
+        m.enabled(s.has_selection())
     }
     m.item("Select All", .SelectAll)
     kit.menu_symbol(mut m, .SelectionPinInOut)
@@ -198,7 +221,7 @@ priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) ->
     let laid = Laid {}
     // Wrapped text goes by its words and width, so texts that say the same may share it.
     let set = Setting { id: 0, wrapped: s.wrapped, slid: s.slid }
-    let end = lay_blocks(mut v, set, mut laid, Column { doc: s.doc, w, print: Print.of(m) }, 0, s.doc.blocks.len(), 0.0)
+    let end = lay_blocks(mut v, set, mut laid, Column { doc: s.doc, w, print: Print.of(m, s.doc.style) }, 0, s.doc.blocks.len(), 0.0)
     if s.doc.blocks.len() == 1 && s.doc.blocks[0].kind is .Detail {
         // Code alone has no space around it.
         laid.bodies[0].y = 0.0
@@ -207,7 +230,7 @@ priv fn State.lay<Msg>(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) ->
     (move laid, std.f32.ceil(end))
 }
 /// How tall `draw` comes out with the theme's type, `p.m`.
-pub fn State.height(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> f32 {
+pub fn State.height<M>(s: State, mut v: ui.View<M>, w: f32, m: kit.Metrics) -> f32 {
     let (laid, h) = s.lay(mut v, w, m)
     laid.give_back(mut v)
     h
@@ -216,17 +239,24 @@ pub fn State.height(s: State, mut v: ui.View<Msg>, w: f32, m: kit.Metrics) -> f3
 /// Draws the text `w` wide at the top left of the open stack and answers how tall it is. `name` is what VoiceOver
 /// calls it.
 pub fn State.draw(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f32) -> f32 {
+    s.draw_seen(p, mut v, name, w, 0.0 - 1.0e9, 1.0e9)
+}
+/// The same where only what is between `low` and `high`, from its top, can be seen. The rest isn't drawn.
+pub fn State.draw_seen(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str, w: f32, low: f32, high: f32) -> f32 {
     let (laid, h) = s.lay(mut v, w, p.m)
+    // Words fade in, but not with Reduce Motion.
+    let comes = still_appear(s.births, v.now_ns) && !p.reduce_motion
+    if comes { v.keep_moving() }
     let a = Art {
-        doc: s.doc, laid, x: 0.0, y: 0.0, low: 0.0 - 1.0e9, high: 1.0e9, w, p, now: v.now_ns, full: false
+        doc: s.doc, laid, x: 0.0, y: 0.0, low, high, w, p, now: v.now_ns, full: comes
         picked: match s.selection { .Some(chosen) => chosen.bytes(0), .None => .None }
         select: p.selected_text(s.focused), hover: if s.hover is .Link(i) { .Some(i) } else { .None }
-        births: [], copied: s.copied, side: s.side, tips: s.tips
+        births: s.births, copied: s.copied, side: s.side, tips: s.tips
     }
     let box = v.open_stack("text", ui.Box { w: .Fixed(w), h: .Fixed(h) })
     v.describe_name(name)
     let root = ui.Id.none()
-    v.describe(ui.READ_ONLY, s.doc.text[0..s.doc.text.floor_char_boundary(std.num.min(s.doc.text.len(), SPOKEN))])
+    v.describe(ui.READ_ONLY, s.doc.words()[0..s.doc.words().floor_char_boundary(std.num.min(s.doc.words().len(), SPOKEN))])
     a.paint(mut v)
     if a.has_parts() {
         root = v.scope_id()

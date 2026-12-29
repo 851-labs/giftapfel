@@ -188,3 +188,21 @@ test "words have the I-beam, a link the hand on each of its lines, and a button 
     assert d.cursor_at(30.0, copy.bottom() + 20.0) is .Text
     assert d.cursor_at(30.0, 650.0) is .Default
 }
+
+test "an answer has its headings in capitals, and gives them back as they were written" {
+    let d = desk_of(State.answer_of("## Straße nach Köln\n\n- One\n- [Two](https://a.example)"))
+    assert d.page.view.doc.text.starts_with("STRAßE NACH KÖLN\n")
+    d.say(.SelectAll)
+    assert d.page.view.selected() == "Straße nach Köln\nOne\nTwo"
+    d.say(.Copy(.Markdown))
+    d.redraw()
+    assert d.scene.clipboard == "## Straße nach Köln\n\n- One\n- [Two](https://a.example)"
+}
+test "an answer that goes on keeps what is selected, and its new words come one after the other" {
+    let d = desk_of(State.answer_of("One **two** three"))
+    d.page.view.selection = .Some(Selection.press(d.page.view.doc.text, Pos { row: 0, at: 5 }, 2))
+    d.page.view.write("One **two** three four five.\n\n```\nlet", d.scene.now_ns)
+    d.redraw()
+    assert d.page.view.selected() == "two"
+    assert d.page.view.births.len() > 2 && d.page.view.births[0].at == 0
+}

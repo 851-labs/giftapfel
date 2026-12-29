@@ -9,7 +9,7 @@ namespace kit.markdown
 pub fn Doc.copied(d: Doc, from: u64, to: u64, kind: CopyKind) -> str {
     let end = std.num.min(to, d.text.len())
     if from >= end { return "" }
-    if kind is .Words { return d.text[from..end].clone() }
+    if kind is .Words { return d.words()[from..end].clone() }
     d.as_markdown(from.to_u32(), end.to_u32())
 }
 
@@ -91,7 +91,7 @@ priv fn push_lines(mut out: str, words: str, start: str, rest: str) {
 /// The part of piece `p` in bytes `from..to`.
 priv fn Doc.taken(d: Doc, p: Piece, from: u32, to: u32) -> view str {
     let (a, b) = (std.num.max(p.start, from), std.num.min(p.end, to))
-    if a >= b { "" } else { d.text[a.to_u64()..b.to_u64()] }
+    if a >= b { "" } else { d.words()[a.to_u64()..b.to_u64()] }
 }
 
 priv fn Doc.code_source(d: Doc, b: Block, language: str, from: u32, to: u32, alone: bool) -> str {
@@ -169,7 +169,7 @@ priv fn Doc.inline_source(d: Doc, p: Piece, b: Block, from: u32, to: u32) -> str
             w.out.push("[^$note]")
             continue
         }
-        let words = d.text[a.to_u64()..z.to_u64()].clone().replace(ICON_ROOM, "")
+        let words = d.words()[a.to_u64()..z.to_u64()].clone().replace(ICON_ROOM, "")
         let face = span.font.face
         // Headings are strong by themselves.
         let strong = b.heading == 0 && (face == ui.FACE_SEMIBOLD || face == ui.FACE_BOLD_ITALIC)
