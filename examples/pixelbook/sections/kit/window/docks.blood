@@ -105,7 +105,7 @@ priv fn text_of(id: str) -> str {
 /// Has the code of a file ready for its tab.
 priv fn State.read(mut s: State, id: str) {
     if s.files.any({ f => f.id == id }) { return }
-    s.files.push(File { id: id.clone(), code: ui.TextArea.of(text_of(id)) })
+    s.files.push(File { id: id.clone(), code: ui.TextArea { anchor: 0, head: 0, ..ui.TextArea.of(text_of(id)) } })
 }
 
 /// What is in the side panels, and what stays in the middle.
