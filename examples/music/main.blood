@@ -14,7 +14,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         }
         { mut v, l, r => toolbar(s, frame.scroll, l, r, mut v) }, { mut v, w => side(s, w, mut v) })
     full(s, mut v)
-    kit.drawn_menu(mut v, "menu", s.menu, s.menu_shown().nodes(), kit.DrawnMenu { top: 0.0 }, palette(mut v)) { m => .Menu(m) }
+    kit.drawn_menu(mut v, "menu", s.menu, s.menu_shown().nodes(), kit.DrawnMenu {}, palette(mut v)) { m => .Menu(m) }
     v.end(move all)
     v.key(.Space, ui.Mods {}, .PlayOrPause)
     v.key(.Right, ui.Mods { cmd: true }, .Next)
