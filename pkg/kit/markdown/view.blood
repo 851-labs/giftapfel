@@ -43,8 +43,8 @@ pub enum Msg {
     Extend(Selection)
     Slide { code: u64, by: f32, most: f32 }
     Act(Act)
-    /// A right click, on a link or beside one.
-    Menu { at: u32, link: Option<u32> }
+    /// A right click at `x` and `y` of the node `id`, on a link or beside one.
+    Menu { at: u32, link: Option<u32>, id: ui.Id, x: f32, y: f32 }
     CopyLink(str)
     Copy(CopyKind)
     SelectAll
@@ -53,7 +53,11 @@ pub enum Msg {
 }
 
 /// What the owner has to open.
-@derive(Eq, Show) pub enum Ask { Open(str), File(str), Picture(str) }
+@derive(Eq, Show) pub enum Ask {
+    Open(str), File(str), Picture(str)
+    /// `State.menu(link)`, at a point of the node `id`. Draw it with `kit.drawn_menu`, and give `on` what was chosen.
+    Menu { link: Option<u32>, id: ui.Id, x: f32, y: f32 }
+}
 
 /// Markdown. Its links open pages of the web.
 pub fn State.new(markdown: str) -> State { State.with(markdown, Assets {}) }
@@ -105,7 +109,7 @@ priv fn State.taken(s: State, kind: CopyKind) -> str {
     let (a, b) = chosen.bytes(0) ?? return ""
     s.doc.copied(a.to_u64(), b.to_u64(), kind)
 }
-/// Copies and selects by itself. Says when a link or an image should open.
+/// Copies and selects by itself. Says when a link, an image or the menu should open.
 pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<Ask> {
     match move msg {
         .Press { at, clicks, extend, x, y } => {
@@ -118,7 +122,8 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
             if s.selection is .Some(chosen) { s.selection = .Some(chosen.drag(s.doc.text, Pos { row: 0, at })) }
         }
         .Release { link, root } => {
-            let click = !s.drags
+            // The right button opens the menu, and letting go of it follows no link.
+            let click = s.pressed is .Some(_) && !s.drags
             s.drop()
             if click && link is .Some(i) && i.to_u64() < s.doc.links.len() {
                 let to = s.doc.links[i.to_u64()].clone()
@@ -145,11 +150,11 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<A
         }
         .Act(.Follow { to, me }) => return s.follow(to, me, mut cmds)
         .Act(.Tip(m)) => s.tips.on(move m, mut cmds) { move m => .Act(.Tip(move m)) }
-        .Menu { at, link } => {
+        .Menu { at, link, id, x, y } => {
             // A right click outside the selection takes the word under it.
             let kept = s.selection is .Some(chosen) && chosen.has(Pos { row: 0, at })
             if !kept { s.press(at, 2, false) }
-            cmds.context_menu(s.menu(link))
+            return .Some(.Menu { link, id, x, y })
         }
         .CopyLink(to) => cmds.copy_text(move to)
         .Copy(kind) => {
@@ -187,8 +192,8 @@ priv fn State.follow(s: State, link: str, me: ui.Id, mut cmds: ui.Cmds<Msg>) -> 
         .None => .None
     }
 }
-/// The menu over the text. macOS draws it.
-priv fn State.menu(s: State, link: Option<u32>) -> ui.Menu<Msg> {
+/// The menu over the text, for a right click on `link` or beside one.
+pub fn State.menu(s: State, link: Option<u32>) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
     if link is .Some(i) && i.to_u64() < s.doc.links.len() && s.doc.note_at(s.doc.links[i.to_u64()]) == 0 {
         let to = s.doc.links[i.to_u64()].clone()
@@ -265,7 +270,8 @@ pub fn State.draw_seen(s: State, p: kit.Palette, mut v: ui.View<Msg>, name: str,
     }
     v.end(move box)
     let (on, keys) = s.asked(mut v, laid, h)
-    v.on_input { move e => s.answer(e, on, keys, root) }
+    let me = v.scope_id().child("text")
+    v.on_input { move e => s.answer(e, on, keys, me, root) }
     v.always_tab()
     // A selection can start beside the words.
     if s.drags { v.cursor(.Text) }
@@ -306,7 +312,7 @@ priv fn State.asked(s: State, mut v: ui.View<Msg>, laid: Laid, h: f32) -> (Optio
     (.Some(laid.touch(mut v, s.doc, body, line, e.x, y)), .None)
 }
 priv fn State.answer(
-    s: State, e: ui.InputEvent, on: Option<Touch>, keys: Option<Selection>, root: ui.Id,
+    s: State, e: ui.InputEvent, on: Option<Touch>, keys: Option<Selection>, me: ui.Id, root: ui.Id,
 ) -> ui.Reply<Msg> {
     let over: Over = if on is .Some(t) { t.over } else { .Nothing }
     let link: Option<u32> = if over is .Link(i) { .Some(i) } else { .None }
@@ -320,7 +326,7 @@ priv fn State.answer(
         }
         .Down { button, clicks } => {
             let .Some(t) = on else { return .Pass }
-            if kit.opens_menu(button, e.mods) { return .Menu(.Menu { at: t.at, link }) }
+            if kit.opens_menu(button, e.mods) { return .Send(.Menu { at: t.at, link, id: me, x: e.x, y: e.y }) }
             if !(button is .Left) { return .Pass }
             .Send(.Press { at: t.at, clicks, extend: e.mods.shift, x: e.x, y: e.y })
         }

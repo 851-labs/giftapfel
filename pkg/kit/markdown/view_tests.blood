@@ -206,3 +206,12 @@ test "an answer that goes on keeps what is selected, and its new words come one 
     assert d.page.view.selected() == "two"
     assert d.page.view.births.len() > 2 && d.page.view.births[0].at == 0
 }
+test "a right click takes the word under it and asks for the menu there" {
+    let d = desk_of(State.new("Some words and [a page](https://example.com/a)"))
+    d.right_click_at(50.0, 10.0)
+    assert d.page.view.selected() == "words"
+    assert d.page.asked == .Some(Ask.Menu { link: .None, id: ui.key("text"), x: 50.0, y: 10.0 })
+    d.say(.Release { link: .Some(0), root: ui.Id.none() })
+    assert d.page.asked is .Some(.Menu { .. })
+    assert d.page.view.menu(.None).nodes().len() == 3 && d.page.view.menu(.Some(0)).nodes().len() == 6
+}
