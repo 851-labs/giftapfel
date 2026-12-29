@@ -1,0 +1,196 @@
+/// A conversation: rows of any height, one below the other, that is read from its end.
+///
+/// Only rows in sight are measured and drawn, so a long one costs no more than a short one. While it is at its end it
+/// stays there: what is added pushes the rest up. Once a person scrolls away nothing they read moves, whatever is
+/// added below or grows above.
+///
+/// Keep a `State` for each conversation, put its messages through `on`, and draw the rows yourself:
+///
+/// ```blood
+/// chat.scroll.draw(mut v, p, kit.transcript.Page { name: "Chat", w, h, top: 60.0, bottom: 80.0 }, rows, Msg.Scroll
+///     { mut v, i => height_of(mut v, chat.notes[i], w) }
+///     { mut v, i, top => draw_note(mut v, chat.notes[i], w, top) })
+/// ```
+namespace kit.transcript
+
+pub struct State {
+    priv roll: kit.scroll.Held
+    priv known: Map<u64, Known> = Map.new()
+    /// As the last draw had them.
+    priv places: Vec<Place> = []
+    /// Somebody scrolled away from the end.
+    priv away: bool = false
+    /// What was added at the end and isn't up yet, and since when it comes.
+    priv late: f32 = 0.0
+    priv since: u64 = 0
+}
+
+pub enum Msg {
+    Roll(kit.scroll.HeldMsg)
+    /// What a draw found out.
+    Fit(Fit)
+}
+pub struct Fit {
+    known: Vec<(u64, Known)>, places: Vec<Place>
+    view: f32, all: f32
+    /// How far what is in sight moved in the page.
+    by: f32
+    /// How much was added at the end.
+    more: f32
+}
+
+/// How it is drawn: its size, and the room over the first row and under the last, where a bar and a field float.
+pub struct Page { pub name: str, pub w: f32, pub h: f32, pub top: f32 = 0.0, pub bottom: f32 = 0.0 }
+
+/// Rows this far outside are drawn too, for what reaches over their edges.
+priv const BEYOND: f32 = 60.0
+/// How long what is added takes to push the rest up.
+priv const RISE_NS: u64 = 320_000_000
+
+/// At its end.
+pub fn State.new() -> State { State { roll: kit.scroll.Held.new() } }
+/// Whether it is at its end, and so stays there.
+pub fn State.at_end(s: State) -> bool { !s.away }
+/// Whether rows went up over its top, where a bar may be. Before the first draw it says yes, since it opens at its end.
+/// `now` is `v.now_ns`.
+pub fn State.is_scrolled(s: State, now: u64) -> bool { s.roll.view == 0.0 || s.roll.at(now) > 1.0 }
+/// Goes to the end, as after a person sent something, and stays there.
+pub fn State.to_end(mut s: State, now: u64) {
+    if !s.away { return }
+    s.away = false
+    s.roll.glide(s.roll.most(), now)
+}
+
+priv fn State.lateness(s: State, now: u64) -> f32 {
+    if s.late == 0.0 || now >= s.since + RISE_NS { return 0.0 }
+    let t = if now > s.since { (now - s.since).to_f32() / RISE_NS.to_f32() } else { 0.0 }
+    s.late * (1.0 - t) * (1.0 - t) * (1.0 - t)
+}
+
+/// `now` is `cmds.now()`.
+pub fn State.on(mut s: State, move m: Msg, now: u64) {
+    match move m {
+        .Roll(m) => {
+            s.roll.on(m, now)
+            if m.is_by_person() {
+                s.away = s.roll.target() < s.roll.most() - 2.0
+                // A hand on it has it where it is.
+                if s.away { s.late = 0.0 }
+            }
+        }
+        .Fit(f) => {
+            let Fit { known, places, view, all, by, more } = move f
+            for (id, k) in move known { let _ = s.known.insert(id, k) }
+            // Rows that are gone are forgotten, now and then.
+            if s.known.len() > places.len() * 2 + 64 {
+                let there: Set<u64> = Set.new()
+                for p in places { let _ = there.insert(p.id) }
+                s.known.retain({ id, _k => there.contains(id) })
+            }
+            s.places = move places
+            s.late = s.lateness(now) + more
+            s.since = now
+            // On the way to the very top it still goes there, however tall the rows on the way turn out.
+            let to_top = by != 0.0 && s.roll.busy(now) && s.roll.unbounded_target() <= 0.0 && s.roll.at(now) > 0.0
+            s.roll.view = view
+            s.roll.all = all
+            s.roll.shift(by)
+            if to_top { s.roll.glide(0.0, now) }
+        }
+    }
+}
+
+/// What a draw works out before it draws: the rows, those in sight, and how far the page is up.
+struct Plan { places: Places, first: u64, end: u64, at: f32, by: f32, more: f32, fresh: Vec<(u64, Known)> }
+
+/// Measures what comes in sight, and says where everything is then.
+fn State.plan<Msg>(s: State, mut v: ui.View<Msg>, page: Page, rows: [Row], calm: bool, height: (mut ui.View<Msg>, u64) -> f32) -> Plan {
+    let now = v.now_ns
+    let places = Places.of(rows, s.known, page.w, page.top, page.bottom)
+    let was = s.roll.at(now)
+    let old = Places { all: s.places.clone(), top: 0.0, bottom: 0.0 }
+    let hold: Option<(u64, f32)> = if s.away { old.hold(was, page.h) } else { .None }
+    let fresh: Vec<(u64, Known)> = []
+    let more: f32 = 0.0
+    let late = if calm { 0.0 } else { s.lateness(now) }
+    let first_time = s.places.is_empty()
+    loop {
+        let most = std.num.max(0.0, places.tall() - page.h)
+        let by: f32 = if first_time { most - was } else if hold is .Some((id, below)) && places.top_of(id) is .Some(top) {
+            top + below - was
+        } else if s.away { 0.0 } else { most - s.roll.most() }
+        let at = was + by
+        if !s.away { at -= std.num.min(late + if calm { 0.0 } else { more }, most) }
+        at = ui.engine.on_pixels(at)
+        let (first, end) = places.between(at - BEYOND, at + page.h + BEYOND)
+        let grew = false
+        for i in first..end {
+            if places.all[i].exact { continue }
+            // Rows begin on whole and half points, or the text in them would be soft.
+            let h = std.f32.ceil(height(mut v, i) * 2.0) / 2.0
+            let k = Known { stamp: rows[i].stamp, w: page.w, h }
+            // What is new or says more now comes in at the end. A row that only got narrower doesn't.
+            if !first_time {
+                match s.known.lookup(rows[i].id) {
+                    .Some(k) => if k.stamp != rows[i].stamp { more += h - k.h }
+                    .None => if old.all.is_empty() || old.top_of(rows[i].id) is .None && i + 1 >= old.all.len() { more += h }
+                }
+            }
+            places.all[i].h = h
+            places.all[i].exact = true
+            fresh.push((rows[i].id, k))
+            grew = true
+        }
+        if !grew { return Plan { places: move places, first, end, at, by, more: if s.away || calm { 0.0 } else { std.num.max(0.0, more) }, fresh: move fresh } }
+        places.stack()
+    }
+}
+
+/// Draws the rows in sight in the open stack. `height` measures row `i`, `paint` draws it in a box of that height, and
+/// `send` wraps the messages for `on`. The last argument of `paint` is where the row begins in the box: only what is
+/// between 0 and the page's height from there on shows.
+@inline
+pub fn State.draw<M>(
+    s: State, mut v: ui.View<M>, p: kit.Palette, page: Page, rows: [Row], send: (move Msg) -> M from {}
+    height: (mut ui.View<M>, u64) -> f32, paint: (mut ui.View<M>, u64, f32) -> ()
+) {
+    let now = v.now_ns
+    let calm = v.look().reduce_motion
+    let plan = s.plan(mut v, page, rows, calm, height)
+    let all = plan.places.tall()
+    let changed = !plan.fresh.is_empty() || plan.places.all != s.places || s.roll.view != page.h || s.roll.all != all
+    if s.roll.busy(now) || !calm && s.lateness(now) > 0.0 { v.keep_moving() }
+
+    let box = v.open_stack("transcript", ui.Box { w: .Fixed(page.w), h: .Fixed(page.h), style: v.style(ui.Style { clip_children: true }) })
+    let (first, end) = (plan.first, plan.end)
+    let top = if first < end { plan.places.all[first].top - plan.at } else { 0.0 }
+    let list = v.open_list("rows", ui.Box { h: .Fill }, ui.ListAt { first, end, anchor: first, top, sticky: .None, count: rows.len() })
+    for i in first..end {
+        let r = plan.places.all[i]
+        let g = v.open_stack_ix(r.id, ui.Box { w: .Fixed(page.w), h: .Fixed(r.h) })
+        paint(mut v, i, r.top - plan.at)
+        v.end(move g)
+    }
+    v.end(move list)
+    v.describe_name(page.name)
+    v.on_input { move e =>
+        match s.input(e) { .Some(.Send(m)) => .Send(send(.Roll(m))), .Some(.Take) => .Take, _ => .Pass }
+    }
+    let zone = ui.Rect.new(0.0, page.top, page.w, std.num.max(0.0, page.h - page.top - page.bottom))
+    if s.roll.knob(zone, all, plan.at, now, v.scrollers_take_room) is .Some(k) {
+        s.roll.draw_knob(mut v, k, p, { (m: kit.scroll.HeldMsg) -> M => send(.Roll(m)) })
+    }
+    v.end(move box)
+    let Plan { places, by, more, fresh, .. } = move plan
+    if changed { v.tell(send(.Fit(Fit { known: move fresh, places: places.all.clone(), view: page.h, all, by, more }))) }
+}
+
+/// The wheel, and the keys that scroll a page.
+priv fn State.input(s: State, e: ui.InputEvent) -> Option<ui.Reply<kit.scroll.HeldMsg>> {
+    if e.kind is .Key { key, .. } && !e.mods.shift && !e.mods.cmd {
+        let page = std.num.max(s.roll.view - 100.0, s.roll.view / 2.0)
+        let by = match key { .PageUp => 0.0 - page, .PageDown => page, .Home => 0.0 - s.roll.all, .End => s.roll.all, _ => return .None }
+        return .Some(.Send(.Page(by)))
+    }
+    s.roll.input(e)
+}
