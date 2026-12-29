@@ -54,6 +54,8 @@ pub struct ColumnsFrame {
     /// The scroll views under both parts of the toolbar. See `list_id` and `page_id`.
     pub list: ui.Id = ui.Id.none()
     pub page: ui.Id = ui.Id.none()
+    /// Says so itself, for a list that scrolls in a way of its own, such as `kit.list`.
+    pub list_scrolled: bool = false
     /// The least room for the content.
     pub least: f32 = 380.0
     /// What the page's part of the toolbar needs. A narrower page takes the rest from the list's part, which keeps
@@ -167,7 +169,7 @@ pub fn columns<Msg: std.Clone + std.Storable>(
     v.on_input { move _ => .Pass }
     v.describe_name("Toolbar")
     let hovered = v.hover_within(bar_id.child("parts").child("list"))
-    let scrolled = v.is_scrolled(f.list)
+    let scrolled = f.list_scrolled || v.is_scrolled(f.list)
     if c.list_bar.differs(hovered, scrolled) { v.tell(send(.ListBar { hovered, scrolled })) }
     let hovered = v.hover_within(bar_id.child("parts").child("page"))
     let scrolled = v.is_scrolled(f.page)
