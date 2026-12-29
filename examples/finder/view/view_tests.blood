@@ -86,3 +86,20 @@ test "a search looks everywhere, and Escape ends it with the keyboard on the fil
     d.wait(300)
     assert !d.page.searching && d.scene.focused() == d.page.files_id()
 }
+test "a name is edited where it stands, in each view, and the menu of the keyboard is beside its file" {
+    for mode in MODES {
+        let d = desk(mode)
+        d.click("Harvest")
+        d.key(.Enter)
+        d.wait(900)
+        d.kind("Winter")
+        d.key(.Enter)
+        d.wait(900)
+        assert d.shows("Winter")
+        let one = d.page.chosen_one() ?? 0
+        assert d.page.files.all[one].name == "Winter"
+        d.key(.F(10), ui.Mods { shift: true })
+        d.redraw()
+        assert d.page.menu.is_open() && d.page.which is .Files
+    }
+}

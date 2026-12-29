@@ -14,8 +14,10 @@ fn new_table() -> layouts.table.State {
     ])
 }
 
-/// Whether files have gone under the toolbar. The list has a header there, and a search its bar.
-fn State.is_scrolled(s: State, now: u64) -> bool { s.mode is .Icons && !s.is_finding() && s.grid.above(now) > 0.0 }
+/// Whether files have gone under the toolbar. The list has a header there, a search its bar, and a gallery lies still.
+fn State.is_scrolled(s: State, now: u64) -> bool {
+    !s.is_finding() && match s.mode { .Icons => s.grid.above(now) > 0.0, .Columns => s.columns.is_scrolled(now), _ => false }
+}
 
 fn content(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let h = v.height()
@@ -23,7 +25,9 @@ fn content(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let foot = v.spring("foot", if s.path_bar { FOOT } else { 0.0 }, p.motion().fold())
     let top = giftapfel.BAR + scope
     let size = ui.Size { w, h: std.num.max(1.0, h - top - foot) }
-    kit.place(mut v, "files", ui.Rect.new(0.0, top, w, size.h)) { mut v => s.draw_files(size, p, mut v) }
+    // Without a bar of their own there, icons and columns scroll on under the toolbar.
+    let over = if scope < 0.5 && (s.mode is .Icons || s.mode is .Columns) { giftapfel.BAR } else { 0.0 }
+    kit.place(mut v, "files", ui.Rect.new(0.0, top - over, w, size.h + over)) { mut v => s.draw_files(size, over, p, mut v) }
     // They come out from under the toolbar and from below the window.
     if scope > 0.5 {
         kit.place(mut v, "scope", ui.Rect.new(0.0, giftapfel.BAR, w, scope)) { mut v => slide_out(mut v, w, scope, .End) { mut v => s.draw_scope(w, p, mut v) } }
@@ -38,16 +42,16 @@ priv fn slide_out(mut v: ui.View<Msg>, w: f32, h: f32, justify: ui.Justify, draw
 }
 priv fn rule(mut v: ui.View<Msg>, y: f32, w: f32, p: kit.Palette) { kit.fill(mut v, ui.Rect.new(0.0, y, w, 1.0), p.separator) }
 
-priv fn State.draw_files(s: State, size: ui.Size, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn State.draw_files(s: State, size: ui.Size, over: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let files: view Files = s.files
     match s.mode {
         .List => s.table.draw(s.carry, p, mut v, size, { move m => .Table(move m) }, { id, k => files.words(id, k) }) { mut v, move c =>
             files.draw_cell(mut v, c, p)
         }
-        .Icons => s.grid.draw(s.carry, p, mut v, size, { move m => .Grid(move m) }, { id => files.in_grid(id) }) { mut v, move c =>
+        .Icons => s.grid.draw(s.carry, p, mut v, size, over, { move m => .Grid(move m) }, { id => files.in_grid(id) }) { mut v, move c =>
             art(mut v, "art", files.all[node(c.id)], node(c.id), c.side, c.side)
         }
-        .Columns => s.columns.draw(s.carry, p, mut v, size, { move m => .Columns(move m) }, { id => files.in_columns(id) }) { mut v, move part =>
+        .Columns => s.columns.draw(s.carry, p, mut v, size, over, { move m => .Columns(move m) }, { id => files.in_columns(id) }) { mut v, move part =>
             match move part {
                 .Icon { id, side, .. } => icon_at(mut v, "icon", files.all[node(id)].kind, 0.0, 0.0, side)
                 .Preview { w, h } => if s.chosen_one() is .Some(i) { draw_preview(mut v, files.all[i], i, w, h, p) }
@@ -67,7 +71,7 @@ priv fn State.draw_files(s: State, size: ui.Size, p: kit.Palette, mut v: ui.View
     }
     let nothing = s.nothing()
     if nothing.is_empty() { return }
-    kit.place_styled(mut v, "nothing", ui.Rect.new(0.0, 0.0, size.w, size.h), ui.Style { blocks_input: false }) { mut v =>
+    kit.place_styled(mut v, "nothing", ui.Rect.new(0.0, over, size.w, size.h), ui.Style { blocks_input: false }) { mut v =>
         kit.empty_state(mut v, "words", kit.EmptyState { title: nothing }, p, .None, .None)
     }
 }

@@ -41,6 +41,8 @@ pub struct State {
     priv band: Option<Band> = .None
     /// When cells last changed places.
     priv moved: u64 = 0
+    /// The cells that left with that change and where they were. They fade out there.
+    priv gone: Vec<(str, ui.Rect)> = []
     /// When the grid last scrolled under the hand.
     priv crept: u64 = 0
     /// The cell under what the hand holds.
@@ -151,7 +153,12 @@ pub fn State.show(mut s: State, move ids: Vec<str>, move groups: Vec<Group> = []
     let old = std.mem.replace(mut s.ids, move ids)
     let places = std.BTreeMap.new<str, u64>()
     let follows = !s.picks.is_new() || s.grab is .Some(_) || s.edit is .Some(_) || s.pending is .Some(_)
-    if follows { for i in 0..s.ids.len() { places.insert(s.ids[i].clone(), i) } }
+    if follows || now > 0 { for i in 0..s.ids.len() { places.insert(s.ids[i].clone(), i) } }
+    let at = s.held.at(now)
+    s.gone = if now == 0 { [] } else { [
+        (old[i].clone(), s.lay.room(i)) for i in 0..old.len()
+        if !places.contains(old[i]) && s.lay.room(i).bottom() > at && s.lay.room(i).y < at + s.held.view
+    ] }
     s.picks.moved({ i => places.get_cloned(old[i]) })
     if s.pending is .Some(i) { s.pending = places.get_cloned(old[i]) }
     if s.grab is .Some(g) {
@@ -201,7 +208,7 @@ pub fn State.focus_id(s: State) -> ui.Id { s.box.child("cells") }
 /// A cell, for a menu beside it or something that flies out of it.
 pub fn State.cell_id(s: State, id: str) -> Option<ui.Id> {
     let _ = s.find(id)?
-    .Some(s.focus_id().child("all").child("cell").index(id.hash()))
+    .Some(s.focus_id().child("all").child("seat").index(id.hash()).child("cell").index(id.hash()))
 }
 /// Where something at a point of the content would go. `own` is for what came from this grid.
 fn State.target(s: State, x: f32, y: f32, own: bool, about: str -> Item) -> Option<Target> {

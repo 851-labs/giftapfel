@@ -224,6 +224,10 @@ pub fn State.chosen(s: State) -> Vec<str> {
     let c: view Column = s.columns[s.active]
     [c.ids[i].clone() for i in c.rows.picks.rows()]
 }
+/// Whether rows of some column have gone over its top.
+pub fn State.is_scrolled(s: State, now: u64) -> bool {
+    s.columns.any({ c => c.rows.count() > 0 && c.rows.top(0, now) < 0.0 })
+}
 /// What was dragged from here last.
 pub fn State.dragged(s: State) -> [str] { s.hand.all() }
 /// Chooses these in the last column that has one of them, and shows the first. The columns behind it stay only if

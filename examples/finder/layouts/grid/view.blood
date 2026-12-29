@@ -23,6 +23,8 @@ priv const FAINT: f32 = 0.5
     /// How far the content is scrolled, and how much of it shows.
     up: f32
     h: f32
+    /// How much of it lies above, under a bar.
+    over: f32
     front: bool
     /// What is chosen is in the hand.
     lifted: bool
@@ -57,12 +59,13 @@ fn State.fit(s: State, w: f32, h: f32, now: u64) -> f32 {
     std.num.clamp(l.kept(s.lay, s.held.target()), 0.0, most)
 }
 
-/// Draws the grid in the open stack. `c` is what the window's hand holds. A grid that isn't dragged from or into
+/// Draws the grid in the open stack, `over` from its top. The cells scroll on up there, under a bar that is drawn
+/// later. `c` is what the window's hand holds. A grid that isn't dragged from or into
 /// gets an empty one. `about` says what a cell is, and `picture` draws one into the open square. Both are asked
 /// only for cells in sight or close to it.
 pub fn State.draw<M: std.Clone + std.Storable>(
-    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: (move Msg) -> M from {},
-    about: str -> Item, picture: (mut ui.View<M>, move Cell) -> (),
+    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, over: f32,
+    send: (move Msg) -> M from {}, about: str -> Item, picture: (mut ui.View<M>, move Cell) -> (),
 ) {
     let now = v.now_ns
     let (w, h) = (size.w, size.h)
@@ -75,7 +78,7 @@ pub fn State.draw<M: std.Clone + std.Storable>(
     let fresh = s.relaid(w)
     let l = s.laid(fresh)
     let up = ui.engine.on_pixels(s.fit(w, h, now))
-    let target = s.hand(mut v, c, up, send, about)
+    let target = s.hand(mut v, c, over, up, send, about)
     s.wait(mut v, now, target, send)
     let aimed: Option<u64> = match target { .Some(.On(i)) => .Some(i), _ => .None }
     let font = ui.Font.sized(TEXT, p.m.type.face(ui.FACE_REGULAR))
@@ -83,15 +86,18 @@ pub fn State.draw<M: std.Clone + std.Storable>(
     let front = v.is_focused(box.child("cells")) && p.key
     let glides = s.moved > 0 && now < s.moved + GLIDE_NS
     if glides { v.keep_moving() }
-    let f = Frame { p, up, h, front, lifted, aimed, font, glides }
+    let f = Frame { p, up, h, over, front, lifted, aimed, font, glides }
 
     let all = v.open_stack("box", ui.Box {
-        w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
+        w: .Fixed(w), h: .Fixed(h + over), style: v.style(ui.Style { clip_children: true })
     })
     s.draw_cells(mut v, l, f, send, about, picture)
     v.describe_name(s.name)
     v.on_input { move e => with_send(s.on_keys(move e, now), send) }
     v.always_tab()
+    let hold = kit.open_at(mut v, "front", 0.0, over)
+    let front_box = v.open_stack("all", ui.Box { w: .Fixed(w), h: .Fixed(h) })
+    draw_pinned(mut v, l, f, send)
     s.draw_layer(mut v, up, p)
     v.on_input { move e => with_send(s.on_pointer(e, l, up, front), send) }
     v.skip_tab()
@@ -101,6 +107,8 @@ pub fn State.draw<M: std.Clone + std.Storable>(
     if s.held.knob(ui.Rect.new(0.0, 0.0, w, h), l.all, up, now, v.scrollers_take_room) is .Some(k) {
         s.held.draw_knob(mut v, k, p, { (m: kit.scroll.HeldMsg) -> M => send(.Roll(m)) })
     }
+    v.end(move front_box)
+    v.end(move hold)
     v.end(move all)
 }
 
@@ -117,12 +125,14 @@ priv fn State.draw_cells<M: std.Clone + std.Storable>(
     about: str -> Item, picture: (mut ui.View<M>, move Cell) -> (),
 ) {
     let (up, h) = (f.up, f.h)
-    let at = ui.ListAt { first: 0, end: 1, anchor: 0, top: 0.0 - up, sticky: .None, count: 1 }
+    let at = ui.ListAt { first: 0, end: 1, anchor: 0, top: f.over - up, sticky: .None, count: 1 }
     let list = v.open_list("cells", ui.Box { w: .Fill, h: .Fill }, at)
     let all = v.open_stack("all", ui.Box { w: .Fixed(l.w), h: .Fixed(std.num.max(l.all, 1.0)) })
+    let shows = 1.0 - (v.now_ns.saturating_sub(s.moved)).to_f32() / FADE_NS.to_f32()
+    if shows > 0.0 && !f.p.reduce_motion { for (id, r) in s.gone { draw_gone(mut v, l, f, id, r, shows, about(id), picture) } }
     if l.count > 0 || l.rows > 1 {
         let kept = l.pinned(up)
-        for n in l.row_at(up - BEYOND)..l.row_at(up + h + BEYOND) + 1 {
+        for n in l.row_at(up - f.over - BEYOND)..l.row_at(up + h + BEYOND) + 1 {
             let r = l.row(n)
             let g = l.spans[r.span]
             let .Some(line) = r.line else {
@@ -150,7 +160,10 @@ priv fn State.draw_cells<M: std.Clone + std.Storable>(
     v.end(move all)
     v.describe_role(.Group)
     v.end(move list)
-    if l.pinned(up) is .Some(k) {
+}
+/// The heading of the group at the top stays there.
+priv fn draw_pinned<M: std.Clone + std.Storable>(mut v: ui.View<M>, l: Layout, f: Frame, send: (move Msg) -> M from {}) {
+    if l.pinned(f.up) is .Some(k) {
         // The next one pushes it out over the top.
         let hold = v.open_col("pinned", ui.Box {
             w: .Fixed(l.w), h: .Fixed(HEADING + k.y), justify: .End, style: v.style(ui.Style { clip_children: true })
@@ -223,6 +236,22 @@ priv fn State.draw_cell<M: std.Clone>(
     v.skip_tab()
     v.keep_focus()
 }
+/// A cell that isn't there any more. It only shows.
+priv fn draw_gone<M>(
+    mut v: ui.View<M>, l: Layout, f: Frame, id: str, r: ui.Rect, shows: f32, item: Item,
+    picture: (mut ui.View<M>, move Cell) -> (),
+) {
+    let plate = l.plate()
+    kit.place_styled(mut v, "gone $id", r, ui.Style { opacity: shows, blocks_input: false }) { mut v =>
+        draw_words(mut v, l, f, item, .Plain)
+        kit.place(mut v, "picture", ui.Rect.new(plate.x + PLATE, plate.y + PLATE, ICON, ICON)) { mut v =>
+            picture(mut v, Cell { id: id.clone(), side: ICON, chosen: false, front: false })
+        }
+    }
+    v.decorative()
+}
+/// How long a cell that left takes to fade.
+priv const FADE_NS: u64 = 180_000_000
 priv const PLATE_RADIUS: f32 = 6.0
 
 @derive(Copy) enum Stand { Plain, Chosen, Aimed }
@@ -330,18 +359,22 @@ priv fn State.draw_field<M>(
 priv const FIELD_MORE: f32 = 6.0
 priv const FIELD_LEAST: f32 = 96.0
 fn State.field_id(s: State) -> ui.Id {
-    kit.field_id(s.box.child("editor").child("line").child("edit").child("at").child("name"))
+    let front = s.box.child("front").child("all")
+    kit.field_id(front.child("editor").child("line").child("edit").child("at").child("name"))
 }
 
 // What the hand and the clock do
 
 /// Where what the hand holds would go, if it is over the grid. Near an end the grid scrolls.
 priv fn State.hand<M>(
-    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, up: f32, send: (move Msg) -> M from {},
+    s: State, mut v: ui.View<M>, c: kit.reorder.Carry, over: f32, up: f32, send: (move Msg) -> M from {},
     about: str -> Item,
 ) -> Option<Target> {
-    let r = c.over(mut v, s.box)?
+    let box = c.over(mut v, s.box)?
+    let r = ui.Rect { y: box.y + over, h: box.h - over, ..box }
     let h = c.held()?
+    // Nothing lands under the bar.
+    if h.y < r.y { return .None }
     s.creep(mut v, kit.reorder.pull(h.y, r.y, r.bottom()), send)
     let to = s.target(h.x - r.x, h.y - r.y + up, h.id == s.hand.id, about)?
     c.land(mut v, send(.Land(to)))

@@ -19,13 +19,14 @@ priv const SLOW_NS: u64 = 600_000_000
 priv const FAINT: f32 = 0.5
 
 /// What the rows of a frame share.
-@derive(Copy) struct Frame { p: kit.Palette, h: f32, lifted: bool }
+@derive(Copy) struct Frame { p: kit.Palette, h: f32, over: f32, lifted: bool }
 
-/// Draws the columns in the open stack. `c` is what the window's hand holds. `about` says what a row is, by its id, and `part` draws the icon of a row, or the preview. Both are asked only for
-/// what is in sight or close to it.
+/// Draws the columns in the open stack, `over` from its top. The rows scroll on up there, under a bar that is drawn
+/// later. `c` is what the window's hand holds. `about` says what a row is, by its id, and `part` draws the icon of a
+/// row, or the preview. Both are asked only for what is in sight or close to it.
 pub fn State.draw<M: std.Clone + std.Storable>(
-    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, send: (move Msg) -> M from {},
-    about: str -> Item, part: (mut ui.View<M>, move Part) -> (),
+    s: State, c: kit.reorder.Carry, p: kit.Palette, mut v: ui.View<M>, size: ui.Size, over: f32,
+    send: (move Msg) -> M from {}, about: str -> Item, part: (mut ui.View<M>, move Part) -> (),
 ) {
     let now = v.now_ns
     let (w, h) = (size.w, size.h)
@@ -37,9 +38,9 @@ pub fn State.draw<M: std.Clone + std.Storable>(
     let front = v.is_focused(s.focus_id()) && p.key
     if front != s.front { v.tell(send(.Front(front))) }
     let box = v.scope_id().child("box")
-    let f = Frame { p, h, lifted: !s.hand.id.is_empty() && c.holds(s.hand.id) }
+    let f = Frame { p, h, over, lifted: !s.hand.id.is_empty() && c.holds(s.hand.id) }
     let all = v.open_stack("box", ui.Box {
-        w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { clip_children: true })
+        w: .Fixed(w), h: .Fixed(h + over), style: v.style(ui.Style { clip_children: true })
     })
     let at = 0.0 - x
     let target: Option<Place> = .None
@@ -50,8 +51,8 @@ pub fn State.draw<M: std.Clone + std.Storable>(
             if s.wants && i == s.active {
                 if at < w && at + one.w > 0.0 { v.tell(send(.Focus)) } else { v.keep_moving() }
             }
-            let hold = open_column(mut v, one, at, w, h)
-            let to = s.target(mut v, one, c, send, about)
+            let hold = open_column(mut v, one, at, w, h + over)
+            let to = s.target(mut v, one, c, over, send, about)
             s.draw_column(mut v, one, f, to, send, about, part)
             if move to is .Some(place) { target = .Some(move place) }
             v.end(move hold)
@@ -60,23 +61,29 @@ pub fn State.draw<M: std.Clone + std.Storable>(
     }
     if s.previews && at < w {
         let wide = std.num.max(w - std.num.max(at, 0.0), PREVIEW)
-        let hold = kit.open_at(mut v, "preview", std.num.max(at, 0.0), 0.0)
+        let hold = kit.open_at(mut v, "preview", std.num.max(at, 0.0), over)
         let g = v.open_stack("room", ui.Box { w: .Fixed(wide), h: .Fixed(h) })
         part(mut v, .Preview { w: wide, h })
         v.end(move g)
         v.end(move hold)
     }
     for i in 0..s.away.len() {
-        let hold = open_column(mut v, s.away[i], w, w, h)
+        let hold = open_column(mut v, s.away[i], w, w, h + over)
         s.draw_column(mut v, s.away[i], f, .None, send, about, part)
         v.end(move hold)
     }
+    let hold = kit.open_at(mut v, "front", 0.0, over)
+    let front = v.open_stack("all", ui.Box {
+        w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { blocks_input: false })
+    })
     s.draw_edges(mut v, p, x, size, send)
     s.draw_problem(mut v, p, x, size)
     if s.fit is .Some(key) { s.measure(mut v, p, key, send, about) }
     if s.slide.knob_across(ui.Rect.new(0.0, 0.0, w, h), s.wide(), x, now, v.scrollers_take_room) is .Some(k) {
         s.slide.draw_knob(mut v, k, p, { (m: kit.scroll.HeldMsg) -> M => send(.Slide(m)) })
     }
+    v.end(move front)
+    v.end(move hold)
     v.end(move all)
     v.describe_name(s.name)
     v.describe_role(.Group)
@@ -119,10 +126,11 @@ priv fn State.draw_column<M: std.Clone + std.Storable>(
     let edited: Option<str> = match s.edit { .Some(e) => .Some(e.id.clone()), .None => .None }
     if to is .Some(.In(_)) {
         let look = ui.Style { border_w: 2.0, border: .Some(p.accent), blocks_input: false }
-        kit.ornament(mut v, "target", ui.Rect.new(0.0, 0.0, col.w - 1.0, f.h), look) { mut _v => }
+        kit.ornament(mut v, "target", ui.Rect.new(0.0, f.over, col.w - 1.0, f.h), look) { mut _v => }
     }
     let space = kit.list.Space {
         w: col.w, h: f.h, name: s.name.clone(), keys: .Sides, wide: s.slide.most() > 0.0, typing: editing
+        over: f.over
     }
     let o = col.rows.open(mut v, p, space) { move act => send(.Rows { key: col.key(), act: move act }) }
     for i in o.first..o.end {
@@ -274,12 +282,12 @@ priv fn State.measure<M>(
 
 /// Where in this column what the hand holds would go.
 priv fn State.target<M>(
-    s: State, mut v: ui.View<M>, col: Column, c: kit.reorder.Carry, send: (move Msg) -> M from {},
+    s: State, mut v: ui.View<M>, col: Column, c: kit.reorder.Carry, over: f32, send: (move Msg) -> M from {},
     about: str -> Item,
 ) -> Option<Place> from {} {
     let held = match c.held() { .Some(h) => h.id.clone(), .None => return .None }
     let own = held == s.hand.id
-    if col.rows.held_over(mut v, c) is .Some((y, creep)) {
+    if col.rows.held_over(mut v, c, over) is .Some((y, creep)) {
         if creep is .Some(.Creep { pull, now }) {
             v.tell(send(.Rows { key: col.key(), act: .Creep { pull, now } }))
         }
