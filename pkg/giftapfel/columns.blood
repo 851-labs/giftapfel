@@ -60,6 +60,8 @@ pub struct ColumnsFrame {
     /// `list_bar_least` after the start of its title.
     pub page_bar_least: f32 = 0.0
     pub list_bar_least: f32 = 180.0
+    /// The size of a window in a window, such as an example. It doesn't move the real one, and has no buttons.
+    pub inside: Option<(f32, f32)> = .None
 }
 
 /// The id of the scroll view `name` that `list` declares first.
@@ -78,7 +80,7 @@ pub fn columns<Msg: std.Clone + std.Storable>(
     side: |mut ui.View<Msg>, f32| -> (), list: |mut ui.View<Msg>, f32| -> (), page: |mut ui.View<Msg>, f32| -> ()
     list_bar: |mut ui.View<Msg>, f32, f32| -> (), page_bar: |mut ui.View<Msg>, f32| -> ()
 ) {
-    let (vw, look, now) = (v.width(), v.look(), v.now_ns)
+    let (vw, look, now) = (frame_w(mut v, f.inside), v.look(), v.now_ns)
     let pal = palette(mut v)
     let calm = pal.reduce_motion
     if (c.chrome.slide.busy(now) && !calm) || c.chrome.bar.busy(now) || c.list_bar.busy(now) { v.keep_moving() }
@@ -87,11 +89,12 @@ pub fn columns<Msg: std.Clone + std.Storable>(
     let page_w = std.num.max(1.0, vw - left - list_w - COLUMN_LINE)
     let clip = v.style(ui.Style { clip_children: true })
     let ground = v.style(ui.Style { bg: .Some(pal.content) })
-    let all = v.open_stack("columns", ui.Box { h: .Fill })
+    let around = frame_box(mut v, f.inside)
+    let all = v.open_stack("columns", around)
     let g = v.open_row("window", ui.Box { h: .Fill })
     if left > 0.0 {
         let s = v.open_stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip })
-        v.material("material", .Sidebar, ui.CornerRadii {})
+        side_material(mut v, f.inside, .Sidebar)
         // A closing pane slides out whole.
         let whole = std.num.max(left, c.chrome.side.w)
         let r = v.open_row("slide", ui.Box { h: .Fill, justify: .End })
@@ -123,20 +126,23 @@ pub fn columns<Msg: std.Clone + std.Storable>(
 
     // The toolbar, a part for each pane, so that each knows of its own pointer.
     let over = v.style(ui.Style { blocks_input: false })
+    let moves = f.inside is .None
     let bar_id = v.scope_id().child("bar")
     let t = v.open_stack("bar", ui.Box { h: .Fixed(BAR) })
     v.rect("ground", ui.Box { h: .Fill })
     v.on_input { move e => if e.kind is .Wheel { .. } { .Take } else { .Pass } }
-    v.moves_window()
+    if moves { v.moves_window() }
+    v.skip_tab()
+    v.decorative()
     let parts = v.open_row("parts", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
     v.rect("side", ui.Box { w: .Fixed(left), h: .Fill })
-    v.moves_window()
-    let toggle = toggle_x(left)
+    if moves { v.moves_window() }
+    let toggle = toggle_x(left, if moves { LIGHTS } else { TOGGLE_END })
     let lead = std.num.max(TITLE_LEAD, toggle + GLASS + 20.0 - left)
     let part = bar_split(list_w, page_w, lead, f)
     let p = v.open_stack("list", ui.Box { w: .Fixed(part + COLUMN_LINE), h: .Fill })
     v.rect("ground", ui.Box { h: .Fill })
-    v.moves_window()
+    if moves { v.moves_window() }
     let on = v.open_stack("on", ui.Box { h: .Fill, style: over })
     list_bar(mut v, lead, part)
     v.end(move on)
@@ -148,7 +154,7 @@ pub fn columns<Msg: std.Clone + std.Storable>(
     let page_bar_w = page_w + list_w - part
     let p = v.open_stack("page", ui.Box { w: .Fixed(page_bar_w), h: .Fill })
     v.rect("ground", ui.Box { h: .Fill })
-    v.moves_window()
+    if moves { v.moves_window() }
     let on = v.open_stack("on", ui.Box { h: .Fill, style: over })
     page_bar(mut v, page_bar_w)
     v.end(move on)
@@ -196,5 +202,6 @@ fn bar_split(list_w: f32, page_w: f32, lead: f32, f: ColumnsFrame) -> f32 {
     list_w - std.num.min(gives, std.num.max(0.0, f.page_bar_least - page_w))
 }
 
-/// Where the button that hides the sidebar is: at the sidebar's end, and beside the window's buttons without one.
-fn toggle_x(left: f32) -> f32 { std.num.max(LIGHTS, left - GLASS - TOGGLE_END) }
+/// Where the button that hides the sidebar is: at the sidebar's end, and beside the window's buttons, which end at `lights`,
+/// without one.
+fn toggle_x(left: f32, lights: f32) -> f32 { std.num.max(lights, left - GLASS - TOGGLE_END) }

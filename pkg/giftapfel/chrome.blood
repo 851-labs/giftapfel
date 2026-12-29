@@ -121,13 +121,22 @@ pub fn content_id<Msg>(v: ui.View<Msg>, name: str) -> ui.Id {
     v.scope_id().child("chrome").child("window").child("middle").child("content").child(name)
 }
 
-priv fn Frame.width<Msg>(f: Frame, mut v: ui.View<Msg>) -> f32 { match f.inside { .Some((w, _)) => w, .None => v.width() } }
+/// How wide a window is: this one, or one of the size `inside` in it.
+fn frame_w<Msg>(mut v: ui.View<Msg>, inside: Option<(f32, f32)>) -> f32 { match inside { .Some((w, _)) => w, .None => v.width() } }
 /// The corners of a window in a window.
 pub const INSIDE_CORNER: f32 = 12.0
 
-priv fn side_material<Msg>(mut v: ui.View<Msg>, f: Frame, m: ui.Material) {
+/// The box around such a window.
+fn frame_box<Msg>(mut v: ui.View<Msg>, inside: Option<(f32, f32)>) -> ui.Box {
+    match inside {
+        .Some((w, h)) => ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: INSIDE_CORNER, squircle: true, clip_children: true }) }
+        .None => ui.Box { h: .Fill }
+    }
+}
+
+fn side_material<Msg>(mut v: ui.View<Msg>, inside: Option<(f32, f32)>, m: ui.Material) {
     let lead = m is .Sidebar
-    let r: f32 = if f.inside is .None { 0.0 } else { INSIDE_CORNER }
+    let r: f32 = if inside is .None { 0.0 } else { INSIDE_CORNER }
     let (l, r): (f32, f32) = if lead { (r, 0.0) } else { (0.0, r) }
     v.material("material", m, ui.CornerRadii { tl: l, tr: r, br: r, bl: l })
 }
@@ -138,7 +147,7 @@ pub fn window<Msg>(
     side: |mut ui.View<Msg>, f32| -> (), content: |mut ui.View<Msg>, f32| -> ()
     bar: |mut ui.View<Msg>, f32, f32| -> (), inspector: |mut ui.View<Msg>, f32| -> ()
 ) {
-    let (vw, now) = (f.width(mut v), v.now_ns)
+    let (vw, now) = (frame_w(mut v, f.inside), v.now_ns)
     let p = palette(mut v)
     let calm = p.reduce_motion || f.calm
     if (c.slide.busy(now) && !calm) || c.bar.busy(now) { v.keep_moving() }
@@ -146,15 +155,12 @@ pub fn window<Msg>(
     let (left, right) = c.fit(at, vw - f.least)
     let mid = std.num.max(1.0, vw - left - right)
     let clip = v.style(ui.Style { clip_children: true })
-    let around = match f.inside {
-        .Some((w, h)) => ui.Box { w: .Fixed(w), h: .Fixed(h), style: v.style(ui.Style { radius: INSIDE_CORNER, squircle: true, clip_children: true }) }
-        .None => ui.Box { h: .Fill }
-    }
+    let around = frame_box(mut v, f.inside)
     let all = v.open_stack("chrome", around)
     let g = v.open_row("window", ui.Box { h: .Fill })
     if left > 0.0 {
         let s = v.open_stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip })
-        side_material(mut v, f, .Sidebar)
+        side_material(mut v, f.inside, .Sidebar)
         // A closing pane slides out whole. One in a narrow window is only as wide as fits.
         let whole = content_w(left, c.side.w, vw - f.least, c.side_size.min)
         let r = v.open_row("slide", ui.Box { h: .Fill, justify: .End })
@@ -177,7 +183,7 @@ pub fn window<Msg>(
     v.describe_name("Content")
     if right > 0.0 {
         let s = v.open_stack("inspector", ui.Box { w: .Fixed(right), h: .Fill, style: clip })
-        side_material(mut v, f, .Inspector)
+        side_material(mut v, f.inside, .Inspector)
         let whole = content_w(right, c.inspector.w, vw - left - f.least, c.inspector_size.min)
         let b = v.open_stack("content", ui.Box { w: .Fixed(whole), h: .Fill })
         inspector(mut v, whole)
@@ -211,7 +217,7 @@ pub fn window<Msg>(
 }
 
 priv fn grips<Msg>(mut v: ui.View<Msg>, c: Chrome, f: Frame, left: f32, right: f32, p: kit.Palette, send: fn(ChromeMsg) -> Msg) {
-    let vw = f.width(mut v)
+    let vw = frame_w(mut v, f.inside)
     if left > 0.0 {
         let most = std.num.max(c.side_size.min, std.num.min(c.side_size.max, vw - right - f.least))
         let e = v.open_row("side edge", ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max(0.0, left - kit.panes.GRIP / 2.0) } })

@@ -31,8 +31,8 @@ test "each part of the toolbar shows only what its own pane scrolls under it" {
 }
 
 test "the sidebar's button stays right of the window's buttons" {
-    assert(toggle_x(220.0) == 176.0)
-    assert(toggle_x(0.0) == LIGHTS)
+    assert(toggle_x(220.0, LIGHTS) == 176.0)
+    assert(toggle_x(0.0, LIGHTS) == LIGHTS)
 }
 
 test "a narrow page takes room for its toolbar from the list's part" {
