@@ -19,6 +19,8 @@ pub struct Area {
     pub prompt: str = ""
     /// What is wrong with the text. It colors the edge, and VoiceOver says it.
     pub problem: str = ""
+    /// Another type than the theme's.
+    pub font: Option<ui.Font> = .None
     pub use: Use = Use {}
 }
 
@@ -31,8 +33,9 @@ pub fn area_id(at: ui.Id) -> ui.Id { at.child("place").child("at").child("text")
 
 /// Return starts a new line, and Tab goes on to the next field.
 pub fn text_area(mut v: ui.View<ui.AreaMsg>, key: str, label: str, text: ui.TextArea, o: Area, p: Palette) {
+    let font = o.font ?? p.font(.Body)
     let look = ui.AreaLook {
-        font: p.font(.Body), line_h: p.line(.Body), color: p.words(o.use.enabled), caret: p.accent, bar: p.ink(0.4)
+        font, line_h: line_of(font.size_pt), color: p.words(o.use.enabled), caret: p.accent, bar: p.ink(0.4)
         selection: p.text_selection, behind: p.text_selection_quiet, front: p.key, tabs_on: true
         label: if o.problem.is_empty() { label.clone() } else { "$label\n${o.problem}" }, hint: o.prompt.clone()
     }
@@ -48,7 +51,7 @@ pub fn text_area(mut v: ui.View<ui.AreaMsg>, key: str, label: str, text: ui.Text
         field_problem(mut v, o.problem, o.w, h, p)
         let inside = ui.Rect.new(AREA_PAD, AREA_PAD, o.w - AREA_PAD * 2.0, h - around)
         if text.shown().is_empty() {
-            place_named_text(mut v, "prompt", o.prompt, inside, p.font(.Body), p.secondary)
+            place_named_text(mut v, "prompt", o.prompt, inside, font, p.secondary)
         }
         place_styled(mut v, "place", inside, ui.Style { clip_children: true }) { mut v =>
             if o.use.enabled {
