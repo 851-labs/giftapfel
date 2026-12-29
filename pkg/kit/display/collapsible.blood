@@ -10,6 +10,8 @@ pub struct Collapsible {
     pub use: Use = Use {}
 }
 
+/// The arrow stands this far in. Put a collapsible so much further out to line its arrow up with other words.
+pub const FOLD_LEAD: f32 = SPACE_S + 5.0
 priv const FOLD_HEAD: f32 = 32.0
 priv const FOLD_CHEVRON: f32 = 16.0
 priv const FOLD_SYMBOL: f32 = 20.0
