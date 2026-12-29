@@ -134,10 +134,14 @@ priv fn fade<Msg>(mut v: ui.View<Msg>, p: kit.Palette, spec: Spec, end: bool, ri
 /// How far something scrolls under a bar until its edge shows all of itself.
 pub const SOFT: f32 = 16.0
 /// The soft edge under a bar `h` tall, for a list that scrolls itself and has `above` points out of sight there.
-/// What is on the bar has to be on the overlay, as in an `area`.
-pub fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette) {
+/// What is on the bar has to be on the overlay, as in an `area`. `line` ends it with the hairline. Otherwise it fades out.
+pub fn over<Msg>(mut v: ui.View<Msg>, key: str, h: f32, above: f32, p: kit.Palette, line: bool = true) {
     let shown = std.f32.smoothstep(0.0, SOFT, above)
     if shown <= 0.0 { return }
+    if !line {
+        soft_edge(mut v, key, h, under_page_bar(p, .Top, fade_of(h)), true, shown)
+        return
+    }
     edge(mut v, key, h, under_page_bar(p, .Top), p, true, shown)
 }
 /// The same on the material of a pane, which keeps its own color. `line` ends it with the hairline.
