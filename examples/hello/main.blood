@@ -50,7 +50,8 @@ fn State.new() -> State {
 /// Hands both lists their rows. What changed since the last time moves.
 fn State.show(mut s: State, now: u64) {
     s.show_places(now)
-    s.show_apples(now)
+    let chosen = s.apples.selected().map({ move id => id.to_owned() })
+    s.show_apples(now, move chosen)
 }
 priv fn State.show_places(mut s: State, now: u64) {
     let rows: Vec<kit.navigation.Item> = []
@@ -71,7 +72,7 @@ priv fn State.show_places(mut s: State, now: u64) {
     s.places.apply(move rows, .Some(PLACES[s.place].name.clone()), .None, now)
 }
 /// The apples of the chosen place.
-priv fn State.show_apples(mut s: State, now: u64) {
+priv fn State.show_apples(mut s: State, now: u64, move chosen: Option<str>) {
     let place = PLACES[s.place].name
     let rows: Vec<kit.navigation.Item> = []
     for i in 1..PLACES[s.place].count + 1 {
@@ -83,7 +84,6 @@ priv fn State.show_apples(mut s: State, now: u64) {
             ..kit.navigation.Item.new(id, "Apple $i", .Custom { name: "apple.logo", width: 14.0 })
         })
     }
-    let chosen = s.apples.selected().map({ move id => id.to_owned() })
     s.apples.apply(move rows, move chosen, .None, now)
 }
 fn apples(n: u64) -> str { if n == 1 { "1 apple" } else { "$n apples" } }
@@ -123,8 +123,13 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Ask => if s.apples.selected() is .Some(_) { s.asks.open() }
         .Answer(m) => if s.asks.on(m, mut c) is .Some(.Confirm) && s.apples.selected() is .Some(id) {
+            let rows = s.apples.items()
+            let i = rows.find_index({ row => row.id == id }) ?? 0
+            // The next one is chosen, or the one before the last.
+            let next: Option<str> = if i + 1 < rows.len() { .Some(rows[i + 1].id.clone()) } else if i > 0 { .Some(rows[i - 1].id.clone()) } else { .None }
             s.eaten.push(id.to_owned())
-            s.show(now)
+            s.show_places(now)
+            s.show_apples(now, move next)
         }
         .PutBack => {
             s.eaten = []

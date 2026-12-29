@@ -22,6 +22,8 @@ test "an apple that is eaten leaves both lists, and comes back" {
     d.key(.Enter)
     d.wait(400)
     assert !d.shows("Apple 2") && d.shows("8 apples") && d.shows("1 apple")
+    // The next one is chosen, so it can be eaten at once.
+    assert d.page.s.apples.selected() == .Some("Kitchen 3")
     d.click("Put Back")
     d.wait(400)
     assert d.shows("Apple 2") && d.shows("9 apples") && d.shows("0 apples")
