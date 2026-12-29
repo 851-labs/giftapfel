@@ -154,7 +154,7 @@ pub fn window<Msg>(
 ) {
     let (vw, now) = (frame_w(mut v, f.inside), v.now_ns)
     let p = palette(mut v)
-    let calm = p.reduce_motion || f.calm
+    let calm = p.reduce_motion || f.calm || !(v.springs.pref is .Full)
     if (c.slide.busy(now) && !calm) || c.bar.busy(now) { v.keep_moving() }
     let at = if calm { c.slide.target() } else { c.slide.at(now) }
     let (left, right) = c.fit(at, vw - f.least)
