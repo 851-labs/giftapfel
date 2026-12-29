@@ -1,0 +1,114 @@
+/// What every message to the app does.
+namespace siri
+
+/// How long until an answer begins, and between its words.
+priv const THINKS: i64 = 700
+priv const WORD: i64 = 32
+
+fn State.talk(s: State, id: u64) -> Option<u64> {
+    for i in 0..s.talks.len() { if s.talks[i].id == id { return .Some(i) } }
+    .None
+}
+/// Where a turn is: its conversation and its place in it.
+fn State.turn(s: State, id: u64) -> Option<(u64, u64)> {
+    for i in 0..s.talks.len() { for k in 0..s.talks[i].turns.len() { if s.talks[i].turns[k].id == id { return .Some((i, k)) } } }
+    .None
+}
+priv fn State.fresh(mut s: State) -> u64 {
+    s.next += 1
+    s.next
+}
+
+/// Opens an empty conversation. One is enough.
+priv fn State.start(mut s: State) {
+    for t in s.talks { if t.turns.is_empty() { s.open = t.id; return } }
+    let id = s.fresh()
+    let month = if s.talks.is_empty() { NOW } else { s.talks[0].month.clone() }
+    let _ = try { s.talks.insert(0, Talk.new(id, "New Conversation", month))? } catch { _ => () }
+    s.open = id
+}
+
+/// Asks in the open conversation, which shows its end.
+fn State.ask(mut s: State, words: str, mut c: ui.Cmds<Msg>) {
+    let i = s.at()
+    let (whole, sources) = answer_to(words, s.answered)
+    s.answered += 1
+    let turn = s.fresh()
+    if s.talks[i].turns.is_empty() { s.talks[i].title = title_of(words) }
+    s.talks[i].turns.push(Turn { id: turn, ask: words.clone(), whole: move whole, out: 0, answer: kit.markdown.State.answer_of(""), sources: move sources })
+    s.talks[i].scroll.to_end(c.now())
+    c.after(std.time.millis(THINKS), .Word { talk: s.talks[i].id, turn })
+}
+
+priv fn State.tell(mut s: State, title: str, words: str) {
+    s.says = Notice { title: title.clone(), words: words.clone() }
+    s.alert.open()
+}
+
+fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let now = c.now()
+    match move m {
+        .Chrome(m) => s.chrome.on(m, now)
+        .Pick(id) => s.open = id
+        .Delete(id) => {
+            let was = s.talk(id) ?? return c
+            s.talks.retain({ t => t.id != id })
+            if s.talks.is_empty() { s.start() } else if s.open == id { s.open = s.talks[std.num.min(was, s.talks.len() - 1)].id }
+        }
+        .New => {
+            s.start()
+            c.focus(draft_id())
+        }
+        .Scroll(m) => {
+            let i = s.at()
+            s.talks[i].scroll.on(move m, now)
+        }
+        .Answer(id, m) => {
+            let .Some((i, k)) = s.turn(id) else { return c }
+            // One text at a time has a selection.
+            if m is .Press { .. } | .SelectAll | .Menu { .. } { for x in 0..s.talks[i].turns.len() { if x != k { s.talks[i].turns[x].answer.clear() } } }
+            // Code that wraps is taller.
+            if m is .Act(.Wrap(_)) { s.talks[i].turns[k].stamp += 1 }
+            let ask = c.scope({ (move m: kit.markdown.Msg) -> Msg => .Answer(id, move m) }) { mut c => s.talks[i].turns[k].answer.on(move m, mut c) }
+            match ask {
+                .Some(.Open(page)) => return on(mut s, .Page(page.clone()), move c)
+                .Some(.Menu { link, id: at, x, y }) => return on(mut s, .Menu(.Answer { turn: id, link }, .OpenAt { id: at, x, y }), move c)
+                _ => {}
+            }
+        }
+        .Word { talk, turn } => {
+            let .Some((i, k)) = s.turn(turn) else { return c }
+            let out = next_word(s.talks[i].turns[k].whole, s.talks[i].turns[k].out)
+            let words = s.talks[i].turns[k].whole[0..out].clone()
+            s.talks[i].turns[k].out = out
+            s.talks[i].turns[k].stamp += 1
+            s.talks[i].turns[k].answer.write(words, now)
+            if s.talks[i].turns[k].is_done() { s.talks[i].sum_up() } else { c.after(std.time.millis(WORD), .Word { talk, turn }) }
+        }
+        .Draft(m) => {
+            let out = c.scope(Msg.Draft) { mut c => s.draft.on(move m, mut c) }
+            if out is .Submit {
+                let words = s.draft.shown().trim().clone()
+                if !words.is_empty() {
+                    s.draft.reset("")
+                    s.ask(words, mut c)
+                }
+            }
+        }
+        .Write => c.focus(draft_id())
+        .Ask(words) => s.ask(words, mut c)
+        .Copy(words) => c.copy_text(move words)
+        .Menu(which, m) => if s.on_menu(which, m, mut c) is .Some(chosen) { return on(mut s, chosen, move c) }
+        .Alert(m) => { let _ = s.alert.on(m, mut c) }
+        .Microphone => s.tell("This copy doesn’t listen", "It never uses the microphone. Write your question in the field.")
+        .Show(only) => s.only = only
+        .Page(page) => s.tell("This page is made up", "Nothing was opened. A real app would go to $page.")
+        .Find(on) => {
+            s.finding = on
+            s.search = ""
+            c.focus(if on { search_id() } else { draft_id() })
+        }
+        .Search(words) => s.search = move words
+    }
+    c
+}

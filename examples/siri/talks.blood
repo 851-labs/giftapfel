@@ -1,0 +1,79 @@
+/// The conversations: what was asked, what was answered, and how much of an answer is out.
+namespace siri
+
+/// A page that an answer is said to come from. Nobody has written it.
+struct Source { name: str, title: str }
+
+/// A question and its answer.
+struct Turn {
+    /// No other turn has it, in any conversation.
+    id: u64
+    ask: str
+    /// All of the answer as Markdown, and how many bytes of it are out.
+    whole: str
+    out: u64
+    answer: kit.markdown.State
+    sources: Vec<Source> = []
+    /// Another number whenever the answer may have another height.
+    stamp: u64 = 0
+}
+/// A turn that was answered long ago.
+fn Turn.done(id: u64, ask: str, whole: str, move sources: Vec<Source>) -> Turn {
+    Turn { id, ask: ask.clone(), whole: whole.clone(), out: whole.len(), answer: kit.markdown.State.answer_of(whole), sources: move sources }
+}
+fn Turn.is_done(t: Turn) -> bool { t.out == t.whole.len() }
+
+/// How many bytes are out once the next word is, with the spaces after it.
+fn next_word(whole: str, out: u64) -> u64 {
+    let b: [u8] = whole
+    let i = out
+    while i < b.len() && b[i] != ' ' && b[i] != '\n' { i += 1 }
+    while i < b.len() && (b[i] == ' ' || b[i] == '\n') { i += 1 }
+    i
+}
+
+/// The small picture of a conversation: a symbol on a color.
+struct Sign { symbol: str, top: u32, bottom: u32 }
+
+struct Talk {
+    id: u64
+    title: str
+    month: str
+    /// How the last answer begins.
+    preview: str = ""
+    sign: Option<Sign> = .None
+    turns: Vec<Turn> = []
+    scroll: kit.transcript.State
+}
+fn Talk.new(id: u64, title: str, month: str) -> Talk {
+    Talk { id, title: title.clone(), month: month.clone(), scroll: kit.transcript.State.new() }
+}
+fn Talk.has_code(t: Talk) -> bool { t.turns.any({ x => x.whole.contains("```") }) }
+/// Takes the preview from the last answer.
+fn Talk.sum_up(mut t: Talk) {
+    if t.turns.is_empty() { return }
+    let words = t.turns[t.turns.len() - 1].answer.words()
+    t.preview = words[0..words.floor_char_boundary(std.num.min(words.len(), 200))].clone().replace("\n", " ").replace("\t", " ")
+}
+/// Whether it says `want`, which is in small letters.
+fn Talk.says(t: Talk, want: str) -> bool {
+    if std.text.lower(t.title).contains(want) { return true }
+    t.turns.any({ x => std.text.lower(x.ask).contains(want) || std.text.lower(x.whole).contains(want) })
+}
+
+/// The title of a conversation that begins with this question.
+fn title_of(ask: str) -> str {
+    let line = std.text.trim(ask.clone().replace("\n", " "))
+    let end: u64 = 0
+    let b: [u8] = line
+    while end < b.len() {
+        let next = next_word(line, end)
+        if next > 34 && end > 0 { break }
+        end = next
+    }
+    let words = std.text.trim_end(line[0..end]).clone()
+    while words.ends_with("?") || words.ends_with(".") || words.ends_with(",") { words = words[0..words.len() - 1].clone() }
+    if words.is_empty() { return "New Conversation" }
+    let first = std.text.next_grapheme(words, 0)
+    "${std.text.upper(words[0..first])}${words[first..]}"
+}

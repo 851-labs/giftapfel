@@ -1,0 +1,35 @@
+/// What floats at the top: a button that filters the conversations, one for a new conversation, and one that turns into
+/// a search field. There is no bar under them.
+namespace siri
+
+priv const EDGE: f32 = 8.0
+priv const FIELD: f32 = 220.0
+
+fn draw_toolbar(s: State, left: f32, mut v: ui.View<Msg>, p: kit.Palette) {
+    let vw = v.width()
+    let high = giftapfel.GLASS
+    // In a very narrow window the sidebar is gone, and its button with it.
+    if left >= 150.0 {
+        kit.place(mut v, "filter", ui.Rect.new(left - EDGE - high, EDGE, high, high)) { mut v =>
+            let filter: Msg = .Menu(.Filter, .Toggle(giftapfel.glass_anchor(v, "button")))
+            let symbol: kit.Symbol = .Custom { name: "line.3.horizontal.decrease", width: 16.0 }
+            let item = giftapfel.GlassItem<Msg> { symbol, label: "Filter", menu: true, arrow: false, on: !(s.only is .All), msg: move filter }
+            giftapfel.glass_group(mut v, "button", "Filter", [move item])
+        }
+    }
+    kit.place(mut v, "new", ui.Rect.new(std.num.max(left + EDGE, giftapfel.LIGHTS), EDGE, high, high)) { mut v =>
+        giftapfel.glass_button(mut v, "button", "New Conversation", .SquareAndPencil, .New)
+    }
+    if !s.finding {
+        kit.place(mut v, "find", ui.Rect.new(vw - EDGE - high, EDGE, high, high)) { mut v =>
+            giftapfel.glass_button(mut v, "button", "Search", .Magnifyingglass, .Find(true))
+        }
+        return
+    }
+    kit.place(mut v, "search", ui.Rect.new(vw - EDGE - FIELD, EDGE, FIELD, high)) { mut v =>
+        kit.toolbar_search(mut v, "find", s.search, kit.Search { w: FIELD, escape: false }, high, p) { move t => .Search(move t) }
+        v.key(.Escape, ui.Mods {}, .Find(false))
+    }
+}
+/// The search field, for the keyboard to go to.
+fn search_id() -> ui.Id { kit.field_id(ui.key("root").child("chrome").child("bar").child("on").child("search").child("at").child("find")) }
