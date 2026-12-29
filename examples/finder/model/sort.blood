@@ -10,6 +10,9 @@ fn Column.title(c: Column) -> str { match c { .Name => "Name", .Date => "Date Mo
 /// A click on a header: the same one turns the order around. Dates and sizes begin with the newest and the largest.
 fn Sort.press(s: Sort, c: Column) -> Sort { if s.by == c { Sort { up: !s.up, ..s } } else { Sort { by: c, up: c is .Name | .Kind } } }
 
+/// For the arrow in the header. The list names its columns by their titles, and an arrow down is the usual order.
+fn Sort.mark(s: Sort) -> layouts.table.Sort { layouts.table.Sort { by: s.by.title(), down: !s.up } }
+
 fn Files.sorted(f: Files, move rows: Vec<u64>, s: Sort) -> Vec<u64> {
     rows.sort_by({ a, b => f.order(a, b, s) })
     rows

@@ -1,8 +1,6 @@
-/// Sorting, choosing and going back, without a window.
+/// Sorting, searching and going back, without a window.
 namespace finder
 
-priv const WITH_CMD: ui.Mods = ui.Mods { cmd: true }
-priv const WITH_SHIFT: ui.Mods = ui.Mods { shift: true }
 priv fn names(f: Files, ids: [u64]) -> str { std.text.join([f.all[i].name.clone() for i in ids], ", ") }
 
 test "Names sort without their case, and numbers in them by size" {
@@ -29,45 +27,6 @@ test "Files sort by each column, and equal ones by name" {
     assert names(f, f.sorted([1, 2, 3], Sort { by: .Date, up: false })) == "c, a, b"
     assert names(f, f.sorted([1, 2, 3], Sort { by: .Size, up: false })) == "a, b, c"
     assert names(f, f.sorted([1, 2, 3], Sort { by: .Kind })) == "c, a, b"
-}
-
-test "Click, Command and Shift choose as in the Finder" {
-    let order: Vec<u64> = [10, 11, 12, 13, 14]
-    let c = Choice {}
-    c.press(11, ui.Mods {}, order)
-    c.press(13, WITH_SHIFT, order)
-    assert c.ids == [11, 12, 13]
-    c.press(12, WITH_SHIFT, order)
-    assert c.ids == [11, 12]
-    c.press(14, WITH_CMD, order)
-    assert c.ids == [11, 12, 14]
-    c.press(11, WITH_CMD, order)
-    assert c.ids == [12, 14]
-    c.press(10, ui.Mods {}, order)
-    assert c.one() == .Some(10)
-}
-
-test "Arrows go on from the last one, stretch with Shift, and stop at the ends" {
-    let order: Vec<u64> = [10, 11, 12]
-    let c = Choice {}
-    assert c.step(1, false, order) == .Some(10)
-    assert c.step(1, true, order) == .Some(11)
-    assert c.ids == [10, 11]
-    assert c.step(1, false, order) == .Some(12)
-    assert c.step(1, false, order) == .Some(12)
-    assert c.ids == [12]
-    c.clear()
-    assert c.step(-1, false, order) == .Some(12)
-    // One row up in a grid that is two wide, from its first row.
-    c.only(11)
-    assert c.step(-2, false, order) == .Some(11)
-}
-
-test "What leaves the screen isn't chosen anymore" {
-    let c = Choice {}
-    c.all([1, 2, 3])
-    c.keep([2, 3])
-    assert c.ids == [2, 3] && c.at is .None
 }
 
 test "Back and forward go over the same places, and a new place forgets those ahead" {
@@ -97,46 +56,21 @@ test "Sizes and dates read as in the Finder" {
     assert date_words(NOW) == "Today at 3:00 PM"
     assert date_words(NOW - 1440 - 895) == "Yesterday at 12:05 AM"
     assert date_words(NOW - 21 * 1440) == "Nov 3, 2026 at 3:00 PM"
-    assert long_date_words(NOW - 21 * 1440) == "November 3, 2026 at 3:00 PM"
 }
 
-test "a long name goes on after a space, or in a word without one" {
-    // A letter is one wide, and a line ten.
-    assert split_at("Notes.txt", { t => t.trim().len() <= 10 }) == 9
-    assert split_at("Poison Research.rtf", { t => t.trim().len() <= 10 }) == 7
-    assert split_at("Screenshots.png", { t => t.trim().len() <= 10 }) == 10
-}
-test "a window in the gallery always has a file, and forgets what is somewhere else" {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up(), mode: .Columns }
-    let inside = s.files.inside(12)[0]
-    s.choice.only(inside)
-    let _ = on(mut s, .Show(.Gallery), ui.Cmds.new<Msg>())
-    assert s.choice.one() == .Some(s.order()[0])
-}
-test "a right click chooses what is under it, and keeps a choice that it is in" {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
-    let inside = s.files.inside(DOCUMENTS)
-    s.choice.all([inside[0], inside[1]])
-    let _ = on(mut s, .FileMenu { id: .Some(inside[1]), pointer: true, at: .OpenAt { id: s.base, x: 0.0, y: 0.0 } }, ui.Cmds.new<Msg>())
-    assert s.choice.ids.len() == 2
-    let _ = on(mut s, .FileMenu { id: .Some(inside[2]), pointer: true, at: .OpenAt { id: s.base, x: 0.0, y: 0.0 } }, ui.Cmds.new<Msg>())
-    assert s.choice.one() == .Some(inside[2])
-    let _ = on(mut s, .FileMenu { id: .None, pointer: true, at: .OpenAt { id: s.base, x: 0.0, y: 0.0 } }, ui.Cmds.new<Msg>())
-    assert s.choice.ids.is_empty()
-}
 test "what a menu does: a copy, a tag, the trash and a new folder to name" {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
+    let s = new_state(.List)
     let n = s.files.inside(DOCUMENTS).len()
     let first = s.files.inside(DOCUMENTS)[3]
-    s.choice.only(first)
+    s.choose([first], 0)
     let _ = on(mut s, .Tag(3), ui.Cmds.new<Msg>())
     assert s.files.all[first].tags & bit(3) != 0
     let _ = on(mut s, .Do(.Duplicate), ui.Cmds.new<Msg>())
-    assert s.files.inside(DOCUMENTS).len() == n + 1 && s.choice.one() != .Some(first)
+    assert s.files.inside(DOCUMENTS).len() == n + 1 && s.chosen_one() != .Some(first)
     let _ = on(mut s, .Do(.Trash), ui.Cmds.new<Msg>())
-    assert s.files.inside(DOCUMENTS).len() == n && s.choice.ids.is_empty()
+    assert s.files.inside(DOCUMENTS).len() == n && s.chosen().is_empty()
     let _ = on(mut s, .Do(.NewFolder), ui.Cmds.new<Msg>())
-    assert s.naming is .Some(_) && s.files.inside(DOCUMENTS).len() == n + 1
+    assert s.files.inside(DOCUMENTS).len() == n + 1
 }
 test "a toolbar gives up its field, its views and then its buttons, as the Finder's does" {
     // Windows with a sidebar of 168, and titles as wide as those that were measured.
@@ -153,18 +87,19 @@ test "a toolbar gives up its field, its views and then its buttons, as the Finde
     assert least.items == 1 && least.nav
     assert !bar_plan(484.0, 176.0, 122.0, false).nav && bar_plan(484.0, 176.0, 122.0, false).items == 0
 }
-test "names in the list take what the other columns leave, down to a least width" {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
-    assert s.lines(891.0)[0] == 481.5 && s.lines(891.0)[3] == 891.0
-    assert s.lines(588.0)[0] == 202.5 && s.lines(588.0)[3] > 588.0
-    let _ = on(mut s, .Pull(.Take { line: 0, x: 481.5, w: 481.5 }), ui.Cmds.new<Msg>())
-    let _ = on(mut s, .Pull(.Move(400.0)), ui.Cmds.new<Msg>())
-    assert s.lines(891.0)[0] == 400.0 && s.lines(891.0)[3] == 891.0
-}
 test "a search goes through the folder, or through everything" {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes {}), files: made_up() }
+    let s = new_state(.List)
     let _ = on(mut s, .Search("apple"), ui.Cmds.new<Msg>())
-    assert s.order().len() == 2
+    assert s.listed().len() == 2
     let _ = on(mut s, .Everywhere(false), ui.Cmds.new<Msg>())
-    assert names(s.files, s.order()) == "Apple Pie Recipe.pdf"
+    assert names(s.files, s.listed()) == "Apple Pie Recipe.pdf"
+}
+test "another view keeps what is chosen" {
+    let s = new_state(.List)
+    let one = s.files.inside(DOCUMENTS)[4]
+    s.choose([one], 0)
+    for mode in [Mode.Icons, Mode.Columns, Mode.Gallery, Mode.List] {
+        let _ = on(mut s, .Show(mode), ui.Cmds.new<Msg>())
+        assert s.chosen_one() == .Some(one)
+    }
 }

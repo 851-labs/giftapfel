@@ -1,0 +1,276 @@
+/// A table: columns that are sorted, moved and resized under a header that stays, and any number of rows. The
+/// owner keeps the rows and says what is in a cell while it is drawn, as words or with a drawing of its own.
+namespace finder.layouts.table
+
+const ROW: f32 = 24.0
+
+pub struct State {
+    priv name: str
+    priv rows: kit.list.Rows = kit.list.Rows.new(kit.list.Habits { many: true, drags: true })
+    priv columns: Columns
+    priv lines: Vec<Line> = []
+    priv gone: Vec<Gone> = []
+    priv sort: Option<Sort> = .None
+    priv slide: kit.scroll.Held = kit.scroll.Held.new()
+    priv w: f32 = 0.0
+    /// How high the rows in sight are together.
+    priv view: f32 = 0.0
+    /// When rows last changed places.
+    priv moved: u64 = 0
+    priv edge: Option<Edge> = .None
+    /// The next draw measures what this column needs.
+    priv fit: Option<u64> = .None
+    priv edit: Option<Edit> = .None
+    /// A second click on a chosen name, which edits it unless it turns out to be the first of two.
+    priv slow: Option<Slow> = .None
+    priv again: bool = false
+    /// What was dragged from here last.
+    priv hand: kit.list.Hand = kit.list.Hand.new()
+    priv aim: Option<Aim> = .None
+}
+/// The column whose edge is under the hand: its number, its width then, and where the hand was.
+@derive(Copy) struct Edge { at: u64, w: f32, x: f32 }
+/// The row under what the hand holds, and since when.
+@derive(Copy) struct Aim { row: u64, since: u64, done: bool = false }
+/// The name in the first column that `new` got.
+struct Edit { row: str, name: kit.Renaming }
+struct Slow { row: str, since: u64 }
+
+pub enum Msg {
+    Rows(kit.list.Act)
+    Slide(kit.scroll.HeldMsg)
+    /// The triangle of a row, for `all` that is in it too.
+    Fold { row: u64, all: bool }
+    /// Draw saw another size for the table or its columns.
+    Sized { w: f32, h: f32, all: f32 }
+    Sort(u64)
+    TakeEdge { at: u64, w: f32, x: f32 }
+    PullEdge(f32)
+    DropEdge
+    SetWidth { at: u64, w: f32 }
+    Fit(u64)
+    Step { at: u64, right: bool }
+    Carry(kit.reorder.CarryMsg)
+    Land { at: u64, to: u64 }
+    Aim(Option<u64>)
+    Spring
+    Slow
+    /// On this row, or among them all.
+    LandRow(Option<u64>)
+    Field(kit.FieldEvent)
+    /// The field is there, and wants the keyboard.
+    FieldWaits
+    FieldSeen
+    FieldLeft
+    /// It scrolled away with the keyboard, or its row went.
+    FieldGone
+}
+
+/// What the owner should do or know. Rows are named by their ids.
+@derive(Eq) pub enum Out {
+    /// See `State.chosen`.
+    Chose
+    Opened(str)
+    /// Sort the rows this way and `show` them again.
+    Sorted(Sort)
+    /// A column has another place: call `Carry.take`.
+    Arranged
+    /// Somebody types a name. `State.set_problem` says what is wrong with it, if anything is.
+    Typed { id: str, name: str }
+    Edited { id: str, name: str }
+    /// Open a menu. Without a row it is that of the table.
+    Menu(Option<str>)
+    /// For the window's `kit.reorder.Carry`.
+    Carry(kit.reorder.CarryMsg)
+    /// Dropped on this row, or among them all. `Carry.take` says what it was, and `State.dragged` has all of it.
+    Dropped(Option<str>)
+    /// Something is held over this row: open it.
+    Sprung(str)
+    /// Open or close these rows, and with `all` everything in them.
+    Folded { rows: Vec<str>, open: bool, all: bool }
+}
+
+/// `name` is what VoiceOver calls the table. It is empty until `show`.
+pub fn State.new(name: str, move columns: Vec<Column>) -> State { State { name: name.clone(), columns: Columns.new(move columns) } }
+
+fn State.tall(s: State) -> f32 { ROW + s.rows.more() }
+fn State.find(s: State, id: str) -> Option<u64> { s.lines.find_index({ l => l.id == id }) }
+fn State.about(s: State, row: u64) -> kit.list.Row {
+    let l: view Line = s.lines[row]
+    kit.list.Row { key: l.key(), picks: !l.head, busy: s.edit is .Some(e) && e.row == l.id }
+}
+/// The rows that were dragged from here last. Ask when they are dropped somewhere.
+pub fn State.dragged(s: State) -> [str] { s.hand.all() }
+/// Shows by the arrow in the header how the rows are sorted.
+pub fn State.set_sort(mut s: State, move sort: Sort) { s.sort = .Some(move sort) }
+/// The ids of the chosen rows, from the top.
+pub fn State.chosen(s: State) -> Vec<str> { [s.lines[i].id.clone() for i in s.rows.picks.rows() if !s.lines[i].head] }
+/// Chooses these and nothing else, and brings the first of them into sight.
+pub fn State.choose_all(mut s: State, ids: [str], now: u64) {
+    let rows = [i for i in 0..s.lines.len() if ids.any({ id => id == s.lines[i].id })]
+    s.rows.picks.these(rows)
+    if !rows.is_empty() { s.rows.reveal(rows[0], now) }
+}
+/// What takes the keyboard, for `cmds.focus`.
+pub fn State.focus_id(s: State) -> ui.Id { s.rows.focus_id() }
+/// A row, for a menu beside it.
+pub fn State.row_id(s: State, id: str) -> ui.Id { s.rows.row_id(id.hash()) }
+
+/// What a column is called while it is dragged.
+fn State.carried(s: State, at: u64) -> str { "column ${s.columns.all[at].id}" }
+
+/// It takes the owner's own `cmds`. `text` gives the words of a cell by the id of its row, and the number of its column
+/// in the list that `new` got.
+pub fn State.on<M>(mut s: State, move m: Msg, mut cmds: ui.Cmds<M>, text: (str, u64) -> str) -> Option<Out> {
+    let now = cmds.now()
+    match move m {
+        .Rows(act) => return s.on_rows(move act, mut cmds, text)
+        .Slide(m) => s.slide.on(m, now)
+        .Fold { row, all } => return s.fold(row, all)
+        .Sized { w, h, all } => {
+            s.w = w
+            s.view = h
+            s.slide.on(.Sized { view: w, all }, now)
+        }
+        .Sort(at) => {
+            let c: view Column = s.columns.all[at]
+            let down = match s.sort { .Some(o) => o.by == c.id && !o.down, .None => false }
+            return .Some(.Sorted(Sort { by: c.id.clone(), down }))
+        }
+        .TakeEdge { at, w, x } => s.edge = .Some(Edge { at, w, x })
+        .PullEdge(x) => if s.edge is .Some(e) { s.columns.set_width(e.at, e.w + x - e.x) }
+        .DropEdge => s.edge = .None
+        .SetWidth { at, w } => {
+            s.fit = .None
+            s.columns.set_width(at, w)
+        }
+        .Fit(at) => {
+            s.edge = .None
+            s.fit = .Some(at)
+        }
+        .Step { at, right } => {
+            let places = s.columns.places(s.w)
+            let i = places.find_index({ p => p.at == at })?
+            if if right { i + 1 >= places.len() } else { i == 0 } { return .None }
+            s.columns.put(at, if right { i + 1 } else { i - 1 })
+        }
+        .Carry(m) => return .Some(.Carry(move m))
+        .Land { at, to } => {
+            s.columns.put(at, to)
+            return .Some(.Arranged)
+        }
+        .Aim(row) => s.aim = match row { .Some(row) => .Some(Aim { row, since: now }), .None => .None }
+        .Spring => if s.aim is .Some(a) && !a.done && a.row < s.lines.len() {
+            s.aim = .Some(Aim { done: true, ..a })
+            return .Some(.Sprung(s.lines[a.row].id.clone()))
+        }
+        .Slow => if std.mem.replace(mut s.slow, .None) is .Some(w) { s.begin_rename(w.row, mut cmds, text) }
+        .LandRow(row) => {
+            s.aim = .None
+            return .Some(.Dropped(match row {
+                .Some(i) => if i < s.lines.len() { .Some(s.lines[i].id.clone()) } else { .None }
+                .None => .None
+            }))
+        }
+        .Field(.Edit(change)) => {
+            let e = s.edit?
+            let field = e.name.field.clone()
+            let _ = field.apply_change(change)
+            let out: Out = .Typed { id: e.row.clone(), name: field.value.clone() }
+            s.edit = .Some(Edit { row: e.row.clone(), name: kit.Renaming { field: move field, seen: e.name.seen } })
+            return .Some(move out)
+        }
+        .Field(.Enter) => {
+            if s.edit is .Some(e) && !e.name.problem.is_empty() { return .None }
+            cmds.focus(s.focus_id())
+            return s.end_edit(true, text)
+        }
+        .Field(.Escape) => {
+            cmds.focus(s.focus_id())
+            return s.end_edit(false, text)
+        }
+        .FieldWaits => if s.edit is .Some(e) { cmds.focus_caret(s.field_id(e)) }
+        .FieldGone => {
+            cmds.focus(s.focus_id())
+            return s.end_edit(true, text)
+        }
+        .FieldSeen => if s.edit is .Some(e) {
+            s.edit = .Some(Edit { row: e.row.clone(), name: kit.Renaming { seen: true, ..e.name.clone() } })
+        }
+        .FieldLeft => return s.end_edit(true, text)
+    }
+    .None
+}
+
+priv fn State.on_rows<M>(mut s: State, move act: kit.list.Act, mut cmds: ui.Cmds<M>, text: (str, u64) -> str) -> Option<Out> {
+    let now = cmds.now()
+    if s.edit is .Some(e) && !e.name.seen {
+        let typed: Option<kit.FieldEvent> = match act {
+            .Type(words) => .Some(e.name.typing(words)), .Key { key, .. } => e.name.early(key), _ => .None
+        }
+        if move typed is .Some(event) { return s.on(.Field(move event), mut cmds, text) }
+        if act is .Key { .. } { return .None }
+    }
+    if act.is_by_person() { s.slow = .None }
+    match act {
+        .Side(m) => s.slide.on(m, now)
+        .Roll(_) | .Creep { .. } => s.moved = 0
+        .Press { row, clicks, mods, .. } => {
+            s.again = clicks == 1 && !mods.cmd && !mods.shift && s.rows.picks.has(row) && s.rows.picks.count() == 1
+        }
+        .Key { key, mods } => if key is .Left | .Right { return s.fold_chosen(key is .Right, mods.opt, now) }
+        _ => {}
+    }
+    let lines: view Vec<Line> = s.lines
+    let e = s.rows.on(move act, mut cmds, { i => kit.list.Row { key: lines[i].key(), picks: !lines[i].head } }) { i, letters =>
+        !lines[i].head && kit.list.begins(text(lines[i].id, 0), letters)
+    }
+    match move e? {
+        .Picked(_) => .Some(.Chose)
+        .Clicked { row, late } => {
+            if late { return .Some(.Chose) }
+            if s.again { s.slow = .Some(Slow { row: s.lines[row].id.clone(), since: now }) }
+            .None
+        }
+        .Opened { row, how } => {
+            let id = s.lines[row].id.clone()
+            if !(how is .Keys) { return .Some(.Opened(move id)) }
+            if s.rows.picks.count() == 1 { s.begin_rename(id, mut cmds, text) }
+            .None
+        }
+        .Menu(row) => .Some(.Menu(match row { .Some(i) => .Some(s.lines[i].id.clone()), .None => .None }))
+        .Lifted { row, how } => {
+            let one = s.lines[row].id.clone()
+            s.hand = kit.list.Hand.of(one, text(one, 0), s.chosen())
+            .Some(.Carry(how.carry(one)))
+        }
+        .Carried(m) => .Some(.Carry(move m))
+        .Key { .. } => .None
+    }
+}
+
+/// Edits the name of a row in its place.
+pub fn State.begin_rename<M>(mut s: State, id: str, mut cmds: ui.Cmds<M>, text: (str, u64) -> str) {
+    let .Some(row) = s.find(id) else { return }
+    s.slow = .None
+    s.rows.picks.only(row)
+    s.rows.reveal(row, cmds.now())
+    s.edit = .Some(Edit { row: id.clone(), name: kit.Renaming.of(text(id, 0), s.lines[row].whole) })
+    cmds.focus(s.focus_id())
+}
+/// What is wrong with the name that is typed, or "". It can't be left with Return then, and leaving it otherwise
+/// changes nothing.
+pub fn State.set_problem(mut s: State, problem: str) {
+    let .Some(e) = s.edit else { return }
+    s.edit = .Some(Edit { row: e.row.clone(), name: kit.Renaming { problem: problem.clone(), ..e.name.clone() } })
+}
+priv fn State.field_id(s: State, e: Edit) -> ui.Id {
+    let cell = s.row_id(e.row).child(s.columns.all[0].id).child("cell").child("whole")
+    kit.field_id(cell.child("edit").child("at").child("name"))
+}
+priv fn State.end_edit(mut s: State, keep: bool, text: (str, u64) -> str) -> Option<Out> {
+    let e = std.mem.replace(mut s.edit, .None)?
+    if !keep || s.find(e.row) is .None { return .None }
+    let name = e.name.result(text(e.row, 0))?
+    .Some(.Edited { id: e.row.clone(), name: move name })
+}

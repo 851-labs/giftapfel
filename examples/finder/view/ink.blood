@@ -1,64 +1,14 @@
-/// The colors and fonts of the window, as the Mac's own Finder has them.
+/// The colors of the tags, and the icons of the files.
 namespace finder
-
-const REGULAR: u8 = ui.FACE_REGULAR
-const SEMIBOLD: u8 = ui.FACE_SEMIBOLD
-
-fn font(size: f32, face: u8 = REGULAR) -> ui.Font { ui.Font.sized(size, face) }
-fn grey(p: kit.Palette, light: u32, dark: u32) -> ui.Color { ui.Color.from_rgb(if p.dark { dark } else { light }, 1.0) }
-
-/// What the files lie on.
-fn ground(p: kit.Palette) -> ui.Color { p.content }
-/// Every other row.
-fn stripe(p: kit.Palette) -> ui.Color { p.tone(0.043) }
-/// The toolbar and the header under it.
-fn bar_face(p: kit.Palette) -> ui.Color { p.tone(if p.dark { 0.035 } else { 0.0 }) }
-fn header_line(p: kit.Palette) -> ui.Color { p.tone(if p.dark { 0.15 } else { 0.1 }) }
-/// The line under a toolbar that has no header below it.
-fn bar_line(p: kit.Palette) -> ui.Color { p.tone(if p.dark { 0.07 } else { 0.1 }) }
-/// Between the columns of the column view.
-fn pane_line(p: kit.Palette) -> ui.Color { p.tone(0.1) }
-fn column_line(p: kit.Palette) -> ui.Color { p.tone(if p.dark { 0.2 } else { 0.1 }) }
-
-/// What is chosen, with the keyboard or without it.
-fn chosen(p: kit.Palette, front: bool) -> ui.Color {
-    if front { p.selected } else { p.selected_quiet }
-}
-fn chosen_ink(p: kit.Palette, front: bool) -> ui.Color { if front { p.on_selected } else { p.label } }
-/// The smaller words of a chosen row.
-fn chosen_soft(p: kit.Palette, front: bool) -> ui.Color {
-    if front { p.on_selected.with_alpha(0.7) } else { p.secondary }
-}
 
 fn tag_color(t: u64) -> ui.Color {
     ui.Color.from_rgb([0xFF383Cu32, 0xFF8D28, 0xFFCC00, 0x34C759, 0x0088FF, 0xCB30E0, 0x8E8E93][t], 1.0)
 }
 
-/// A symbol whose middle is at `x`, `y` of the open stack.
-fn symbol_at(mut v: ui.View<Msg>, key: str, name: str, x: f32, y: f32, points: f32, weight: u8, ink: ui.Color) {
-    // A place left of the stack or above it is not one that a box can have.
-    let box = std.num.min(28.0, std.num.min(x, y) * 2.0)
-    kit.place_at(mut v, key, x - box / 2.0, y - box / 2.0) { mut v =>
-        v.system_symbol_styled("symbol", name, box, points, weight, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
-    }
-    v.decorative()
-}
 /// The icon that macOS has for a file, `side` large with its corner at `x`, `y`.
 fn icon_at(mut v: ui.View<Msg>, key: str, k: Kind, x: f32, y: f32, side: f32) {
     kit.place_at(mut v, key, x, y) { mut v =>
         v.icon("file", k.ending(), ui.Size { w: side, h: side }, ui.IconSpec { kind: .File, tint: .Native { alpha: 1.0 } })
     }
     v.decorative()
-}
-/// One line of text whose baseline is at `base`, shortened to `w`. It is paint, so it comes before what the box holds.
-fn words(mut v: ui.View<Msg>, text: str, x: f32, base: f32, w: f32, f: ui.Font, ink: ui.Color, cut: kit.Cut = .End) {
-    if w < 4.0 || text.is_empty() { return }
-    let short = kit.shorten(mut v, text, f, w, cut)
-    kit.put_text(mut v, short, x, base, w, f, ink)
-}
-/// The same, ending at `right`.
-fn words_right(mut v: ui.View<Msg>, text: str, right: f32, base: f32, w: f32, f: ui.Font, ink: ui.Color) {
-    let short = kit.shorten(mut v, text, f, w, .End)
-    let own = v.measure_text(short, f)
-    kit.put_text(mut v, short, right - own, base, own, f, ink)
 }

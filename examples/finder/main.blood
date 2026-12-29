@@ -14,82 +14,76 @@ struct State {
     files: Files
     trail: Trail = Trail {}
     mode: Mode = .List
-    choice: Choice = Choice {}
-    /// The folders whose triangles are down in the list.
+    table: layouts.table.State = new_table()
+    grid: layouts.grid.State = layouts.grid.State.new("Files")
+    columns: layouts.columns.State = layouts.columns.State.new("Files")
+    gallery: layouts.gallery.State = layouts.gallery.State.new("Files")
+    /// What the hand drags, from any of them.
+    carry: kit.reorder.Carry = kit.reorder.Carry.new()
+    /// The folders that are open in the list.
     open: Vec<u64> = []
     sort: Sort = Sort {}
     group: Group = .None
-    /// How wide the columns of the list are, up to the line after each.
-    widths: [f32; 4] = WIDTHS
-    /// How wide the columns of the column view are, by their place.
-    panes: Vec<f32> = []
-    pull: Option<Pull> = .None
-    /// Which sections of the sidebar are closed, a bit for each.
+    /// The titles of the groups that are closed.
+    closed: Vec<str> = []
+    side: kit.navigation.State = side_at(.Folder(DOCUMENTS))
+    /// Which sections of the sidebar are folded, a bit for each.
     folded: u8 = 0
     search: str = ""
     searching: bool = false
     /// Looks through everything and not only the folder.
     everywhere: bool = true
-    naming: Option<Naming> = .None
-    path_bar: bool = true
-    status_bar: bool = true
-    /// How large the icons of the icon view are.
-    icon: f32 = 64.0
-    typed: str = ""
-    typed_ns: u64 = 0
-    /// What has the keyboard, and what the rows are in, once they are drawn.
-    keys: ui.Id = ui.Id.none()
-    base: ui.Id = ui.Id.none()
+    path_bar: bool = false
     /// The words of the search field.
     search_at: ui.Id = ui.Id.none()
-    /// How far the columns are moved back from the last one, when there is no room for all.
-    pan: f32 = 0.0
-    /// How many icons stand beside each other.
-    across: u64 = 1
     which: Which = .Files
     menu: kit.MenuState = kit.MenuState.new()
 }
 
 enum Msg {
     Chrome(giftapfel.ChromeMsg)
-    /// Draw saw where the rows are.
-    Placed { keys: ui.Id, base: ui.Id, across: u64 }
-    Go(Place), Turn(bool), Fold(u8)
-    Show(Mode), Sort(Column), GroupBy(Group), IconSize(f32)
-    Press { id: Option<u64>, clicks: u32, mods: ui.Mods }
-    Triangle(u64)
-    /// Chooses the folder of a column.
-    Column(u64)
-    Pan(f32)
-    Pull(PullMsg)
-    Key { key: ui.KeyIn, mods: ui.Mods }, Type(str)
-    /// Chooses what the menu is for, and opens it.
-    FileMenu { id: Option<u64>, pointer: bool, at: kit.MenuMsg }
+    /// The files are there for the first time, and take the keyboard.
+    Ready
+    Go(Place), Turn(bool), Rise, Side(kit.navigation.Msg)
+    Show(Mode), Sort(Column), GroupBy(Group)
+    Table(layouts.table.Msg), Grid(layouts.grid.Msg), Columns(layouts.columns.Msg), Gallery(layouts.gallery.Msg)
+    Carry(kit.reorder.CarryMsg), Path { bar: ui.Id, m: kit.bars.BarMsg }
     Open { which: Which, at: kit.MenuMsg }, Menu(kit.MenuMsg)
     Search(str), SearchAt(ui.Id), BeginSearch, EndSearch, Everywhere(bool)
     Do(Act), Tag(u64)
-    Name(NameMsg)
 }
 
 /// What a menu or a key does to what is chosen.
-@derive(Copy, Eq) enum Act { Open, Rename, Duplicate, Trash, NewFolder, SelectAll, PathBar, StatusBar, Nothing }
+@derive(Copy, Eq) enum Act { Open, Rename, Duplicate, Trash, NewFolder, PathBar, Nothing }
 
 fn draw(s: State, mut v: ui.View<Msg>) {
     let p = giftapfel.palette(mut v)
     // The menus lie over the window, so they share a stack.
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        let frame = giftapfel.Frame { bar_face: false, least: 300.0, ground: .Some(ground(p)), inspector_from: giftapfel.BAR }
+        let frame = giftapfel.Frame { scrolled: s.is_scrolled(v.now_ns), least: 300.0, inspector_from: giftapfel.BAR }
         giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
             { mut v, w => sidebar(s, w, p, mut v) }, { mut v, w => content(s, w, p, mut v) }
             { mut v, l, _ => toolbar(s, l, p, mut v) }, { mut v, w => about(s, w, p, mut v) })
-        kit.drawn_menu(mut v, "menu", s.menu, s.menu_now().nodes(), kit.DrawnMenu {}, p) { m => .Menu(m) }
+        s.draw_carried(p, mut v)
+        let menu = s.menu_now()
+        kit.drawn_menu(mut v, "menu", s.menu, menu.nodes(), kit.DrawnMenu {}, p) { m => .Menu(m) }
     }
+    s.shortcuts(mut v)
+}
+
+fn new_state(mode: Mode) -> State {
+    let panes = giftapfel.Panes {
+        side: giftapfel.PaneSize { usual: 200.0, min: 160.0, max: 340.0 }, inspector: giftapfel.PaneSize { usual: 260.0, min: 220.0, max: 400.0 }
+        inspector_open: mode is .Gallery
+    }
+    let s = State { chrome: giftapfel.Chrome.new(panes), files: made_up(), mode }
+    s.table.set_sort(s.sort.mark())
+    s.show_files(0)
+    s
 }
 
 pub fn main() -> u8 {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { side: giftapfel.PaneSize { usual: 168.0, min: 140.0, max: 320.0 }, inspector: giftapfel.PaneSize { usual: 240.0, min: 240.0, max: 400.0 } }), files: made_up() }
-    s.choice.only(12)
     provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PaneArrival, ui.PrivateBoard, replay.drive.Socket } {
-        replay.app.run("Giftapfel Finder", giftapfel.WindowSize { w: 1060.0, h: 640.0, least_w: 480.0 }.spec("Main"), move s, draw, on)
+        replay.app.run("Giftapfel Finder", giftapfel.WindowSize { w: 1060.0, h: 640.0, least_w: 480.0 }.spec("Main"), new_state(.List), draw, on)
     }
 }

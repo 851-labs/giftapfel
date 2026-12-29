@@ -1,135 +1,129 @@
 /// What each message does.
 namespace finder
 
-priv const TYPING_NS: u64 = 900_000_000
-
 fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move m {
         .Chrome(m) => s.chrome.on(m, c.now())
-        .Placed { keys, base, across } => {
-            let first = s.keys != keys
-            s.keys = keys
-            s.base = base
-            s.across = across
-            if first { c.focus(keys) }
-        }
+        .Ready => c.focus(s.files_id())
         .Go(to) => s.go(to, mut c)
         .Turn(back) => if s.trail.turn(back) { s.arrive(mut c) }
-        .Fold(bit) => s.folded = s.folded ^ bit
-        .Show(mode) => { s.finish_name(true); s.mode = mode; if (mode is .Gallery) != s.chrome.shows_inspector() { s.chrome.on(.ToggleInspector, c.now()) }; s.pan = 0.0; if !(mode is .Columns) { s.choice.keep(s.order()) }; s.gallery_picks(); c.focus(s.keys) }
-        .Pan(x) => s.pan = std.num.max(0.0, x)
-        .Sort(by) => s.sort = s.sort.press(by)
-        .GroupBy(g) => s.group = g
-        .IconSize(x) => s.icon = (x / 4.0).round() * 4.0
-        .Press { id, clicks, mods } => s.press(id, clicks, mods, mut c)
-        .Triangle(id) => s.fold(id, !s.open.contains(id))
-        .Column(id) => { s.finish_name(true); if id == s.root() { s.choice.clear() } else { s.choice.only(id) }; c.focus(s.keys) }
-        .Pull(m) => s.pull_on(m)
-        .Key { key, mods } => s.key(key, mods, mut c)
-        .Type(words) => {
-            if c.now() > s.typed_ns + TYPING_NS { s.typed = "" }
-            s.typed_ns = c.now()
-            s.typed.push(words)
-            if s.files.typed(s.order(), s.typed) is .Some(id) { s.choice.only(id); s.show(id, mut c) }
+        .Rise => if !s.is_finding() && s.trail.now is .Folder(at) && at != TOP {
+            s.go(.Folder(s.files.all[at].up), mut c)
+            s.choose([at], c.now())
         }
-        .FileMenu { id, pointer, at } => {
-            s.finish_name(true)
-            if id is .Some(i) { if !s.choice.has(i) { s.choice.only(i) } } else if pointer { s.choice.clear() }
-            c.focus(s.keys)
-            s.open_menu(.Files, at, mut c)
+        .Side(m) => s.side_on(move m, mut c)
+        .Show(mode) => s.show_as(mode, mut c)
+        .Sort(by) => s.sort_by(s.sort.press(by), c.now())
+        .GroupBy(g) => {
+            s.group = g
+            s.closed = []
+            s.show_files(c.now())
         }
-        .Open { which, at } => { s.finish_name(true); s.open_menu(which, at, mut c) }
+        .Table(m) => s.table_on(move m, mut c)
+        .Grid(m) => s.grid_on(move m, mut c)
+        .Columns(m) => s.columns_on(move m, mut c)
+        .Gallery(m) => s.gallery_on(move m, mut c)
+        .Carry(m) => s.carry.on(move m, mut c)
+        .Path { bar, m } => match kit.bars.answer(move m, mut c) {
+            .Some(.Item(id)) => s.open_file(node(id), mut c)
+            .Some(.More(hidden)) => s.open_menu(.Steps(move hidden), .Toggle(kit.bars.more_id(bar)), mut c)
+            _ => {}
+        }
+        .Open { which, at } => s.open_menu(move which, at, mut c)
         .Menu(m) => {
             let menu = s.menu_now()
             if s.menu.on(m, menu.nodes(), mut c, { m => .Menu(m) }) is .Some(id) && menu.take(id) is .Some(chosen) { c.send(move chosen) }
         }
-        .Everywhere(on) => { s.everywhere = on; s.choice.keep(s.order()) }
-        .Search(words) => { s.search = move words; s.searching = true; s.choice.keep(s.order()) }
+        .Everywhere(on) => { s.everywhere = on; s.show_files(0) }
+        .Search(words) => { s.search = move words; s.searching = true; s.show_files(0) }
         .SearchAt(id) => s.search_at = id
         .BeginSearch => { s.searching = true; c.focus(s.search_at) }
-        .EndSearch => { s.search = ""; s.searching = false; c.focus(s.keys) }
+        .EndSearch => { s.search = ""; s.searching = false; s.show_files(0); c.focus(s.files_id()) }
         .Do(a) => s.act(a, mut c)
         .Tag(t) => s.tag(t)
-        .Name(m) => s.name_on(move m, mut c)
     }
     c
 }
 
 fn State.go(mut s: State, to: Place, mut c: ui.Cmds<Msg>) { if s.trail.go(to) || s.searching { s.arrive(mut c) } }
-/// The gallery always shows a file when there is one.
-priv fn State.gallery_picks(mut s: State) {
-    if !(s.mode is .Gallery) || !s.choice.ids.is_empty() { return }
-    let order = s.order()
-    if !order.is_empty() { s.choice.only(order[0]) }
-}
 /// The window is somewhere else now.
 priv fn State.arrive(mut s: State, mut c: ui.Cmds<Msg>) {
-    s.finish_name(true)
-    s.choice.clear()
     s.search = ""
     s.searching = false
-    s.pan = 0.0
-    s.gallery_picks()
-    c.focus(s.keys)
+    s.closed = []
+    s.choose([], 0)
+    s.show_files(0)
+    s.place_side(c.now())
+    c.focus(s.files_id())
 }
-/// Brings a file into sight.
-fn State.show(s: State, id: u64, mut c: ui.Cmds<Msg>) { c.scroll(s.row_id(id), .Reveal, false) }
-fn State.row_id(s: State, id: u64) -> ui.Id {
-    let hold = if s.mode is .Columns { s.base.index(s.files.all[id].up).child("scroll").child("rows") } else { s.base }
-    hold.child("at $id").index(id)
+/// Other files in the same place keep what is chosen.
+priv fn State.show_as(mut s: State, mode: Mode, mut c: ui.Cmds<Msg>) {
+    if s.mode == mode { return }
+    let chosen = s.chosen()
+    s.mode = mode
+    if (mode is .Gallery) != s.chrome.shows_inspector() { s.chrome.on(.ToggleInspector, c.now()) }
+    s.show_files(0)
+    s.choose(chosen, c.now())
+    c.focus(s.files_id())
+}
+fn State.sort_by(mut s: State, sort: Sort, now: u64) {
+    s.sort = sort
+    s.table.set_sort(sort.mark())
+    s.show_files(now)
 }
 
-priv fn State.press(mut s: State, id: Option<u64>, clicks: u32, mods: ui.Mods, mut c: ui.Cmds<Msg>) {
-    s.finish_name(true)
-    c.focus(s.keys)
-    let .Some(i) = id else {
-        if !mods.cmd && !mods.shift { s.choice.clear() }
-        return
-    }
-    if clicks == 2 && !mods.cmd && !mods.shift { return s.open_chosen(mut c) }
-    // Icons aren't in a line, so Shift adds there.
-    let adds = s.mode is .Icons && mods.shift
-    if s.mode is .Columns && s.choice.at is .Some(at) && s.files.all[at].up != s.files.all[i].up { s.choice.only(i) }
-    else { s.choice.press(i, if adds { ui.Mods { cmd: true } } else { mods }, s.order()) }
-}
-fn State.fold(mut s: State, id: u64, open: bool) {
-    if !open { s.open.retain({ x => x != id }) } else if s.files.is_folder(id) && !s.open.contains(id) { s.open.push(id) }
-    s.choice.keep(s.order())
-}
 /// Folders open. There is nothing to open a file with.
-fn State.open_chosen(mut s: State, mut c: ui.Cmds<Msg>) {
-    if s.choice.one() is .Some(i) && s.files.is_folder(i) { s.go(.Folder(i), mut c) }
+fn State.open_file(mut s: State, i: u64, mut c: ui.Cmds<Msg>) {
+    if s.files.is_folder(i) { return s.go(.Folder(i), mut c) }
+    let up = s.files.all[i].up
+    if s.trail.now != .Folder(up) && s.trail.now is .Folder(_) { s.go(.Folder(up), mut c) }
+    s.choose([i], c.now())
 }
 
 fn State.act(mut s: State, a: Act, mut c: ui.Cmds<Msg>) {
     match a {
-        .Open => s.open_chosen(mut c)
-        .Rename => if s.choice.one() is .Some(i) { s.begin_name(i, mut c) }
+        .Open => if s.chosen_one() is .Some(i) && s.files.is_folder(i) { s.go(.Folder(i), mut c) }
+        .Rename => if s.chosen_one() is .Some(i) { s.begin_name(i, mut c) }
         .Duplicate => {
-            let new = [s.files.duplicate(i) for i in s.choice.ids.clone()]
-            s.choice.all(new)
+            let new = [s.files.duplicate(i) for i in s.chosen()]
+            s.show_files(c.now())
+            if !new.is_empty() { s.choose(new, c.now()) }
         }
         .Trash => {
-            for i in s.choice.ids.clone() { s.files.all[i].up = TRASH }
-            s.choice.clear()
+            for i in s.chosen() { s.files.all[i].up = TRASH }
+            s.show_files(c.now())
         }
         .NewFolder => {
-            let up = if s.mode is .Columns { let all = s.columns(); all[all.len() - 1] } else { s.root() }
+            let up = s.new_in()
             let name = s.files.free_name(up, "untitled folder", "")
             s.files.all.push(Node { name: move name, up, changed: NOW })
-            let id = s.files.all.len() - 1
-            s.choice.only(id)
-            s.begin_name(id, mut c)
+            s.show_files(c.now())
+            s.begin_name(s.files.all.len() - 1, mut c)
         }
-        .SelectAll => s.choice.all(s.order())
         .PathBar => s.path_bar = !s.path_bar
-        .StatusBar => s.status_bar = !s.status_bar
         .Nothing => {}
     }
 }
 /// Gives what is chosen a tag, or takes it away when all of it has it.
 priv fn State.tag(mut s: State, t: u64) {
-    let one = bit(t)
-    let all = !s.choice.ids.any({ i => s.files.all[i].tags & one == 0 })
-    for i in s.choice.ids.clone() { s.files.all[i].tags = if all { s.files.all[i].tags ^ one } else { s.files.all[i].tags | one } }
+    let (one, ids) = (bit(t), s.chosen())
+    let all = !ids.any({ i => s.files.all[i].tags & one == 0 })
+    for i in ids { s.files.all[i].tags = if all { s.files.all[i].tags ^ one } else { s.files.all[i].tags | one } }
+}
+/// Puts what was dragged into a folder. Nothing goes into itself.
+fn State.move_to(mut s: State, ids: Vec<str>, folder: u64, now: u64) {
+    let _ = s.carry.take()
+    for id in ids {
+        let i = node(id)
+        if s.files.is_in(folder, i) || s.files.all[i].up == folder { continue }
+        let n: view Node = s.files.all[i]
+        let name = s.files.free_name(folder, n.name[0..n.stem()], n.name[n.stem()..])
+        s.files.all[i].name = move name
+        s.files.all[i].up = folder
+    }
+    s.show_files(now)
+}
+fn State.rename(mut s: State, id: str, name: str, now: u64) {
+    s.files.all[node(id)].name = name.trim().clone()
+    s.show_files(now)
 }

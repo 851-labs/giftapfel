@@ -6,7 +6,7 @@ priv const BAR_TOP: f32 = (giftapfel.BAR - giftapfel.GLASS) / 2.0
 fn toolbar(s: State, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let w = v.width()
     let start = std.num.max(giftapfel.LIGHTS + 4.0, left + BETWEEN)
-    let face = font(15.0, SEMIBOLD)
+    let face = p.weight(.Title3, ui.FACE_SEMIBOLD)
     let plan = bar_plan(w, start, v.measure_text(s.heading(), face), s.searching)
     let field = kit.field_id(v.scope_id().child("search").child("words"))
     if s.search_at != field { v.tell(.SearchAt(field)) }
@@ -21,13 +21,9 @@ fn toolbar(s: State, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let over = plan.over(w)
     let title_w = (if plan.items > 0 { plan.first } else { over }) - plan.title - 12.0
     if title_w > 24.0 {
-        kit.place_at(mut v, "title", plan.title, 0.0) { mut v =>
-            v.stack("words", ui.Box { w: .Fixed(title_w), h: .Fixed(giftapfel.BAR), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
-                words(mut v, s.heading(), 0.0, 31.0, title_w, face, if p.active { p.ink(if p.dark { 0.87 } else { 0.7 }) } else { p.tertiary })
-            }
-            v.describe_heading(1)
-            v.describe_name(s.heading())
-        }
+        let line = p.line(.Title3)
+        let at = ui.Rect.new(plan.title, (giftapfel.BAR - line) / 2.0, title_w, line)
+        kit.place_text(mut v, "title", s.heading(), at, face, if p.active { p.label } else { p.tertiary }, 1)
     }
     let x = plan.first
     if plan.items > 0 {
@@ -48,7 +44,7 @@ fn toolbar(s: State, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         x += ARROWED + BETWEEN
     }
     if plan.items > 2 {
-        kit.place_at(mut v, "actions", x, BAR_TOP) { mut v => action_buttons(plan.items - 2, !s.choice.ids.is_empty(), mut v) }
+        kit.place_at(mut v, "actions", x, BAR_TOP) { mut v => action_buttons(plan.items - 2, !s.chosen().is_empty(), mut v) }
     }
     if plan.items < 5 {
         kit.place_at(mut v, "over", over, BAR_TOP) { mut v =>
@@ -56,7 +52,6 @@ fn toolbar(s: State, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
         }
     }
     kit.place_at(mut v, "search", w - BETWEEN - plan.field, BAR_TOP) { mut v => search(s, plan.field, p, mut v) }
-    if s.searching { v.key(.Escape, ui.Mods {}, .EndSearch) }
 }
 fn State.heading(s: State) -> str {
     if s.is_finding() { "Searching “${if s.everywhere { "This Mac" } else { s.title() }}”" } else { s.title() }
@@ -79,8 +74,8 @@ priv fn action_buttons(n: u64, some: bool, mut v: ui.View<Msg>) {
 }
 
 /// A button of glass that opens a menu, as wide as the Finder's.
-priv fn menu_button(mut v: ui.View<Msg>, symbol: kit.Symbol, label: str, arrow: bool, w: f32, which: Which) {
-    let msg: Msg = .Open { which, at: .Toggle(giftapfel.glass_anchor(v, "button")) }
+priv fn menu_button(mut v: ui.View<Msg>, symbol: kit.Symbol, label: str, arrow: bool, w: f32, move which: Which) {
+    let msg: Msg = .Open { which: move which, at: .Toggle(giftapfel.glass_anchor(v, "button")) }
     giftapfel.glass_group(mut v, "button", label, [giftapfel.GlassItem { symbol: symbol.clone(), label: label.clone(), menu: true, arrow, msg }], w)
 }
 

@@ -1,10 +1,11 @@
-/// The sidebar: places in sections that close.
+/// The sidebar: places under headings that fold.
 namespace finder
 
-struct Spot { name: str, symbol: str, to: Place, points: f32 = 17.0, cloud: bool = false }
-priv fn spot(name: str, symbol: str, to: Place, points: f32 = 17.0) -> Spot { Spot { name: name.clone(), symbol: symbol.clone(), to, points } }
-/// The first has no name, and so doesn't close.
+struct Spot { name: str, symbol: kit.Symbol, to: Place, cloud: bool = false }
+priv fn spot(name: str, symbol: str, to: Place) -> Spot { Spot { name: name.clone(), symbol: .Custom { name: symbol.clone(), width: 18.0 }, to } }
+/// The first has no name, and so doesn't fold.
 priv const SECTIONS: [str; 4] = ["", "Favorites", "Locations", "Tags"]
+const PLACE_H: f32 = 32.0
 
 priv fn spots(section: u64) -> Vec<Spot> {
     match section {
@@ -16,65 +17,64 @@ priv fn spots(section: u64) -> Vec<Spot> {
             spot("Downloads", "arrow.down.circle", .Folder(DOWNLOADS)), spot("Pictures", "photo", .Folder(PICTURES))
         ]
         2 => [
-            spot("iCloud Drive", "icloud", .Folder(CLOUD), 16.5), spot("snowwhite", "house", .Folder(HOME)), spot("Orchard", "internaldrive", .Folder(TOP))
-            spot("AirDrop", "dot.radiowaves.left.and.right", .AirDrop, 16.0), spot("Network", "network", .Network), spot("Trash", "trash", .Folder(TRASH))
+            spot("iCloud Drive", "icloud", .Folder(CLOUD)), spot("snowwhite", "house", .Folder(HOME)), spot("Orchard", "internaldrive", .Folder(TOP))
+            spot("AirDrop", "dot.radiowaves.left.and.right", .AirDrop), spot("Network", "network", .Network), spot("Trash", "trash", .Folder(TRASH))
         ]
         _ => [spot(TAGS[t], "circle.fill", .Tag(t)) for t in 0..TAGS.len]
     }
 }
 
-const PLACE_H: f32 = 32.0
-priv const HEAD_H: f32 = 19.0
-priv const SECTION_GAP: f32 = 13.0
-
-fn sidebar(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    v.scroll("places", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: 10.0 } }) { mut v =>
-        for i in 0..SECTIONS.len {
-            if i > 0 { section_head(s, i, w, p, mut v) }
-            if s.folded & bit(i) == 0 { for o in spots(i) { place_row(s, o, w, p, mut v) } }
-            v.rect("gap $i", ui.Box { h: .Fixed(SECTION_GAP) })
+/// The sidebar as a window opens.
+fn side_at(place: Place) -> kit.navigation.State {
+    let side = kit.navigation.State.new("Places", top: giftapfel.BAR, visits_headings: true)
+    side.snug = true
+    side.apply_now(places(0), place.spot(), .None, 0)
+    side
+}
+/// The rows, without those under a heading whose bit is in `folded`.
+priv fn places(folded: u8) -> Vec<kit.navigation.Item> {
+    let out: Vec<kit.navigation.Item> = []
+    for i in 0..SECTIONS.len {
+        let open = folded & bit(i) == 0
+        if i > 0 { out.push(kit.navigation.Item { expanded: .Some(open), ..kit.navigation.Item.heading(SECTIONS[i], SECTIONS[i]) }) }
+        if !open { continue }
+        for o in spots(i) {
+            let tag: Option<ui.Color> = if o.to is .Tag(t) { .Some(tag_color(t)) } else { .None }
+            out.push(kit.navigation.Item {
+                height: PLACE_H, symbol_ink: .Accent, symbol_color: tag, symbol_size: if tag is .Some(_) { 12.0 } else { 17.0 }
+                trailing_symbol: if o.cloud { .Custom { name: "icloud", width: 18.0 } } else { .None }
+                ..kit.navigation.Item.new(o.name, o.name, o.symbol.clone())
+            })
         }
     }
-    // Faint up to the top of the window, and whole below the bar.
-    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: 28.0, shown: 0.16 }, giftapfel.EdgeStop { at: giftapfel.BAR, shown: 1.0 }], p.pane)
+    out
+}
+priv fn Place.spot(to: Place) -> Option<str> {
+    for i in 0..SECTIONS.len { for o in spots(i) { if o.to == to { return .Some(o.name.clone()) } } }
+    .None
 }
 
-priv fn section_head(s: State, i: u64, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let key = "head $i"
-    let id = v.scope_id().child(key)
-    let shut = s.folded & bit(i) != 0
-    let g = v.open_stack(key, ui.Box { h: .Fixed(HEAD_H) })
-    words(mut v, SECTIONS[i], 16.0, 15.0, w - 60.0, font(11.0, SEMIBOLD), p.ink(if p.dark { if p.active { 0.35 } else { 0.22 } } else if p.active { 0.43 } else { 0.29 }))
-    // The arrow shows under the pointer, and always on a closed section.
-    if v.hover_within(id) || shut {
-        symbol_at(mut v, "arrow", if shut { "chevron.right" } else { "chevron.down" }, w - 17.5, 9.5, 10.0, ui.SYMBOL_BOLD, p.secondary)
+/// Shows where the window is, and which sections are folded.
+fn State.place_side(mut s: State, now: u64) { s.side.apply(places(s.folded), s.trail.now.spot(), .None, now) }
+
+fn State.side_on(mut s: State, move m: kit.navigation.Msg, mut c: ui.Cmds<Msg>) {
+    let said = c.scope({ (move m: kit.navigation.Msg) -> Msg => .Side(move m) }) { mut c => s.side.on(move m, mut c) }
+    match move said {
+        .Some(.Selected { id, keys }) => {
+            for i in 0..SECTIONS.len { for o in spots(i) { if o.name == id { s.go(o.to, mut c) } } }
+            if keys { c.focus(s.side.focus_id()) }
+        }
+        .Some(.Toggled(id)) => {
+            for i in 1..SECTIONS.len { if SECTIONS[i] == id { s.folded = s.folded ^ bit(i) } }
+            s.place_side(c.now())
+        }
+        _ => {}
     }
-    v.end(move g)
-    v.on_click(.Fold(bit(i)))
-    v.keep_focus()
-    v.describe_role(.Disclosure)
-    v.describe_name(SECTIONS[i])
 }
 
-priv fn place_row(s: State, o: Spot, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let on = s.trail.now == o.to
-    let g = v.open_stack(o.name, ui.Box { h: .Fixed(PLACE_H) })
-    if on {
-        let fill = p.ink(if p.dark { if p.active { 0.13 } else { 0.06 } } else if p.active { 0.096 } else { 0.045 })
-        kit.fill(mut v, ui.Rect.new(10.0, 0.0, w - 20.0, PLACE_H), fill, 8.0)
-    }
-    let ink = if p.active { grey(p, 0x000000, 0xFFFFFF) } else { p.secondary }
-    words(mut v, o.name, 46.0, 21.0, w - 46.0 - if o.cloud { 38.0 } else { 16.0 }, font(13.0, if on { SEMIBOLD } else { REGULAR }), ink)
-    let tint = match o.to { .Tag(t) if p.active => tag_color(t), _ => if p.active { grey(p, 0x0073F5, 0x0A9BFF) } else { p.secondary } }
-    if o.cloud { symbol_at(mut v, "cloud", "icloud", w - 26.0, 16.0, 13.0, ui.SYMBOL_REGULAR, p.ink(0.18)) }
-    if o.to is .Tag(_) { kit.fill(mut v, ui.Rect.new(22.5, 9.75, 12.5, 12.5), tint, 6.25) } else {
-        let (dx, dy): (f32, f32) = match o.symbol { "icloud" => (0.25, -1.25), "person.2" => (0.25, 0.0), "trash" => (0.5, -0.75), "document" => (0.0, -0.25), _ => (0.0, 0.0) }
-        symbol_at(mut v, "symbol", o.symbol, 28.75 + dx, 16.0 + dy, o.points, ui.SYMBOL_REGULAR, tint)
-    }
-    v.end(move g)
-    v.on_click(.Go(o.to))
-    v.keep_focus()
-    v.describe_role(.ListItem)
-    v.describe_name(o.name)
-    v.describe(if on { ui.SELECTED } else { 0u8 }, "")
+fn sidebar(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let on = p.on_pane()
+    let h = v.height()
+    v.scope("places", { (move m: kit.navigation.Msg) -> Msg => .Side(move m) }) { mut v => s.side.draw(on, mut v, w, h) }
+    kit.scroll.over_pane(mut v, "top", giftapfel.BAR, s.side.above(v.now_ns), on, false)
 }

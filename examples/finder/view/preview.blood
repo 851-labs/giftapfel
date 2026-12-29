@@ -1,0 +1,39 @@
+/// One file large, with what there is to know about it: at the end of the columns, and beside the gallery.
+namespace finder
+
+/// The inspector beside the gallery.
+fn about(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let .Some(id) = s.gallery.current() else { return }
+    let i = node(id)
+    kit.place(mut v, "facts", ui.Rect.new(0.0, giftapfel.BAR, w, std.num.max(1.0, v.height() - giftapfel.BAR))) { mut v =>
+        draw_facts(mut v, s.files.all[i], w, p.on_pane())
+    }
+}
+/// A picture of the file with its facts below, in the open box.
+fn draw_preview(mut v: ui.View<Msg>, n: Node, i: u64, w: f32, h: f32, p: kit.Palette) {
+    let side = std.num.max(32.0, std.num.min(w - kit.SPACE_L * 2.0, h - FACTS - kit.SPACE_L * 3.0))
+    kit.place(mut v, "picture", ui.Rect.new(kit.SPACE_L, kit.SPACE_L, w - kit.SPACE_L * 2.0, side)) { mut v =>
+        art(mut v, "art", n, i, w - kit.SPACE_L * 2.0, side)
+    }
+    kit.place(mut v, "facts", ui.Rect.new(0.0, side + kit.SPACE_L * 2.0, w, FACTS)) { mut v => draw_facts(mut v, n, w, p) }
+}
+/// The room that the facts get under a picture.
+priv const FACTS: f32 = 190.0
+priv fn draw_facts(mut v: ui.View<Msg>, n: Node, w: f32, p: kit.Palette) {
+    let strong = v.style(ui.Style { font: p.weight(.Body, ui.FACE_SEMIBOLD), color: .Some(p.label) })
+    let quiet = v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) })
+    let pad = ui.Insets { left: kit.SPACE_L, right: kit.SPACE_L, top: 0.0, bottom: 0.0 }
+    v.col("facts", ui.Box { w: .Fixed(w), gap: kit.SPACE_XS, pad }) { mut v =>
+        v.text_box("name", n.name, .Fill, .Hug, strong)
+        let size = if n.kind is .Folder { "" } else { " – ${size_words(n)}" }
+        v.text_box("kind", "${n.kind.words()}$size", .Fill, .Hug, quiet)
+        v.rect("gap", ui.Box { h: .Fixed(kit.SPACE_S) })
+        v.text_box("title", "Information", .Fill, .Hug, strong)
+        v.rect("space", ui.Box { h: .Fixed(kit.SPACE_XS) })
+        let facts: Vec<kit.Fact> = [
+            kit.Fact { term: "Created", value: date_words(n.changed) }, kit.Fact { term: "Modified", value: date_words(n.changed) }
+            kit.Fact { term: "Tags", value: n.marks().words }
+        ]
+        kit.descriptions(mut v, "all", "Information", facts, w - kit.SPACE_L * 2.0, kit.Descriptions {}, p)
+    }
+}

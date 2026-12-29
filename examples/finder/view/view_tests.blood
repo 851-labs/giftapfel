@@ -1,57 +1,88 @@
-/// The window as a person uses it: with the pointer and the wheel.
+/// The window as a person uses it: what moves is on its way in between, and what is pressed answers.
 namespace finder
 
-priv fn state(mode: Mode) -> State {
-    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { side: giftapfel.PaneSize { usual: 168.0, min: 140.0, max: 320.0 } }), files: made_up() }
-    s.mode = mode
-    s
+impl ui.App<Msg> for State {
+    fn draw(m: State, mut v: ui.View<Msg>) { draw(m, mut v) }
+    fn on(mut m: State, msg: Msg, mut c: ui.Cmds<Msg>) {
+        let cmds = std.mem.replace(mut c, ui.Cmds.new<Msg>())
+        c = on(mut m, msg.clone(), move cmds)
+    }
+}
+priv fn desk(mode: Mode) -> kit.testing.Desk<State, Msg> {
+    let d = kit.testing.Desk.open(1060.0, 640.0, new_state(mode), kit.testing.QUICK_FRAME)
+    d.wait(300)
+    d
+}
+/// Where something is on the way to its new place, and there.
+priv fn way(mut d: kit.testing.Desk<State, Msg>, name: str) -> (f32, f32) {
+    d.wait(60)
+    let between = d.place(name).y
+    d.wait(1500)
+    (between, d.place(name).y)
 }
 
-test "a click in a column chooses its file, and a swipe sideways brings the columns before it back" {
-    let s = state(.Columns)
-    let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<Msg>(64u64, 640.0, 600.0)
-    w.prefer(.Instant)
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    let order = s.order()
-    w.input_with(mut s, .Down { x: 300.0, y: 117.0 }, draw, on)
-    w.input_with(mut s, .Up { x: 300.0, y: 117.0 }, draw, on)
-    assert s.choice.one() == .Some(order[2])
-    // A column of 245 and a preview of 240 are 13 wider than what is right of the sidebar.
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert s.pan == 0.0
-    w.input_with(mut s, .Wheel { x: 300.0, y: 300.0, dx: 8.0, dy: 1.0 }, draw, on)
-    assert s.pan == 8.0
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut s, .Wheel { x: 500.0, y: 300.0, dx: 50.0, dy: 1.0 }, draw, on)
-    assert s.pan == 13.0
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut s, .Wheel { x: 300.0, y: 300.0, dx: -50.0, dy: 1.0 }, draw, on)
-    assert s.pan == 0.0
-    // A swipe that goes down more than sideways belongs to the column.
-    w.input_with(mut s, .Wheel { x: 300.0, y: 300.0, dx: 8.0, dy: 30.0 }, draw, on)
-    assert s.pan == 0.0
+test "what is under a heading of the sidebar slides up as it folds, and turns around on its way" {
+    let d = desk(.List)
+    let old = d.place("AirDrop").y
+    d.click("Favorites")
+    let (between, new) = way(mut d, "AirDrop")
+    assert between > new && between < old && old - new == PLACE_H * 5.0
+    d.click("Favorites")
+    d.wait(60)
+    let up = d.place("AirDrop").y
+    d.click("Favorites")
+    assert (d.place("AirDrop").y - up).abs() < PLACE_H
+    d.wait(1500)
+    assert d.place("AirDrop").y == new
 }
-
-test "a path without room keeps the last name, then the folder around it, and shows the others as icons" {
-    let full = [40.0f32, 50.0, 60.0, 70.0]
-    assert path_names(full, 340.0) == [40.0f32, 50.0, 60.0, 70.0]
-    assert path_names(full, 300.0) == [0.0f32, 50.0, 60.0, 70.0]
-    assert path_names(full, 220.0) == [0.0f32, 0.0, 40.0, 70.0]
-    assert path_names(full, 160.0) == [0.0f32, 0.0, 0.0, 55.0]
+test "a folder in the list opens and closes in place, and the rows below go along" {
+    let d = desk(.List)
+    let old = d.place("Letters").y
+    let row = d.place("Harvest")
+    d.click_at(211.0, row.y + row.h / 2.0)
+    let (between, new) = way(mut d, "Letters")
+    assert between > old && between < new && new - old == 24.0 * 3.0
+    d.click_at(211.0, row.y + row.h / 2.0)
+    let (back, end) = way(mut d, "Letters")
+    assert back > old && back < new && end == old
 }
-
+test "a double click goes into a folder, and Back returns to it" {
+    let d = desk(.Icons)
+    let r = d.place("Harvest")
+    d.click("Harvest")
+    d.click("Harvest")
+    d.wait(400)
+    assert d.page.trail.now != .Folder(DOCUMENTS) && d.shows("Pears.txt")
+    d.click("Back")
+    d.wait(400)
+    assert d.page.trail.now == .Folder(DOCUMENTS) && d.place("Harvest") == r
+}
+test "a folder chosen in the columns opens beside, and a file shows its preview" {
+    let d = desk(.Columns)
+    d.click("Harvest")
+    d.wait(400)
+    assert d.shows("Pears.txt")
+    d.click("Notes.txt")
+    d.wait(400)
+    assert !d.shows("Pears.txt") && d.page.chosen_one() is .Some(_)
+}
 test "a press on a button of the toolbar opens its menu, and letting go leaves it open" {
-    let s = state(.List)
-    let sh = ui.Window.headless(.Dark)
-    let w = ui.Scene.open<Msg>(64u64, 1060.0, 640.0)
-    w.prefer(.Instant)
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut s, .Down { x: 713.0, y: 26.0 }, draw, on)
-    assert s.which is .Groups
-    assert s.menu.is_open()
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    w.input_with(mut s, .Up { x: 713.0, y: 26.0 }, draw, on)
-    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
-    assert s.menu.is_open()
+    let d = desk(.List)
+    let r = d.place("Group")
+    d.send(.Down { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    assert d.page.which is .Groups && d.page.menu.is_open()
+    d.redraw()
+    d.send(.Up { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 })
+    d.redraw()
+    assert d.page.menu.is_open()
+}
+test "a search looks everywhere, and Escape ends it with the keyboard on the files" {
+    let d = desk(.List)
+    d.key(.Char { ch: 'f' }, ui.Mods { cmd: true })
+    d.kind("apple")
+    d.wait(300)
+    assert d.page.searching && d.page.listed().len() == 2
+    d.key(.Escape)
+    d.wait(300)
+    assert !d.page.searching && d.scene.focused() == d.page.files_id()
 }

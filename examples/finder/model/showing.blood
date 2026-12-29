@@ -1,0 +1,244 @@
+/// The four ways to see the files: what each of them shows, and what it says happened. They know a file by its number,
+/// as words.
+namespace finder
+
+fn node(id: str) -> u64 { std.text.parse_u64(id) ?? TOP }
+/// Before the title of a group in the names of the list's rows. No file is called like this.
+priv const HEAD: str = "group "
+
+/// The files of the place, in the view that shows. With a time, those that are elsewhere now go there. `turned` are the
+/// rows of the list that were just opened or closed.
+fn State.show_files(mut s: State, now: u64, turned: [str] = []) {
+    match s.mode {
+        .List => s.table.show(s.lines(), turned, now)
+        .Icons => {
+            let ids: Vec<str> = []
+            let groups: Vec<layouts.grid.Group> = []
+            for (title, files) in s.groups() {
+                let open = !s.closed.contains(title)
+                if open { for i in files { ids.push("$i") } }
+                let turns: Option<bool> = if title.is_empty() { .None } else { .Some(open) }
+                groups.push(layouts.grid.Group { title: title.clone(), count: if open { files.len() } else { 0 }, open: turns })
+            }
+            s.grid.show(move ids, move groups, now)
+        }
+        .Columns => s.show_columns(now)
+        .Gallery => s.gallery.show(ids_of(s.in_order()))
+    }
+}
+priv fn ids_of(ids: Vec<u64>) -> Vec<str> { ["$i" for i in ids] }
+priv fn State.in_order(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for (_, files) in s.groups() { out.append_cloned(files) }
+    out
+}
+
+/// The rows of the list, with what is in open folders under them.
+priv fn State.lines(s: State) -> Vec<layouts.table.Line> {
+    let out: Vec<layouts.table.Line> = []
+    for (title, files) in s.groups() {
+        let open = !s.closed.contains(title)
+        if !title.is_empty() { out.push(layouts.table.Line { id: "$HEAD$title", head: true, open: .Some(open) }) }
+        if open { for i in files { s.add_line(mut out, i, 0) } }
+    }
+    out
+}
+priv fn State.add_line(s: State, mut out: Vec<layouts.table.Line>, i: u64, depth: u64) {
+    let folder = s.files.is_folder(i)
+    let open = folder && s.open.contains(i)
+    // What a search found lies in many folders, so none of them opens there.
+    let turns: Option<bool> = if folder && !s.is_finding() { .Some(open) } else { .None }
+    out.push(layouts.table.Line { id: "$i", depth, open: turns, takes: folder, whole: folder })
+    if turns == .Some(true) { for k in s.files.sorted(s.files.inside(i), s.sort) { s.add_line(mut out, k, depth + 1) } }
+}
+
+/// The folders that a place opens columns of. What isn't a folder is one column.
+priv fn State.root_name(s: State) -> str { if s.has_columns() { "${s.root()}" } else { "found" } }
+priv fn State.show_columns(mut s: State, now: u64) {
+    let root = s.root_name()
+    let path = s.columns.path()
+    if path.is_empty() || path[0] != root { return s.columns.start(root, ids_of(s.listed())) }
+    let _ = s.columns.open(root, ids_of(s.listed()), now)
+    for id in path[1..] {
+        // One before it may have closed it.
+        if s.columns.path().contains(id) { let _ = s.columns.open(id, s.names_in(node(id)), now) }
+    }
+}
+priv fn State.names_in(s: State, folder: u64) -> Vec<str> { ids_of(s.files.sorted(s.files.inside(folder), s.sort)) }
+/// Opens the column of a folder that is chosen, or the preview of a file.
+priv fn State.follow_choice(mut s: State, now: u64) {
+    let one = s.chosen_one()
+    if one is .Some(i) && s.files.is_folder(i) && s.has_columns() {
+        let _ = s.columns.open("$i", s.names_in(i), now)
+    } else { s.columns.set_preview(one is .Some(_), now) }
+}
+
+/// What is chosen, in the view that shows.
+fn State.chosen(s: State) -> Vec<u64> {
+    let ids = match s.mode {
+        .List => s.table.chosen(), .Icons => s.grid.chosen(), .Columns => s.columns.chosen(), .Gallery => s.gallery.chosen()
+    }
+    [node(id) for id in ids]
+}
+fn State.chosen_one(s: State) -> Option<u64> {
+    let all = s.chosen()
+    if all.len() == 1 { .Some(all[0]) } else { .None }
+}
+fn State.choose(mut s: State, files: Vec<u64>, now: u64) {
+    let ids = ids_of(files)
+    match s.mode {
+        .List => s.table.choose_all(ids, now), .Icons => s.grid.choose_all(ids, now), .Gallery => s.gallery.choose_all(ids, now)
+        .Columns => {
+            if files.is_empty() { return }
+            let root = s.root()
+            if s.has_columns() && s.files.is_in(files[0], root) {
+                for up in s.files.path(s.files.all[files[0]].up) {
+                    if up != root && s.files.is_in(up, root) { let _ = s.columns.open("$up", s.names_in(up), now) }
+                }
+            }
+            s.columns.choose_all(ids, now)
+            s.follow_choice(now)
+        }
+    }
+}
+/// What takes the keyboard.
+fn State.files_id(s: State) -> ui.Id {
+    match s.mode {
+        .List => s.table.focus_id(), .Icons => s.grid.focus_id(), .Columns => s.columns.focus_id(), .Gallery => s.gallery.focus_id()
+    }
+}
+/// Where something new goes: the folder of the column with the keyboard, or that of the window.
+fn State.new_in(s: State) -> u64 {
+    if !(s.mode is .Columns) || !s.has_columns() { return s.root() }
+    if s.chosen_one() is .Some(i) { if s.files.is_folder(i) { i } else { s.files.all[i].up } } else { s.root() }
+}
+fn State.begin_name(mut s: State, i: u64, mut c: ui.Cmds<Msg>) {
+    let id = "$i"
+    match s.mode {
+        .List => {
+            let files: view Files = s.files
+            s.table.begin_rename(id, mut c) { id, k => files.words(id, k) }
+        }
+        .Icons => s.grid.begin_rename(id, s.files.in_grid(id), mut c)
+        .Columns => s.columns.begin_rename(id, s.files.in_columns(id), mut c)
+        .Gallery => s.gallery.begin_rename(id, s.files.in_gallery(id), mut c)
+    }
+}
+
+// What they say
+
+/// The words of a cell of the list, by the number of its column.
+fn Files.words(f: Files, id: str, column: u64) -> str {
+    if id.starts_with(HEAD) { return if column == 0 { id[HEAD.len()..].clone() } else { "" } }
+    let n: view Node = f.all[node(id)]
+    match COLUMNS[column] {
+        .Name => n.name.clone(), .Date => date_words(n.changed), .Size => size_words(n), .Kind => n.kind.words().clone()
+    }
+}
+fn Files.in_grid(f: Files, id: str) -> layouts.grid.Item {
+    let n: view Node = f.all[node(id)]
+    let folder = n.kind is .Folder
+    layouts.grid.Item { name: n.name.clone(), takes: folder, whole: folder, marks: n.marks() }
+}
+fn Files.in_columns(f: Files, id: str) -> layouts.columns.Item {
+    let n: view Node = f.all[node(id)]
+    let folder = n.kind is .Folder
+    layouts.columns.Item { name: n.name.clone(), opens: folder, takes: folder, whole: folder, marks: n.marks() }
+}
+fn Files.in_gallery(f: Files, id: str) -> layouts.gallery.Item {
+    let n: view Node = f.all[node(id)]
+    layouts.gallery.Item { name: n.name.clone(), takes: n.kind is .Folder, whole: n.kind is .Folder }
+}
+/// The dots of its tags.
+fn Node.marks(n: Node) -> kit.Marks {
+    let on = [t for t in 0..TAGS.len if n.tags & bit(t) != 0]
+    kit.Marks { colors: [tag_color(t) for t in on], words: std.text.join([TAGS[t].clone() for t in on], ", ") }
+}
+
+fn State.table_on(mut s: State, move m: layouts.table.Msg, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    let files: view Files = s.files
+    let .Some(out) = s.table.on(move m, mut c, { id, k => files.words(id, k) }) else { return }
+    match move out {
+        .Chose => {}
+        .Arranged => { let _ = s.carry.take() }
+        .Opened(id) | .Sprung(id) => s.open_file(node(id), mut c)
+        .Sorted(by) => for k in COLUMNS { if k.title() == by.by { s.sort_by(s.sort.press(k), now) } }
+        .Typed { id, name } => s.table.set_problem(s.files.problem(node(id), name))
+        .Edited { id, name } => s.rename(id, name, now)
+        .Menu(id) => s.file_menu_at(match id { .Some(id) => .Some(s.table.row_id(id)), .None => .None }, mut c)
+        .Carry(m) => s.carry.on(move m, mut c)
+        .Dropped(id) => s.move_to(s.table.dragged().to_vec(), match id { .Some(id) => node(id), .None => s.root() }, now)
+        .Folded { rows, open, all } => {
+            for id in rows { s.fold(id, open, all) }
+            s.show_files(now, rows)
+        }
+    }
+}
+/// Opens or closes a group or a folder of the list, and with `all` every folder in it.
+fn State.fold(mut s: State, id: str, open: bool, all: bool) {
+    if id.starts_with(HEAD) {
+        let title = id[HEAD.len()..].clone()
+        s.closed.retain({ t => t != title })
+        if !open { s.closed.push(move title) }
+        return
+    }
+    let i = node(id)
+    s.open.retain({ x => x != i })
+    if open { s.open.push(i) }
+    if all { for k in s.files.inside(i) { if s.files.is_folder(k) { s.fold("$k", open, true) } } }
+}
+fn State.grid_on(mut s: State, move m: layouts.grid.Msg, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    let files: view Files = s.files
+    let .Some(out) = s.grid.on(move m, mut c, { id => files.in_grid(id) }) else { return }
+    match move out {
+        .Chose => {}
+        .Opened(id) | .Sprung(id) => s.open_file(node(id), mut c)
+        .Typed { id, name } => s.grid.set_problem(s.files.problem(node(id), name))
+        .Edited { id, name } => s.rename(id, name, now)
+        .Menu(id) => s.file_menu_at(match id { .Some(id) => s.grid.cell_id(id), .None => .None }, mut c)
+        .Carry(m) => s.carry.on(move m, mut c)
+        .Dropped(at) => s.move_to(s.grid.dragged().to_vec(), if move at is .On(id) { node(id) } else { s.root() }, now)
+        .Folded { group, open } => {
+            let groups = s.groups()
+            s.fold("$HEAD${groups[group].0}", open, false)
+            s.show_files(now)
+        }
+    }
+}
+fn State.columns_on(mut s: State, move m: layouts.columns.Msg, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    let files: view Files = s.files
+    let .Some(out) = s.columns.on(move m, mut c, { id => files.in_columns(id) }) else { return }
+    match move out {
+        .Chose => s.follow_choice(now)
+        .Opened(id) => s.open_file(node(id), mut c)
+        .Sprung(id) => { let _ = s.columns.open(id, s.names_in(node(id)), now) }
+        .Typed { id, name } => s.columns.set_problem(s.files.problem(node(id), name))
+        .Edited { id, name } => s.rename(id, name, now)
+        .Menu { row, .. } => {
+            s.follow_choice(now)
+            s.file_menu_at(match row { .Some(id) => s.columns.row_id(id), .None => .None }, mut c)
+        }
+        .Carry(m) => s.carry.on(move m, mut c)
+        .Dropped(at) => {
+            let folder = match move at { .On(id) | .In(id) => if id == "found" { s.root() } else { node(id) } }
+            s.move_to(s.columns.dragged().to_vec(), folder, now)
+        }
+    }
+}
+fn State.gallery_on(mut s: State, move m: layouts.gallery.Msg, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    let files: view Files = s.files
+    let .Some(out) = s.gallery.on(move m, mut c, { id => files.in_gallery(id) }) else { return }
+    match move out {
+        .Chose => {}
+        .Opened(id) | .Sprung(id) => s.open_file(node(id), mut c)
+        .Typed { id, name } => s.gallery.set_problem(s.files.problem(node(id), name))
+        .Edited { id, name } => s.rename(id, name, now)
+        .Menu(id) => s.file_menu_at(match id { .Some(_) => .Some(s.gallery.focus_id()), .None => .None }, mut c)
+        .Carry(m) => s.carry.on(move m, mut c)
+        .Dropped(at) => s.move_to(s.gallery.dragged().to_vec(), if move at is .On(id) { node(id) } else { s.root() }, now)
+    }
+}
