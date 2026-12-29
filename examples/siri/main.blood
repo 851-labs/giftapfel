@@ -34,8 +34,6 @@ struct State {
     folded: Vec<str> = []
     draft: ui.TextArea = ui.TextArea.of("")
     typed: Option<transcript.Launch> = .None
-    /// When the field left for its other place.
-    turned: Option<u64> = .None
     /// The field should have the keyboard.
     wants: bool = true
     only: Only = .All

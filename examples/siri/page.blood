@@ -9,10 +9,6 @@ const CLEAR: f32 = 6.0
 priv const GONE: f32 = 62.0
 /// What the column leaves free on both sides, together.
 priv const MARGINS: f32 = 68.0
-/// How long the field takes between the middle of an empty conversation and the bottom of one that has begun, and how
-/// long the question over it takes to appear.
-priv const GLIDE_NS: f32 = 190_000_000.0
-priv const FADE_NS: f32 = 160_000_000.0
 /// Larger than any text style.
 priv const GREETING: ui.Font = ui.Font { size_pt: 29.0, face: ui.FACE_SEMIBOLD, align: .Center }
 
@@ -58,25 +54,6 @@ fn Talk.turn_of(t: Talk, row: transcript.RowId) -> Option<u64> {
     t.turns.find_index({ x => row == row_id(x.id, .Asked) || row == row_id(x.id, .Actions) })
 }
 
-/// Core Animation's ease-out: the cubic Bézier curve through (0, 0) and (0.58, 1).
-priv fn ease_out(x: f32) -> f32 {
-    if x <= 0.0 || x >= 1.0 { return ui.clamp01(x) }
-    let (low, high) = (0.0f32, 1.0f32)
-    for _ in 0..16 {
-        let t = (low + high) / 2.0
-        if 3.0 * (1.0 - t) * t * t * 0.58 + t * t * t < x { low = t } else { high = t }
-    }
-    let t = (low + high) / 2.0
-    3.0 * (1.0 - t) * t * t + t * t * t
-}
-/// How far a way that began at `start` is, from 0 to 1.
-priv fn way(start: Option<u64>, long: f32, p: kit.Palette, mut v: ui.View<Msg>) -> f32 {
-    let .Some(from) = start else { return 1.0 }
-    if p.reduce_motion || v.now_ns >= from + long.to_u64() { return 1.0 }
-    v.keep_moving()
-    if v.now_ns > from { (v.now_ns - from).to_f32() / long } else { 0.0 }
-}
-
 fn State.draw_page(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     let h = v.height()
     let fresh = s.talks[s.at()].turns.is_empty()
@@ -86,8 +63,8 @@ fn State.draw_page(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     let tall = v.spring("tall", to, p.moves(kit.GROW), column)
     // In an empty conversation it is a little under the middle, so that it and its heading are in it.
     let (low, middle) = (h - tall - UNDER, (h - tall) / 2.0 + 17.0)
-    let gone = ease_out(way(s.turned, GLIDE_NS, p, mut v))
-    let y = if fresh { low + (middle - low) * gone } else { middle + (low - middle) * gone }
+    let lifted = v.spring("lifted", if fresh { 1.0 } else { 0.0 }, p.moves(kit.UNFOLD))
+    let y = low + (middle - low) * lifted
     // The transcript has the same column, so a question leaves from its left edge.
     let from = launch_from(ui.Rect.new(0.0, y, column, tall), scroll, p.m)
     if s.typed != .Some(from) { v.tell(.Typed(from)) }
@@ -99,7 +76,7 @@ fn State.draw_page(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
         draw_end(mut v, w, y, h, p)
     } else {
         // The question stays where the field goes, and fades in there.
-        let look = ui.Style { opacity: 0.3 + 0.7 * way(s.turned, FADE_NS, p, mut v), blocks_input: false }
+        let look = ui.Style { opacity: ui.clamp01(lifted), blocks_input: false }
         kit.place_styled(mut v, "heading", ui.Rect.new(0.0, middle - 71.0, w, 36.0), look) { mut v =>
             let words = v.style(ui.Style { color: .Some(p.label), font: GREETING })
             v.text_box("t", "What can I help with?", .Fill, .Fill, words)

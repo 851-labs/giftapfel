@@ -38,7 +38,7 @@ struct Talk {
     id: u64
     title: str
     month: str
-    /// How the last answer begins.
+    /// The first paragraph of the last answer, without marks.
     preview: str = ""
     sign: Option<Sign> = .None
     turns: Vec<Turn> = []
@@ -48,11 +48,13 @@ struct Talk {
 fn Talk.new(id: u64, title: str, month: str) -> Talk { Talk { id, title: title.clone(), month: month.clone() } }
 fn Talk.has_code(t: Talk) -> bool { t.turns.any({ x => x.whole.contains("```") }) }
 /// Takes the preview from the last answer.
-fn Talk.sum_up(mut t: Talk) {
-    if t.turns.is_empty() { return }
-    let words = kit.markdown.Doc.markdown(t.turns[t.turns.len() - 1].whole).text
-    let start = words[0..words.floor_char_boundary(std.num.min(words.len(), 200))].clone()
-    t.preview = start.replace("\n", " ").replace("\t", " ")
+fn Talk.sum_up(mut t: Talk) { if !t.turns.is_empty() { t.preview = first_paragraph(t.turns[t.turns.len() - 1].whole) } }
+/// The words of the first paragraph in one line. Headings, tables and code are none.
+fn first_paragraph(markdown: str) -> str {
+    let d = text.MarkdownDocument.parse(markdown)
+    let i = d.blocks.find_index({ b => b.kind is .Paragraph }) ?? return ""
+    let (r, units) = (d.blocks[i].range, kit.markdown.Units.of(d.text))
+    d.text[units.byte(r.start)..units.byte(r.end())].clone().replace("\n", " ")
 }
 /// Whether an answer is on its way.
 fn Talk.is_busy(t: Talk) -> bool { t.turns.any({ x => !x.is_done() }) }

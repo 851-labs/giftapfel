@@ -21,10 +21,8 @@ priv fn State.show_talk(mut s: State, now: u64) { s.view.sync(s.talks[s.at()].ro
 /// Shows another conversation, as it was left.
 fn State.select(mut s: State, id: u64, now: u64) {
     if s.open == id { return }
-    let was_fresh = true
     // The last one may be gone.
     if s.talk(s.open) is .Some(old) {
-        was_fresh = s.talks[old].turns.is_empty()
         s.talks[old].draft = s.draft.shown().clone()
         s.kept.insert(s.open, s.view.memory())
     }
@@ -34,7 +32,6 @@ fn State.select(mut s: State, id: u64, now: u64) {
     s.view.clear()
     s.view.recall_place(s.kept.remove(id) ?? transcript.Memory.new(), s.talks[i].rows(), now)
     s.view.fade_in(now)
-    if was_fresh != s.talks[i].turns.is_empty() { s.turned = .Some(now) }
     s.show_list(now)
 }
 /// Opens an empty conversation. One is enough.
@@ -62,7 +59,6 @@ fn State.ask(mut s: State, words: str, mut c: ui.Cmds<Msg>) {
     let turn = s.fresh()
     if s.talks[i].turns.is_empty() {
         s.talks[i].title = title_of(words)
-        s.turned = .Some(now)
         s.show_list(now)
     }
     s.talks[i].turns.push(Turn { id: turn, ask: words.clone(), whole: move whole, out: 0, sources: move sources })

@@ -196,3 +196,30 @@ test "a word more costs the same in a long conversation as in a short one" {
     }
     assert grew < 3
 }
+
+test "a preview is the first paragraph, without headings, tables, code and marks" {
+    let md = "## Boats\n\n| Way | Dry |\n| --- | --- |\n| Canoe | No |\n\n```swift\nlet a = 1\n```\n\nTake **both**\noars — [see here](https://a.example).\n\nAnd a hat."
+    assert first_paragraph(md) == "Take both oars — see here."
+    assert first_paragraph("| Way | Dry |\n| --- | --- |\n| Canoe | No |").is_empty() && first_paragraph("").is_empty()
+    let s = State.new()
+    assert s.talks[s.talk(8) ?? 0].preview == "Four knots do nearly everything:"
+    assert s.talks.all({ t => !t.preview.is_empty() })
+}
+
+test "the field turns back halfway from where it is" {
+    let d = desk()
+    let low = d.place("Ask Siri").y
+    d.say(.New)
+    d.wait(1000)
+    let high = d.place("Ask Siri").y
+    d.say(.Ask("Why is the sky blue?"))
+    d.wait(90)
+    let half = d.place("Ask Siri").y
+    assert half > high + 20.0 && half < low - 20.0
+    d.say(.New)
+    d.frames(1)
+    let turned = d.place("Ask Siri").y
+    assert (turned - half).abs() < (low - high) / 4.0
+    d.wait(1000)
+    assert (d.place("Ask Siri").y - high).abs() < 1.0
+}
