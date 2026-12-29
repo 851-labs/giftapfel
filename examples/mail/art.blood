@@ -1,4 +1,4 @@
-/// Pictures in letters, drawn here from boxes and circles, and the circle with a person's initials.
+/// Pictures in letters, drawn here from boxes and circles.
 namespace mail
 
 /// Every picture is this much lower than wide.
@@ -82,14 +82,4 @@ priv fn market(w: f32, mut v: ui.View<Msg>) {
         shape(mut v, "rim $b", ui.Rect.new(x * w, 0.36 * w, 0.17 * w, 0.012 * w), 0.004 * w, 0xC4935C, 1.0)
     }
     shape(mut v, "table", ui.Rect.new(0.15 * w, 0.415 * w, 0.70 * w, 0.03 * w), 0.004 * w, 0x9A6B42, 1.0)
-}
-
-/// White initials on a soft violet, as macOS shows people without a picture.
-fn face(mut v: ui.View<Msg>, key: str, name: str, side: f32) {
-    let ground = ui.Gradient { from: ui.Color.from_rgb(0xBCCDE6, 1.0), to: ui.Color.from_rgb(0x8A94C2, 1.0), vertical: true }
-    let g = v.open_col(key, ui.Box { w: .Fixed(side), h: .Fixed(side), justify: .Center, style: v.style(ui.Style { corners: .Circle, gradient: .Some(ground) }) })
-    let font = ui.Font.aligned((side * 0.41).round(), ui.FACE_SEMIBOLD, .Center)
-    v.text_box("letters", kit.initials(name), .Fill, .Hug, v.style(ui.Style { font, color: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)) }))
-    v.end(move g)
-    v.decorative()
 }

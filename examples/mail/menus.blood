@@ -1,8 +1,8 @@
 /// The menus of the window with the mailboxes.
 namespace mail
 
-@derive(Copy, Eq) enum Menu { Row, Flag, Move }
-fn Menu.name(m: Menu) -> str { match m { .Row => "Message", .Flag => "Flag", .Move => "Move to" } }
+@derive(Copy, Eq) enum Menu { Row, Flag, Move, Words { id: u64, part: u64 } }
+fn Menu.name(m: Menu) -> str { match m { .Row => "Message", .Flag => "Flag", .Move => "Move to", .Words { .. } => "Text" } }
 
 const FLAGS: [str; 7] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"]
 priv const FLAG_COLORS: [u32; 7] = [0xFF383C, 0xFF8D28, 0xFFCC00, 0x34C759, 0x0088FF, 0xAF52DE, 0x8E8E93]
@@ -17,7 +17,7 @@ fn State.flagged(s: State) -> bool { for i in s.touched() { if s.all[i].flag > 0
 
 fn State.items(s: State, which: Menu) -> ui.Menu<Msg> {
     let m = ui.Menu.new<Msg>()
-    match which { .Row => s.about_row(mut m), .Flag => s.flags(mut m), .Move => folders(mut m) }
+    match which { .Row => s.about_row(mut m), .Flag => s.flags(mut m), .Move => folders(mut m), .Words { id, part } => s.about_words(id, part, mut m) }
     move m
 }
 priv fn State.flags(s: State, mut m: ui.Menu<Msg>) {
@@ -33,6 +33,14 @@ priv fn State.flags(s: State, mut m: ui.Menu<Msg>) {
     m.item("Clear Flag", .Flag(0))
     m.symbol("flag.slash")
     m.enabled(now > 0)
+}
+
+priv fn State.about_words(s: State, id: u64, part: u64, mut m: ui.Menu<Msg>) {
+    m.item("Copy", .Words { id, part, m: .Copy(.Words) })
+    m.symbol("doc.on.doc")
+    m.enabled(s.texts.any({ r => r.id == id && r.parts[part].has_selection() }))
+    m.item("Select All", .Words { id, part, m: .SelectAll })
+    m.symbol("selection.pin.in.out")
 }
 
 priv fn folders(mut m: ui.Menu<Msg>) {

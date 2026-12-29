@@ -1,261 +1,155 @@
-/// The chosen thread: its letters under one another, the newest last. The sizes are those of Mail.
+/// What is chosen in the list: a thread with a card for each of its letters.
 namespace mail
 
-/// From the pane's edge to a card, and from a card's edge to what is on it.
-priv const SIDE: f32 = 8.0
-priv const PAD: f32 = 20.0
+/// Lines get no longer than this.
+priv const WIDE: f32 = 760.0
 priv const FACE: f32 = 32.0
-/// From the toolbar to the first letter: how many there are.
-priv const COUNT_H: f32 = 41.0
-/// Between two cards, and how round they are.
-priv const APART: f32 = 8.0
-priv const ROUND: f32 = 8.0
-/// The whole date fits beside a sender in a page this wide.
-priv const LONG_DATE: f32 = 560.0
 
-/// The ground around cards. A card itself is a hole in it, to what the list lies on too.
-priv fn ground(p: kit.Palette) -> ui.Color { if p.dark { ui.Color.from_rgb(0x1B1B1B, 1.0) } else { p.under_page } }
+/// The words of a letter, which can be selected and copied: its text, what comes after its pictures, and what it quotes.
+struct Reading { id: u64, parts: [kit.markdown.State; 3] }
+
+fn State.reading(s: State, m: Letter) -> Reading {
+    let (text, end) = (m.body.clone(), "")
+    if !m.art.is_empty() {
+        // Pictures come after the words that announce them, or before the last ones, which are a name.
+        let at = m.body.find_from(":\n\n", 0) ?? m.body.rfind("\n\n") ?? m.body.len()
+        if m.body[at..].starts_with(":") { at += 1 }
+        text = m.body[..at].clone()
+        end = std.text.trim(m.body[at..]).clone()
+    }
+    Reading { id: m.id, parts: [kit.markdown.State.new(kept_lines(text)), kit.markdown.State.new(kept_lines(end)), kit.markdown.State.new(s.quote(m.quotes, 0))] }
+}
+/// Markdown makes one line of two without this.
+priv fn kept_lines(text: str) -> str { text.replace("\n", "  \n") }
+/// A letter with what it quotes in turn, each one step further in.
+priv fn State.quote(s: State, id: u64, deep: u64) -> str {
+    let .Some(m) = s.all.find({ m => m.id == id }) else { return "" }
+    let text = "On ${m.at.date()}, at ${m.at.clock()}, ${s.people[m.from].name} wrote:\n\n${kept_lines(m.body)}"
+    if deep < 4 && m.quotes > 0 { text = "$text\n\n${s.quote(m.quotes, deep + 1)}" }
+    std.text.join(["> $one" for one in text.split("\n")], "\n")
+}
+
+/// The scroll view of the shown thread.
+fn State.page_id<M>(s: State, v: ui.View<M>) -> ui.Id { kit.scroll.content(giftapfel.page_id(v, s.page_key())) }
+priv fn State.page_key(s: State) -> str { if s.shown() is .Some(row) { "thread ${s.rows[row].id}" } else { "none" } }
 
 fn page(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let n = s.picks.count()
     let .Some(row) = s.shown() else {
-        v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.text("words", if n == 0 { "No Message Selected" } else { "$n Messages Selected" }, words(mut v, 26.0, ui.FACE_REGULAR, p.tertiary))
-        }
-        return
+        let n = s.list.picks.count()
+        let title = if n > 1 { "$n Messages Selected" } else { "No Message Selected" }
+        return kit.empty_state(mut v, "none", kit.EmptyState { symbol: .Custom { name: "envelope", width: 34.0 }, title }, p, .None, .None)
     }
     let t = s.rows[row]
-    let count = t.letters.len()
-    let many = count > 1
-    let view = v.scope_id().child("letters")
-    if s.landed != t.id {
-        // `letters` has the newest first.
-        let newest = if many { view.child("letter").index(s.all[t.letters[0]].id) } else { ui.Id.none() }
-        v.tell(.Landed { thread: t.id, view, newest })
-    }
-    v.scroll("letters", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: if many { 0.0 } else { 20.0 } } }) { mut v =>
-        let g = v.open_stack("count", ui.Box { h: .Fixed(COUNT_H) })
-        // Also over it, for when it is pulled down.
-        if many { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, -2000.0, w, 2000.0 + COUNT_H), fill: ground(p) }) }
-        put(mut v, "n", if many { "$count Messages" } else { "1 Message" }, ui.Rect.new(SIDE + PAD + 1.0, 17.0, 120.0, 14.0), 11.0, ui.FACE_REGULAR, p.secondary)
-        summarize(w, p, mut v)
-        v.end(move g)
-        if s.summary { summary(s, t, w, many, p, mut v) }
-        for k in 0..count { card(s, s.all[t.letters[count - 1 - k]], w, many, p, mut v) }
-        if many {
-            let g = v.open_stack("rest", ui.Box { h: .Fixed(APART) })
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 4000.0), fill: ground(p) })
-            v.end(move g)
+    let many = t.letters.len() > 1
+    let room = std.num.min(w - kit.SPACE_L * 2.0, WIDE)
+    let side = ((w - room) / 2.0).floor()
+    let pad = ui.Insets { left: side, top: kit.SPACE_S, right: side, bottom: kit.SPACE_XL }
+    kit.scroll.area(mut v, s.page_key(), p, ui.Box { h: .Fill }, kit.scroll.Spec { pad, gap: kit.SPACE_M, over_top: giftapfel.BAR }) { mut v =>
+        if s.landed != t.id {
+            let newest = v.scope_id().child("letter ${s.all[t.letters[0]].id}")
+            v.tell_first(.Landed { thread: t.id, newest: if many { newest } else { ui.Id.none() } })
         }
+        v.col("about", ui.Box { gap: kit.SPACE_XXS }) { mut v =>
+            v.text_box("subject", s.all[t.top].subject, .Fill, .Hug, v.style(ui.Style { font: p.weight(.Title2, ui.FACE_SEMIBOLD), color: .Some(p.label) }))
+            v.describe_heading(1)
+            if many { v.text_box("count", "${t.letters.len()} messages", .Fill, .Hug, v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) })) }
+        }
+        let fold = kit.Collapsible { open: s.summary, symbol: .Custom { name: "text.append", width: 16.0 } }
+        kit.collapsible(mut v, "summary", "Summary", fold, p, .Summarize) { mut v =>
+            v.text_box("words", s.summed_up(t), .Fill, .Hug, v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) }))
+        }
+        for k in 0..t.letters.len() { s.letter(s.all[t.letters[t.letters.len() - 1 - k]], many, room, p, mut v) }
     }
 }
 
-/// Shows what the thread says in a few words. The words are the first of each letter: nothing here thinks.
-priv fn summarize(w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let tw = width(mut v, "Summarize", 12.0, ui.FACE_BOLD)
-    let end = w - SIDE - PAD - 2.0
-    kit.place(mut v, "summarize", ui.Rect.new(end - tw - 24.0, 14.0, tw + 26.0, 20.0)) { mut v =>
-        mark(mut v, "symbol", "text.line.2.summary", 11.8, 8.8, 13.0, ui.SYMBOL_SEMIBOLD, p.secondary)
-        put(mut v, "words", "Summarize", ui.Rect.new(24.0, 2.5, tw + 2.0, 15.0), 12.0, ui.FACE_BOLD, p.secondary)
-    }
-    v.on_click(.Summarize)
-    v.describe_role(.Button)
-    v.describe_name("Summarize")
-    v.keep_focus()
-}
-priv fn summary(s: State, t: Thread, w: f32, many: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+/// The first full sentence of each letter.
+priv fn State.summed_up(s: State, t: Thread) -> str {
     let said: Vec<str> = []
     let n = t.letters.len()
     for k in 0..n {
         let m = s.all[t.letters[n - 1 - k]]
-        for line in preview(m.body).split(". ") { if line.len() > 24 { said.push("${s.people[m.from].name}: $line.") ; break } }
+        for one in preview(m.body).split(". ") { if one.len() > 24 { said.push("${s.people[m.from].name}: $one."); break } }
     }
-    let g = v.open_col("summary", ui.Box { pad: ui.Insets { left: SIDE + PAD, right: SIDE + PAD, bottom: 14.0 } })
-    if many { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, w, 2000.0), fill: ground(p) }) }
-    v.text_box("words", std.text.join(said, "\n"), .Fill, .Hug, words(mut v, 12.0, ui.FACE_REGULAR, p.label))
-    v.end(move g)
+    std.text.join(said, "\n")
 }
 
-/// One letter. In a thread it is a card: the ground is drawn around it, with round corners.
-priv fn card(s: State, m: Letter, w: f32, many: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn State.letter(s: State, m: Letter, many: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let open = !many || s.open.contains(m.id)
-    let g = v.open_stack_at("letter", m.id, ui.Box {})
-    if many { v.stack("around", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) }) { mut v => around(ground(p), w, mut v) } }
-    v.col("card", ui.Box { pad: ui.Insets { left: SIDE, right: SIDE, bottom: if many { APART } else { 0.0 } } }) { mut v =>
-        if open { header(s, m, w - SIDE * 2.0, many, p, mut v); body(s, m, w - SIDE * 2.0, p, mut v) } else { folded(s, m, w - SIDE * 2.0, p, mut v) }
+    let room = w - kit.SPACE_L * 2.0
+    let box = ui.Box { pad: ui.Insets.zero() }
+    kit.card(mut v, "letter ${m.id}", kit.Card { look: .Outlined, box }, p) { mut v =>
+        s.head(m, open, many, room, p, mut v)
+        let pad = ui.Insets { left: kit.SPACE_L, right: kit.SPACE_L, bottom: kit.SPACE_L }
+        kit.unfold(mut v, "body", open, pad, p) { mut v =>
+            v.col("parts", ui.Box { gap: kit.SPACE_M }) { mut v => s.body(m, room, p, mut v) }
+        }
     }
-    v.end(move g)
 }
-/// The ground beside and under a card, and in its four corners.
-priv fn around(fill: ui.Color, w: f32, mut v: ui.View<Msg>) {
-    let bg = v.style(ui.Style { bg: .Some(fill) })
-    v.col("rows", ui.Box { h: .Fill }) { mut v =>
-        v.row("sides", ui.Box { h: .Fill }) { mut v =>
-            v.rect("left", ui.Box { w: .Fixed(SIDE), h: .Fill, style: bg })
-            v.col("corners", ui.Box { h: .Fill }) { mut v =>
-                v.row("top", ui.Box { h: .Fixed(ROUND) }) { mut v => corner("a", 0.0, 0.0, fill, mut v); v.space(); corner("b", ROUND, 0.0, fill, mut v) }
-                v.space()
-                v.row("bottom", ui.Box { h: .Fixed(ROUND) }) { mut v => corner("c", 0.0, ROUND, fill, mut v); v.space(); corner("d", ROUND, ROUND, fill, mut v) }
+
+priv fn State.head(s: State, m: Letter, open: bool, many: bool, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let who = s.people[m.from].name.clone()
+    let date = if open { m.at.long() } else { m.at.short(NOW) }
+    let at_end = v.measure_text(date, p.font(.Subheadline)).ceil() + 1.0
+    let words = room - FACE - kit.SPACE_M
+    let shown = ui.clamp01(v.spring("open", if open { 1.0 } else { 0.0 }, p.motion().token()))
+    let look = v.style(ui.Style { radius: p.m.radii.group, squircle: true, hover_bg: if many { .Some(p.fill_weak) } else { .None } })
+    v.row("head", ui.Box { gap: kit.SPACE_M, align: .Center, pad: ui.Insets.xy(kit.SPACE_L, kit.SPACE_M), style: look }) { mut v =>
+        kit.avatar(mut v, "face", kit.Person { name: who.clone() }, kit.Avatar { side: FACE }, p)
+        v.col("words", ui.Box { gap: kit.SPACE_XXS }) { mut v =>
+            v.row("top", ui.Box { h: .Fixed(p.line(.Body)), gap: kit.SPACE_S, align: .Center }) { mut v =>
+                line(mut v, "who", who, words - at_end - kit.SPACE_S, p.weight(.Body, ui.FACE_SEMIBOLD), p.label)
+                v.text_box("date", date, .Fixed(at_end), .Hug, v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) }))
             }
-            v.rect("right", ui.Box { w: .Fixed(SIDE), h: .Fill, style: bg })
-        }
-        v.rect("under", ui.Box { w: .Fixed(w), h: .Fixed(APART), style: bg })
-    }
-}
-/// What is outside of a round corner: a part of a thick ring, whose hole is as round as the card. `x` and `y` say which.
-priv fn corner(key: str, x: f32, y: f32, fill: ui.Color, mut v: ui.View<Msg>) {
-    let g = v.open_stack(key, ui.Box { w: .Fixed(ROUND), h: .Fixed(ROUND), style: v.style(ui.Style { clip_children: true }) })
-    let ring = ui.Rect.new(0.0 - ROUND - x, 0.0 - ROUND - y, ROUND * 4.0, ROUND * 4.0)
-    let _ = v.paint_rect(ui.PaintRect { at: ring, fill: ui.Color.clear(), radius: ROUND * 2.0, border_w: ROUND, border_color: fill })
-    v.end(move g)
-}
-
-/// A letter of a thread that is closed: who, the first words, and when.
-priv fn folded(s: State, m: Letter, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let who = s.people[m.from].name
-    let g = v.open_stack("closed", ui.Box { h: .Fixed(46.0) })
-    kit.place_at(mut v, "face", PAD, 11.0) { mut v => face(mut v, "face", who, 24.0) }
-    let x = PAD + 34.0
-    let date = m.at.short(NOW)
-    let dw = width(mut v, date, 12.0, ui.FACE_REGULAR)
-    let ww = width(mut v, who, 13.0, ui.FACE_SEMIBOLD)
-    put(mut v, "who", who, ui.Rect.new(x, 15.0, ww + 2.0, 16.0), 13.0, ui.FACE_SEMIBOLD, p.label)
-    put_short(mut v, "words", preview(m.body), ui.Rect.new(x + ww + 8.0, 15.5, w - x - ww - dw - PAD - 20.0, 15.0), 12.0, ui.FACE_REGULAR, p.secondary)
-    put(mut v, "date", date, ui.Rect.new(w - PAD - dw, 15.5, dw + 1.0, 15.0), 12.0, ui.FACE_REGULAR, p.secondary)
-    v.end(move g)
-    v.on_click(.Open(m.id))
-    v.describe_role(.Disclosure)
-    v.describe_name("$who, $date")
-    v.describe(ui.COLLAPSED, "")
-}
-
-/// Who wrote it, what it is about, and who else got it. In a thread a click on it closes the letter.
-priv fn header(s: State, m: Letter, w: f32, many: bool, p: kit.Palette, mut v: ui.View<Msg>) {
-    let who = s.people[m.from]
-    let more = s.details.contains(m.id)
-    let line = if m.cc.is_empty() { 87.5 } else { 105.5 }
-    let g = v.open_stack("header", ui.Box { h: .Fixed(line + 0.5) })
-    kit.place_at(mut v, "face", PAD, 19.0) { mut v => face(mut v, "face", who.name, FACE) }
-    let x = PAD + FACE + 10.0
-    let end = w - PAD
-    let date = if w > LONG_DATE { m.at.long() } else { m.at.short(NOW) }
-    let dw = width(mut v, date, 12.0, ui.FACE_REGULAR)
-    put(mut v, "date", date, ui.Rect.new(end - dw, 19.0, dw + 1.0, 15.0), 12.0, ui.FACE_REGULAR, p.secondary)
-    let room = end - dw - 12.0 - x
-    let name = if more { "${who.name} <${who.address}>" } else { who.name.clone() }
-    let ww = std.num.min(width(mut v, name, 14.0, ui.FACE_SEMIBOLD), room)
-    put_short(mut v, "who", name, ui.Rect.new(x, 17.5, room, 17.0), 14.0, ui.FACE_SEMIBOLD, p.label)
-    if m.vip { mark(mut v, "vip", "star.fill", x + ww + 10.0, 26.0, 10.0, ui.SYMBOL_REGULAR, p.yellow) }
-    let marks = end
-    if !many || more {
-        let says = if more { "Hide" } else { "Details" }
-        let sw = width(mut v, says, 12.0, ui.FACE_REGULAR)
-        kit.place(mut v, "details", ui.Rect.new(end - sw, 48.0, sw + 1.0, 15.0)) { mut v =>
-            v.text("words", says, words(mut v, 12.0, ui.FACE_REGULAR, p.link))
-            v.decorative()
-        }
-        v.on_click(.Details(m.id))
-        v.describe_role(.Button)
-        v.describe_name(says)
-        v.keep_focus()
-        marks = marks - sw - 10.0
-    }
-    if m.flag > 0 { mark(mut v, "flag", "flag.fill", marks - 6.0, 46.0, 11.0, ui.SYMBOL_REGULAR, flag_color(m.flag)); marks = marks - 18.0 }
-    if !m.files.is_empty() { mark(mut v, "files", "paperclip", marks - 6.0, 46.0, 11.0, ui.SYMBOL_REGULAR, p.secondary); marks = marks - 18.0 }
-    put_short(mut v, "subject", m.subject, ui.Rect.new(x + 1.0, 38.5, marks - x - 4.0, 15.0), 12.0, ui.FACE_REGULAR, p.label)
-    line_to(mut v, "to", "To:", if more { addresses(m.to, s.people) } else { names(m.to, s.people) }, x + 1.0, 57.5, marks - x - 4.0, p)
-    if !m.cc.is_empty() { line_to(mut v, "cc", "Cc:", if more { addresses(m.cc, s.people) } else { names(m.cc, s.people) }, x + 1.0, 75.5, end - x, p) }
-    kit.place_styled(mut v, "line", ui.Rect.new(PAD, line, w - PAD - if many { 0.0 } else { PAD }, 1.0), ui.Style { bg: .Some(p.separator) }) { mut _v => }
-    v.end(move g)
-    if !many { return }
-    v.on_click(.Open(m.id))
-    v.describe_role(.Disclosure)
-    v.describe_name("${who.name}, $date")
-    v.describe(ui.EXPANDED, "")
-}
-priv fn addresses(who: Vec<u64>, people: Vec<Person>) -> str { std.text.join(["${people[i].name} <${people[i].address}>" for i in who], ", ") }
-priv fn line_to(mut v: ui.View<Msg>, key: str, label: str, who: str, x: f32, y: f32, room: f32, p: kit.Palette) {
-    let lw = width(mut v, label, 12.0, ui.FACE_REGULAR) + 5.0
-    put(mut v, "$key label", label, ui.Rect.new(x, y, lw, 15.0), 12.0, ui.FACE_REGULAR, p.label)
-    put_short(mut v, key, who, ui.Rect.new(x + lw, y, room - lw, 15.0), 12.0, ui.FACE_REGULAR, p.secondary)
-}
-
-/// A paragraph in the plain face, with its narrow lines. Each line is placed by itself, 14 points under the last.
-priv fn plain(mut v: ui.View<Msg>, key: str, text: str, w: f32, ink: ui.Color) {
-    let font = ui.Font.sized(12.0, PLAIN)
-    let flow = v.text_flow(text, font, 14.0, w)
-    let g = v.open_stack(key, ui.Box { h: .Fixed(14.0 * flow.lines.len().to_f32()) })
-    for i in 0..flow.lines.len() {
-        let one = std.text.trim_end(text[flow.lines[i].start..flow.lines[i].end]).clone()
-        kit.place(mut v, "line $i", ui.Rect.new(0.0, 14.0 * i.to_f32(), w + 2.0, 14.0)) { mut v => v.text_box("words", one, .Fill, .Fixed(14.0), v.style(ui.Style { font, color: .Some(ink) })); v.decorative() }
-    }
-    v.end(move g)
-    v.describe_role(.Label)
-    v.describe_name(text)
-}
-priv fn body(s: State, m: Letter, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let room = w - PAD * 2.0
-    v.col("body", ui.Box { gap: 14.0, pad: ui.Insets { left: PAD, right: PAD, top: 20.0, bottom: 20.0 } }) { mut v =>
-        let parts: Vec<str> = [one.clone() for one in m.body.split("\n\n")]
-        for i in 0..parts.len() {
-            plain(mut v, "part $i", parts[i], room, p.label)
-            // Pictures come before the last words, which are a name.
-            if i + 2 == parts.len() || parts.len() == 1 { for k in 0..m.art.len() { art(m.art[k], "art $k", std.num.min(room, 560.0), mut v) } }
-        }
-        if !m.files.is_empty() { files(m, room, p, mut v) }
-        if m.quotes > 0 { quoted(s, m, room, p, mut v) }
-    }
-}
-
-/// What is attached, side by side where there is room.
-priv fn files(m: Letter, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let fit = std.num.max(1, ((room + 10.0) / 230.0).to_u64())
-    let bg = p.ink(if p.dark { 0.07 } else { 0.04 })
-    for from in 0..(m.files.len() + fit - 1) / fit {
-        v.row("files $from", ui.Box { gap: 10.0 }) { mut v =>
-            for i in from * fit..std.num.min((from + 1) * fit, m.files.len()) {
-                let f = m.files[i]
-                let g = v.open_stack(f.name, ui.Box { w: .Fixed(std.num.min(220.0, room)), h: .Fixed(52.0), style: v.style(ui.Style { bg: .Some(bg), radius: 10.0 }) })
-                mark(mut v, "symbol", f.symbol, 27.0, 26.0, 22.0, ui.SYMBOL_REGULAR, p.accent)
-                put_short(mut v, "name", f.name, ui.Rect.new(50.0, 10.0, 156.0, 15.0), 12.0, ui.FACE_MEDIUM, p.label)
-                put(mut v, "size", f.size, ui.Rect.new(50.0, 26.5, 156.0, 14.0), 11.0, ui.FACE_REGULAR, p.secondary)
-                v.end(move g)
-                v.describe_name("${f.name}, ${f.size}")
+            // One line is gone before the other comes.
+            v.stack("under", ui.Box { h: .Fixed(p.line(.Callout)) }) { mut v =>
+                for (key, text, much) in [("to", "To: ${names(m.to, s.people)}", shown * 2.0 - 1.0), ("preview", preview(m.body), 1.0 - shown * 2.0)] {
+                    if much <= 0.0 { continue }
+                    let g = v.open_stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { opacity: much }) })
+                    line(mut v, "words", text, words, p.font(.Callout), p.secondary)
+                    v.end(move g)
+                }
             }
         }
-    }
-}
-
-/// The letter that was answered. It is closed at first, and has its own quote one step further in.
-priv fn quoted(s: State, m: Letter, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let open = s.quotes.contains(m.id)
-    let who = for one in s.all { if one.id == m.quotes { break s.people[one.from].name.clone() } } else { "" }
-    v.row("more", ui.Box { w: .Hug, h: .Fixed(14.0), align: .Center }) { mut v =>
-        v.text("words", if open { "See Less" } else { "See More" }, words(mut v, 11.0, PLAIN_BOLD, p.link))
         v.decorative()
-        if !open {
-            v.text("who", " from $who", words(mut v, 11.0, PLAIN, p.link))
-            v.decorative()
-        }
     }
-    v.on_click(.Quote(m.id))
-    v.describe_name(if open { "Hide Quoted Text" } else { "Show Quoted Text" })
-    if open { quote(s, m.quotes, 0, room - 12.0, p, mut v) }
-}
-/// `w` is how wide its words are.
-priv fn quote(s: State, id: u64, deep: u64, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let ink = if deep % 2 == 0 { p.blue } else { ui.Color.from_rgb(if p.dark { 0xBF5AF2 } else { 0xAF52DE }, 1.0) }
-    for m in s.all {
-        if m.id != id { continue }
-        let who = s.people[m.from]
-        v.row("quote $id", ui.Box { gap: 10.0 }) { mut v =>
-            let g = v.open_col("text", ui.Box { gap: 14.0, pad: ui.Insets { left: 12.0 }, style: v.style(ui.Style { clip_children: true }) })
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, 2.0, 100000.0), fill: ink, radius: 1.0 })
-            plain(mut v, "head", "On ${m.at.date()}, at ${m.at.clock()}, ${who.name} <${who.address}> wrote:", w, ink)
-            let parts: Vec<str> = [one.clone() for one in m.body.split("\n\n")]
-            for i in 0..parts.len() { plain(mut v, "part $i", parts[i], w, ink) }
-            if m.quotes > 0 && deep < 4 { quote(s, m.quotes, deep + 1, w - 12.0, p, mut v) }
-            v.end(move g)
-        }
+    v.describe_name("$who, $date")
+    if many {
+        v.on_click(.Open(m.id))
+        v.describe_role(.Disclosure)
+        v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, "")
     }
 }
+
+priv fn State.body(s: State, m: Letter, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let detail = kit.Collapsible { open: s.details.contains(m.id) }
+    kit.collapsible(mut v, "details", "Details", detail, p, .Details(m.id)) { mut v =>
+        let facts: Vec<kit.Fact> = [
+            kit.Fact { term: "From", value: addresses([m.from], s.people) }, kit.Fact { term: "To", value: addresses(m.to, s.people) }
+        ]
+        if !m.cc.is_empty() { facts.push(kit.Fact { term: "Cc", value: addresses(m.cc, s.people) }) }
+        facts.push(kit.Fact { term: "Subject", value: m.subject.clone() })
+        kit.descriptions(mut v, "facts", "Details", facts, room - 38.0, kit.Descriptions {}, p)
+    }
+    s.words(m.id, 0, "Message", room, p, mut v)
+    for k in 0..m.art.len() { art(m.art[k], "art $k", std.num.min(room, 560.0), mut v) }
+    if !m.art.is_empty() { s.words(m.id, 1, "Message, continued", room, p, mut v) }
+    for f in m.files {
+        kit.card(mut v, f.name, kit.Card { look: .Filled, box: ui.Box { w: .Fixed(std.num.min(260.0, room)), pad: ui.Insets.xy(kit.SPACE_M, kit.SPACE_S) } }, p) { mut v =>
+            kit.card_head(mut v, "file", kit.CardHead { symbol: .Custom { name: f.symbol.clone(), width: 20.0 }, title: f.name.clone(), detail: f.size.clone() }, p)
+        }
+    }
+    if m.quotes == 0 { return }
+    let quote = kit.Collapsible { open: s.quotes.contains(m.id) }
+    kit.collapsible(mut v, "quote", "Quoted Text", quote, p, .Quote(m.id)) { mut v => s.words(m.id, 2, "Quoted text", room - 38.0, p, mut v) }
+}
+
+priv fn State.words(s: State, id: u64, part: u64, name: str, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let .Some(r) = s.texts.find({ r => r.id == id }) else { return }
+    v.stack("text $part", ui.Box { h: .Hug }) { mut v =>
+        v.scope("words", { (move m: kit.markdown.Msg) -> Msg => .Words { id, part, m: move m } }) { mut v =>
+            let _ = r.parts[part].draw(p, mut v, name, w)
+        }
+    }
+}
+
+priv fn addresses(who: Vec<u64>, people: Vec<Person>) -> str { std.text.join(["${people[i].name} <${people[i].address}>" for i in who], ", ") }

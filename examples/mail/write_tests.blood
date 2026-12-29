@@ -35,19 +35,20 @@ test "what is sent lies in Sent and in its thread" {
 
 test "a row stays open, springs back or acts by how far it was pushed" {
     let s = Swipe {}
-    assert(s.takes(7, 5.0, 1.0, .Began) && !s.takes(7, 1.0, 5.0, .Began) && !s.takes(7, 5.0, 0.0, .None))
-    assert(s.on(7, 20.0, .Changed, 340.0) is .None)
-    // On with it, also when the fingers go down a little.
-    assert(s.takes(7, 1.0, 9.0, .Changed) && s.x == -20.0)
-    assert(s.on(7, 0.0, .Ended, 340.0) is .None && s.rest is .Shut)
-    let _ = s.on(7, 60.0, .Changed, 340.0)
-    let _ = s.on(7, 0.0, .Ended, 340.0)
-    assert(s.rest is .Left && s.x == rests(.Left))
-    let _ = s.on(7, 120.0, .Changed, 340.0)
-    assert(s.on(7, 0.0, .Ended, 340.0) is .Some(.Trash) && s.rest is .Shut)
+    let list = no_rows()
+    let later: u64 = 5_000_000_000
+    assert(s.on(7, 20.0, .Changed, 340.0, list, 1) is .None && s.held && s.at(7, 1) == -20.0)
+    assert(s.on(7, 0.0, .Ended, 340.0, list, 1) is .None && s.at(7, later) == 0.0)
+    let _ = s.on(7, 60.0, .Changed, 340.0, list, later)
+    let _ = s.on(7, 0.0, .Ended, 340.0, list, later)
+    assert(s.at(7, later * 2) == rests(.Left))
+    let _ = s.on(7, 120.0, .Changed, 340.0, list, later * 2)
+    assert(s.on(7, 0.0, .Ended, 340.0, list, later * 2) is .Some((7, .Trash)))
+    // It goes on out of the list.
+    assert(s.at(7, later * 3) == -340.0)
     // Another row starts from its own place.
-    let _ = s.on(8, -250.0, .Changed, 340.0)
-    assert(s.x == 250.0 && s.on(8, 0.0, .Ended, 340.0) is .Some(.Read))
+    let _ = s.on(8, -250.0, .Changed, 340.0, list, later * 3)
+    assert(s.x == 250.0 && s.on(8, 0.0, .Ended, 340.0, list, later * 3) is .Some((8, .Read)))
 }
 
 test "the toolbar makes the search a button before it gives up the flag and the folder" {
@@ -91,7 +92,7 @@ test "the title counts the unread rows of its mailbox, also while something is l
     let s = State.first()
     let _ = on(mut s, .Search("barn"), ui.Cmds.new<Msg>())
     assert(s.rows.len() == 3 && s.unread_rows() == 1)
-    let _ = on(mut s, .Go { place: .All(.Sent), within: false }, ui.Cmds.new<Msg>())
+    s.go(.All(.Sent), false)
     assert(s.rows.len() == 2 && s.unread_rows() == 0)
 }
 
@@ -101,14 +102,4 @@ test "a draft with something in it asks before it closes" {
     assert(empty.on(.Close, mut c) is .Dropped)
     let d = Draft { subject: "Barn keys" }
     assert(d.on(.Close, mut c) is .Stays && d.asks.is_open())
-}
-
-test "a right click chooses its row, unless it is one of the chosen" {
-    let s = State.first()
-    let opens = Msg.RowMenu { row: 2, at: .OpenAt { id: ui.key("row"), x: 400.0, y: 300.0 } }
-    let _ = on(mut s, opens.clone(), ui.Cmds.new<Msg>())
-    assert(s.menu is .Row && s.menus.is_open() && s.picks.count() == 1 && s.picks.has(2))
-    s.picks.all(s.rows.len(), 0)
-    let _ = on(mut s, opens, ui.Cmds.new<Msg>())
-    assert(s.picks.count() == s.rows.len())
 }

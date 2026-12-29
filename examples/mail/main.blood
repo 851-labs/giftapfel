@@ -10,19 +10,24 @@ struct State {
     place: Place = .All(.Inbox)
     /// It was chosen under the mailbox of all accounts.
     within: bool = false
-    /// The mailboxes of all accounts that show those of each.
-    unfolded: Vec<str> = []
-    /// Which sections of the sidebar are closed.
-    folded: [bool; 4] = [false, false, false, false]
+    side: kit.navigation.State
+    /// The sections that are open, and the mailboxes of all accounts that show those of each.
+    unfolded: Vec<str>
     filter: Filter = Filter {}
     rows: Vec<Thread> = []
-    picks: kit.list.Picks
+    /// Rows that left a moment ago, for as long as something of them shows.
+    gone: Vec<Thread> = []
+    list: kit.list.Rows
+    /// The words of the shown thread.
+    texts: Vec<Reading> = []
     /// Letters of the shown thread that are open, by their id, and those whose quote is.
     open: Vec<u64> = []
     quotes: Vec<u64> = []
-    /// Letters that show addresses, not only names.
+    /// Letters that show who got them, with their addresses.
     details: Vec<u64> = []
     summary: bool = false
+    /// The thread whose letters are open as `open` says.
+    showing: u64 = 0
     /// The thread that the page has scrolled to its newest letter for.
     landed: u64 = 0
     /// The search has the toolbar, where there is little room.
@@ -43,19 +48,21 @@ struct State {
 fn State.first() -> State {
     let side = giftapfel.PaneSize { usual: 220.0, min: 180.0, max: 340.0 }
     let list = giftapfel.PaneSize { usual: 340.0, min: 260.0, max: 520.0 }
-    let s = State { columns: giftapfel.Columns.new(giftapfel.Panes { side }, list), people: people(), all: letters(), picks: kit.list.Picks.new(true) }
-    s.fill(false)
-    s.picks.only(0)
+    let s = State {
+        columns: giftapfel.Columns.new(giftapfel.Panes { side }, list), people: people(), all: letters(), list: no_rows()
+        side: kit.navigation.State.new("Mailboxes", top: giftapfel.BAR, visits_headings: true), unfolded: [one.clone() for one in SECTIONS]
+    }
+    s.fill(false, 0)
+    s.list.picks.only(0)
     s.show_newest()
+    s.show_mailboxes(0)
     s
 }
 
 const MAIL: giftapfel.WindowSize = giftapfel.WindowSize { w: 1180.0, h: 760.0, least_w: 760.0, least_h: 420.0 }
-/// What letters without a look of their own are read in.
-priv const FACES: [ui.WindowFace; 2] = [ui.WindowFace { face: PLAIN, spec: "Helvetica", weight: 0 }, ui.WindowFace { face: PLAIN_BOLD, spec: "Helvetica-Bold", weight: 0 }]
 
 fn windows(s: State, mut ask: ui.app.Shell<Win, Msg>) {
-    if !s.shut { ask.window(.Mail, "Giftapfel Mail", MAIL.spec("Mail", FACES), .Shut) }
+    if !s.shut { ask.window(.Mail, "Giftapfel Mail", MAIL.spec("Mail"), .Shut) }
     for d in s.drafts { ask.window(.Letter(d.id), d.title, LETTER.spec("Letter"), .Draft(d.id, .Close)) }
 }
 
@@ -73,19 +80,22 @@ priv fn mailboxes(s: State, mut v: ui.View<Msg>) {
     let p = giftapfel.palette(mut v)
     // The menus lie over the window, so they share a stack.
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters"), least: 400.0 }
-        let list = rows_id(v)
-        if !s.began { v.tell(.Began(list)) }
+        let frame = giftapfel.ColumnsFrame { list_scrolled: s.list.above(v.now_ns) > 0.0, page: s.page_id(v), least: 400.0 }
+        let list = s.list.focus_id()
+        if !s.began && s.list.view() > 0.0 { v.tell(.Began) }
         giftapfel.columns(mut v, s.columns, frame, Msg.Columns
             { mut v, w => sidebar(s, w, p, mut v) }, { mut v, w => rows(s, w, p, mut v) }, { mut v, w => page(s, w, p, mut v) }
-            { mut v, lead, w => list_bar(s, lead, w, p, mut v) }, { mut v, w => page_bar(s, w, list, p, mut v) })
-        shortcuts(mut v)
+            { mut v, lead, w => list_bar(s, lead, w, p, mut v) }, { mut v, w => page_bar(s, w, p, mut v) })
+        shortcuts(v.is_focused(list), mut v)
         let which = s.menu
-        kit.drawn_menu(mut v, "menu", s.menus, s.items(which).nodes(), kit.DrawnMenu { name: which.name() }, p) { m => .Menu(which, m) }
+        let menu = s.items(which)
+        kit.drawn_menu(mut v, "menu", s.menus, menu.nodes(), kit.DrawnMenu { name: which.name() }, p) { m => .Menu(which, m) }
     }
 }
 
-priv fn shortcuts(mut v: ui.View<Msg>) {
+/// `list` is whether the letters have the keyboard.
+priv fn shortcuts(list: bool, mut v: ui.View<Msg>) {
+    if list { for key in [ui.KeyIn.Backspace, .Delete] { v.key(key, ui.Mods {}, .MoveTo(.Trash)) } }
     let cmd = ui.Mods { cmd: true }
     v.key(.Char { ch: 'n' }, cmd, .Write(.New))
     v.key(.Char { ch: 'r' }, cmd, .Write(.Reply))

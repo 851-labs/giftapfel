@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "giftapfel", allow_ffi: true },
         Dep { name: "kit", allow_ffi: true },
+        Dep { name: "motion", source: .Blood },
         Dep { name: "replay", allow_ffi: true },
         Dep { name: "ui", allow_ffi: true },
     ]

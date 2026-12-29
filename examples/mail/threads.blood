@@ -56,10 +56,3 @@ fn preview(body: str) -> str {
 
 /// "To: You, Clara Winter": who a letter went to. The reader is "me" there.
 fn names(who: Vec<u64>, people: Vec<Person>) -> str { std.text.join([people[i].name.clone() for i in who], ", ") }
-
-/// What is chosen after the rows changed: the same threads, or the row that came to the place of the first that left.
-fn chosen_again(mut p: kit.list.Picks, old: Vec<u64>, new: Vec<Thread>, moves_on: bool) {
-    let first = p.first()
-    p.moved { row => if row < old.len() { for k in 0..new.len() { if new[k].id == old[row] { break .Some(k) } } else { .None } } else { .None } }
-    if p.count() == 0 && moves_on && first is .Some(at) && !new.is_empty() { p.only(std.num.min(at, new.len() - 1)) }
-}

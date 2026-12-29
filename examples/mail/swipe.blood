@@ -3,91 +3,105 @@ namespace mail
 
 /// The button of one action, and the space between two.
 priv const ACTION: f32 = 68.0
-priv const ACTION_GAP: f32 = 4.0
+priv const GAP: f32 = kit.SPACE_XS
 /// How far a row must come before it stays open.
 priv const STAYS: f32 = 34.0
 
 @derive(Copy, Eq) enum Side { Shut, Left, Right }
 @derive(Copy, Eq) enum Act { Read, Flag, Trash }
 
-@derive(Copy) struct Swipe {
-    /// The thread of the row, or 0.
+/// A row on its own way.
+@derive(Copy) priv struct Glide { row: u64, x: ui.motion.Track, did: Option<Act> = .None }
+
+struct Swipe {
+    /// The thread under the fingers, and how far they have it to the right, below 0 to the left.
     row: u64 = 0
-    /// How far it is to the right, below 0 to the left.
     x: f32 = 0.0
-    /// The fingers are on it.
     held: bool = false
-    /// Where it goes when they lift.
-    rest: Side = .Shut
+    priv glides: Vec<Glide> = []
 }
 
 /// Where a row rests that is open to a side.
 fn rests(side: Side) -> f32 {
-    match side { .Shut => 0.0, .Left => 0.0 - (ACTION + ACTION_GAP) * 2.0 - ACTION_GAP, .Right => ACTION + ACTION_GAP * 2.0 }
+    match side { .Shut => 0.0, .Left => 0.0 - ACTION * 2.0 - GAP * 3.0, .Right => ACTION + GAP * 2.0 }
 }
 /// A row pushed this far does the outer action by itself.
 fn far(w: f32) -> f32 { std.num.max(w * 0.6, 190.0) }
 
-/// Whether this belongs to a row and not to the list: sideways, or on with what began sideways.
-fn Swipe.takes(s: Swipe, row: u64, dx: f32, dy: f32, phase: ui.ScrollPhase) -> bool {
-    if s.held && s.row == row { return true }
-    // A mouse has no fingers to lift.
-    if phase is .None { return false }
-    std.f32.abs(dx) > std.f32.abs(dy)
+/// How far a row is from its place.
+fn Swipe.at(s: Swipe, row: u64, now: u64) -> f32 {
+    if s.held && s.row == row { return s.x }
+    let x = if s.glides.find({ g => g.row == row }) is .Some(g) { g.x.sample(now).x } else { 0.0 }
+    if x.abs() < 0.3 { 0.0 } else { x }
+}
+/// A row on its way back still says what was done to it, and not how to undo that.
+fn Swipe.did_read(s: Swipe, row: u64) -> bool { s.glides.any { g => g.row == row && g.did is .Some(.Read) } && !(s.held && s.row == row) }
+fn Swipe.moves(s: Swipe, now: u64) -> bool { s.glides.any { g => g.x.is_active(now) } }
+
+/// Lets a row go to `x` from where it is.
+priv fn Swipe.let_go(mut s: Swipe, row: u64, x: f32, did: Option<Act>, list: kit.list.Rows, now: u64) {
+    let from = motion.Pose { x: s.at(row, now), v: 0.0 }
+    s.glides.retain { g => g.row != row && (g.x.is_active(now) || g.x.target() != 0.0) }
+    s.glides.push(Glide { row, x: list.slide(from, x, now), did })
+}
+/// All rows go back to their places, but not `but`.
+fn Swipe.shut(mut s: Swipe, but: u64, list: kit.list.Rows, now: u64) {
+    let open: Vec<u64> = [g.row for g in s.glides if g.x.target() != 0.0 && g.row != but]
+    for row in open { s.let_go(row, 0.0, .None, list, now) }
 }
 
-/// The fingers moved by `dx`. Returns what to do once they lift.
-fn Swipe.on(mut s: Swipe, row: u64, dx: f32, phase: ui.ScrollPhase, w: f32) -> Option<Act> {
-    if phase is .None { return .None }
-    if s.row != row { s = Swipe { row } }
+/// The fingers moved by `by` in a list `w` wide. Returns what to do once they lift.
+fn Swipe.on(mut s: Swipe, row: u64, by: f32, phase: ui.ScrollPhase, w: f32, list: kit.list.Rows, now: u64) -> Option<(u64, Act)> {
     if phase is .Ended | .Cancelled {
         if !s.held { return .None }
+        let x = s.x
+        let act: Option<Act> = if phase is .Cancelled { .None } else if x < 0.0 - far(w) { .Some(.Trash) } else if x > far(w) { .Some(.Read) } else { .None }
+        let rest: Side = if act is .Some(_) { .Shut } else if x < 0.0 - STAYS { .Left } else if x > STAYS { .Right } else { .Shut }
+        // What is thrown away goes on in its direction.
+        s.let_go(s.row, if act is .Some(.Trash) { 0.0 - w } else { rests(rest) }, act, list, now)
         s.held = false
-        let act: Option<Act> = if phase is .Cancelled { .None } else if s.x < 0.0 - far(w) { .Some(.Trash) } else if s.x > far(w) { .Some(.Read) } else { .None }
-        s.rest = if act is .Some(_) { .Shut } else if s.x < 0.0 - STAYS { .Left } else if s.x > STAYS { .Right } else { .Shut }
-        s.x = rests(s.rest)
-        return act
+        return act.map { move a => (s.row, a) }
     }
-    s.held = true
-    s.x = std.num.max(0.0 - w, std.num.min(w, s.x - dx))
+    if !s.held {
+        s.x = s.at(row, now)
+        s.row = row
+        s.held = true
+        s.shut(row, list, now)
+    }
+    s.x = std.num.clamp(s.x - by, 0.0 - w, w)
     .None
 }
-fn Swipe.shut(mut s: Swipe) { s.x = 0.0; s.held = false; s.rest = .Shut }
 
-/// Where the row is now.
-fn swiped(s: Swipe, row: u64, mut v: ui.View<Msg>) -> f32 {
-    let on = s.row == row
-    let p = giftapfel.palette(mut v)
-    let x = v.spring_held("swipe", if on { rests(s.rest) } else { 0.0 }, if on && s.held { .Some(s.x) } else { .None }, p.moves(kit.Motion {}.token()))
-    if std.f32.abs(x) < 0.3 { 0.0 } else { x }
-}
-
-/// What lies beside a row that is `x` away from its place.
-fn actions(row: u64, x: f32, w: f32, unread: bool, flagged: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+/// What lies beside a row `w` by `h` that is `x` away from its place.
+fn actions(row: u64, x: f32, w: f32, h: f32, unread: bool, flagged: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = x.abs()
+    let tall = h - kit.SPACE_XXS
     if x > 0.0 {
-        let r = ui.Rect.new(ACTION_GAP, 0.0, x - ACTION_GAP * 2.0, ROW_H - 2.0)
-        action(if unread { "Read" } else { "Unread" }, if unread { "envelope.open.fill" } else { "envelope.badge.fill" }, r, p.blue, row, .Read, mut v)
-        return
+        let symbol = if unread { "envelope.open.fill" } else { "envelope.badge.fill" }
+        return action(if unread { "Read" } else { "Unread" }, symbol, ui.Rect.new(GAP, 1.0, room - GAP * 2.0, tall), p.blue, row, .Read, p, mut v)
     }
-    let room = 0.0 - x
-    let gone = room > far(w)
     // Far enough, and the trash has all of the room.
-    let trash = v.spring("trash", if gone { room - ACTION_GAP * 2.0 } else { (room - ACTION_GAP * 3.0) / 2.0 }, kit.Motion {}.token())
-    let trash = if gone { std.num.min(trash, room - ACTION_GAP * 2.0) } else { std.num.max(trash, (room - ACTION_GAP * 3.0) / 2.0) }
-    let flag = room - ACTION_GAP * 3.0 - trash
-    action(if flagged { "Unflag" } else { "Flag" }, if flagged { "flag.slash.fill" } else { "flag.fill" }, ui.Rect.new(w - room + ACTION_GAP, 0.0, flag, ROW_H - 2.0), p.orange, row, .Flag, mut v)
-    action("Trash", "trash.fill", ui.Rect.new(w - ACTION_GAP - trash, 0.0, trash, ROW_H - 2.0), p.red, row, .Trash, mut v)
+    let all = ui.clamp01(v.spring("far", if room > far(w) { 1.0 } else { 0.0 }, p.motion().token()))
+    let half = (room - GAP * 3.0) / 2.0
+    let trash = half + (room - GAP * 2.0 - half) * all
+    let flag = room - GAP * 3.0 - trash
+    let symbol = if flagged { "flag.slash.fill" } else { "flag.fill" }
+    action(if flagged { "Unflag" } else { "Flag" }, symbol, ui.Rect.new(w - room + GAP, 1.0, flag, tall), p.orange, row, .Flag, p, mut v)
+    action("Trash", "trash.fill", ui.Rect.new(w - GAP - trash, 1.0, trash, tall), p.red, row, .Trash, p, mut v)
 }
 
-priv fn action(name: str, symbol: str, r: ui.Rect, bg: ui.Color, row: u64, act: Act, mut v: ui.View<Msg>) {
+priv fn action(name: str, symbol: str, r: ui.Rect, bg: ui.Color, row: u64, act: Act, p: kit.Palette, mut v: ui.View<Msg>) {
     if r.w < 2.0 { return }
-    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
-    let look = ui.Style { bg: .Some(bg), radius: std.num.min(14.0, r.w / 2.0), clip_children: true }
+    let look = ui.Style { bg: .Some(bg), radius: std.num.min(p.m.radii.control, r.w / 2.0), clip_children: true }
     kit.place(mut v, name, r) { mut v =>
-        let g = v.open_col("button", ui.Box { h: .Fill, gap: 3.0, align: .Center, justify: .Center, style: v.style(look) })
-        v.system_symbol("symbol", symbol, 24.0, 17.0, ui.SYMBOL_REGULAR, .Color { color: white })
+        let box = ui.Box { h: .Fill, gap: kit.SPACE_XXS, align: .Center, justify: .Center, style: v.style(look) }
+        let g = v.open_col("button", box)
+        v.system_symbol("symbol", symbol, 24.0, 17.0, ui.SYMBOL_REGULAR, .Color { color: kit.white(1.0) })
         v.decorative()
-        if r.w > 44.0 { v.text("name", name, words(mut v, 11.0, ui.FACE_MEDIUM, white)) }
+        if r.w > 44.0 {
+            v.text("name", name, v.style(ui.Style { font: p.weight(.Subheadline, ui.FACE_MEDIUM), color: .Some(kit.white(1.0)) }))
+            v.decorative()
+        }
         v.end(move g)
         v.on_click(.Swiped { row, act })
         v.describe_role(.Button)
