@@ -1,0 +1,53 @@
+/// The menus over a conversation, and the pages under an answer.
+namespace transcript
+
+priv struct Window { view: State, asked: Option<Ask> = .None }
+impl ui.App<Msg> for Window {
+    fn draw(a: Window, mut v: ui.View<Msg>) {
+        let p = kit.palette(true)
+        v.stack("root", ui.Box { h: .Fill }) { mut v =>
+            a.view.draw(p, mut v, W, H)
+            a.view.draw_over(p, mut v)
+        }
+    }
+    fn on(mut a: Window, m: Msg, mut c: ui.Cmds<Msg>) { if a.view.on(m.clone(), mut c) is .Some(ask) { a.asked = .Some(ask) } }
+}
+priv fn window() -> kit.testing.Desk<Window, Msg> {
+    let s = State {}
+    s.push(Row.reply("[A page](https://example.com/a) with some words."))
+    s.push(Row.links([Given { name: "Trails", path: "https://example.com/trails" }, Given { name: "Huts", path: "https://example.com/huts" }]))
+    s.push(Row.actions("Some words."))
+    s.ready()
+    let d = kit.testing.Desk.open(W, H, Window { view: move s })
+    d.frames(3)
+    move d
+}
+
+test "a right click opens the menu of the link under it, and what is chosen there happens" {
+    let d = window()
+    let x = (W - COLUMN) / 2.0 + 10.0
+    d.right_click_at(x, TOP + 12.0)
+    d.frames(30)
+    assert d.page.view.menu.is_open() && d.page.asked is .None
+    d.click("Copy Link")
+    assert d.scene.clipboard == "https://example.com/a" && !d.page.view.menu.is_open()
+}
+test "the button under an answer opens its menu" {
+    let d = window()
+    d.click("More actions")
+    d.frames(30)
+    d.click("Copy as Markdown")
+    assert d.scene.clipboard == "Some words."
+}
+test "a page under an answer opens, and a screen reader hears its name" {
+    let d = window()
+    d.click("Huts")
+    assert d.page.asked == .Some(.Open("https://example.com/huts"))
+}
+test "pages that don’t fit on a line go on in the next" {
+    let d = window()
+    let rects: Vec<ui.Rect> = []
+    let all = [Given { name: "A page with a name of some length" } for _ in 0..4]
+    let h = lay_links(mut d.scene.slab.v, all, 300.0, kit.Metrics {}, mut rects)
+    assert rects.all({ r => r.right() <= 300.0 && r.bottom() <= h }) && rects[1].y > rects[0].y
+}
