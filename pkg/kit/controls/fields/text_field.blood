@@ -11,6 +11,8 @@ pub struct Field {
     pub problem: str = ""
     /// From the edge to the text.
     pub side: f32 = FIELD_SIDE
+    /// Without its box and its ring, for a line of a page.
+    pub bare: bool = false
     pub use: Use = Use {}
 }
 
@@ -54,11 +56,9 @@ pub fn text_field<Msg>(
     let f = feel(mut v, id, o.use, p)
     let font = p.font(.Body)
     let h = o.height(p)
-    v.stack(
-        key,
-        ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: v.style(ui.Style { radius: p.m.radii.field, focus_for: id }) }
-    ) { mut v =>
-        field_face(mut v, f, o.w, h, p)
+    let box = if o.bare { ui.StyleId.none() } else { v.style(ui.Style { radius: p.m.radii.field, focus_for: id }) }
+    v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
+        if !o.bare { field_face(mut v, f, o.w, h, p) }
         field_problem(mut v, o.problem, o.w, h, p)
         let ink = p.shade(DIM)
         let words = if value.is_empty() { o.prompt } else { value }
