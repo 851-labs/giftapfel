@@ -1,0 +1,97 @@
+/// Two fingers that push a row aside: to the left are flag and trash, to the right read and unread.
+namespace mail
+
+/// The button of one action, and the space between two.
+priv const ACTION: f32 = 68.0
+priv const ACTION_GAP: f32 = 4.0
+/// How far a row must come before it stays open.
+priv const STAYS: f32 = 34.0
+
+@derive(Copy, Eq) enum Side { Shut, Left, Right }
+@derive(Copy, Eq) enum Act { Read, Flag, Trash }
+
+@derive(Copy) struct Swipe {
+    /// The thread of the row, or 0.
+    row: u64 = 0
+    /// How far it is to the right, below 0 to the left.
+    x: f32 = 0.0
+    /// The fingers are on it.
+    held: bool = false
+    /// Where it goes when they lift.
+    rest: Side = .Shut
+}
+
+/// Where a row rests that is open to a side.
+fn rests(side: Side) -> f32 {
+    match side { .Shut => 0.0, .Left => 0.0 - (ACTION + ACTION_GAP) * 2.0 - ACTION_GAP, .Right => ACTION + ACTION_GAP * 2.0 }
+}
+/// A row pushed this far does the outer action by itself.
+fn far(w: f32) -> f32 { std.num.max(w * 0.6, 190.0) }
+
+/// Whether this belongs to a row and not to the list: sideways, or on with what began sideways.
+fn Swipe.takes(s: Swipe, row: u64, dx: f32, dy: f32, phase: ui.ScrollPhase) -> bool {
+    if s.held && s.row == row { return true }
+    // A mouse has no fingers to lift.
+    if phase is .None { return false }
+    std.f32.abs(dx) > std.f32.abs(dy)
+}
+
+/// The fingers moved by `dx`. Returns what to do once they lift.
+fn Swipe.on(mut s: Swipe, row: u64, dx: f32, phase: ui.ScrollPhase, w: f32) -> Option<Act> {
+    if phase is .None { return .None }
+    if s.row != row { s = Swipe { row } }
+    if phase is .Ended | .Cancelled {
+        if !s.held { return .None }
+        s.held = false
+        let act: Option<Act> = if phase is .Cancelled { .None } else if s.x < 0.0 - far(w) { .Some(.Trash) } else if s.x > far(w) { .Some(.Read) } else { .None }
+        s.rest = if act is .Some(_) { .Shut } else if s.x < 0.0 - STAYS { .Left } else if s.x > STAYS { .Right } else { .Shut }
+        s.x = rests(s.rest)
+        return act
+    }
+    s.held = true
+    s.x = std.num.max(0.0 - w, std.num.min(w, s.x - dx))
+    .None
+}
+fn Swipe.shut(mut s: Swipe) { s.x = 0.0; s.held = false; s.rest = .Shut }
+
+/// Where the row is now.
+fn swiped(s: Swipe, row: u64, mut v: ui.View<Msg>) -> f32 {
+    let on = s.row == row
+    let p = giftapfel.palette(mut v)
+    let x = v.spring_held("swipe", if on { rests(s.rest) } else { 0.0 }, if on && s.held { .Some(s.x) } else { .None }, p.moves(kit.Motion {}.token()))
+    if std.f32.abs(x) < 0.3 { 0.0 } else { x }
+}
+
+/// What lies beside a row that is `x` away from its place.
+fn actions(row: u64, x: f32, w: f32, unread: bool, flagged: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+    if x > 0.0 {
+        let r = ui.Rect.new(ACTION_GAP, 0.0, x - ACTION_GAP * 2.0, ROW_H - 2.0)
+        action(if unread { "Read" } else { "Unread" }, if unread { "envelope.open.fill" } else { "envelope.badge.fill" }, r, p.blue, row, .Read, mut v)
+        return
+    }
+    let room = 0.0 - x
+    let gone = room > far(w)
+    // Far enough, and the trash has all of the room.
+    let trash = v.spring("trash", if gone { room - ACTION_GAP * 2.0 } else { (room - ACTION_GAP * 3.0) / 2.0 }, kit.Motion {}.token())
+    let trash = if gone { std.num.min(trash, room - ACTION_GAP * 2.0) } else { std.num.max(trash, (room - ACTION_GAP * 3.0) / 2.0) }
+    let flag = room - ACTION_GAP * 3.0 - trash
+    action(if flagged { "Unflag" } else { "Flag" }, if flagged { "flag.slash.fill" } else { "flag.fill" }, ui.Rect.new(w - room + ACTION_GAP, 0.0, flag, ROW_H - 2.0), p.orange, row, .Flag, mut v)
+    action("Trash", "trash.fill", ui.Rect.new(w - ACTION_GAP - trash, 0.0, trash, ROW_H - 2.0), p.red, row, .Trash, mut v)
+}
+
+priv fn action(name: str, symbol: str, r: ui.Rect, bg: ui.Color, row: u64, act: Act, mut v: ui.View<Msg>) {
+    if r.w < 2.0 { return }
+    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
+    let look = ui.Style { bg: .Some(bg), radius: std.num.min(14.0, r.w / 2.0), clip_children: true }
+    kit.place(mut v, name, r) { mut v =>
+        let g = v.open_col("button", ui.Box { h: .Fill, gap: 3.0, align: .Center, justify: .Center, style: v.style(look) })
+        v.system_symbol("symbol", symbol, 24.0, 17.0, ui.SYMBOL_REGULAR, .Color { color: white })
+        v.decorative()
+        if r.w > 44.0 { v.text("name", name, words(mut v, 11.0, ui.FACE_MEDIUM, white)) }
+        v.end(move g)
+        v.on_click(.Swiped { row, act })
+        v.describe_role(.Button)
+        v.describe_name(name)
+        v.keep_focus()
+    }
+}

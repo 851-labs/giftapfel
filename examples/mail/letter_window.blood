@@ -1,0 +1,127 @@
+/// The window to write a letter in: who gets it, what it is about, how it looks, and the text.
+namespace mail
+
+const LETTER: giftapfel.WindowSize = giftapfel.WindowSize { w: 660.0, h: 560.0, least_w: 420.0, least_h: 320.0 }
+priv const LINE: f32 = 34.0
+priv const EDGE: f32 = 18.0
+priv const FONTS: [str; 2] = ["System", "Monospaced"]
+priv const POINTS: [u64; 7] = [11, 12, 13, 15, 18, 24, 32]
+
+fn letter_window(d: Draft, mut v: ui.View<DraftMsg>) {
+    let p = giftapfel.palette(mut v)
+    // The menus and the alert lie over the window, so all share a stack.
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        giftapfel.plain_window(mut v, { mut v => written(d, p, mut v) }, { mut v => top(d, p, mut v) })
+        if d.can_go() && !d.asks.is_open() { v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Send) }
+        let which = d.choice
+        kit.drawn_menu(mut v, "menu", d.choices, d.items(which).nodes(), kit.DrawnMenu { name: if which is .Font { "Font" } else { "Size" } }, p) { m => .Choose(which, m) }
+        let ask = kit.Dialog { title: "Save this message as a draft?", text: "You can find it in Drafts and go on with it later.", confirm: "Save", other: "Don’t Save" }
+        kit.dialog(mut v, "ask", d.asks, ask, p, { m => .Asked(m) }) { mut _v, _w => () }
+    }
+}
+
+/// What a menu of the format has.
+fn Draft.items(d: Draft, which: Choice) -> ui.Menu<DraftMsg> {
+    let m = ui.Menu.new<DraftMsg>()
+    match which {
+        .Font => for i in 0..FONTS.len {
+            m.item(FONTS[i], .Mono(i == 1))
+            m.checked(d.mono == (i == 1))
+        }
+        .Size => for n in POINTS {
+            m.item("$n", .Size(n))
+            m.checked(n == d.size)
+        }
+    }
+    move m
+}
+
+priv fn written(d: Draft, p: kit.Palette, mut v: ui.View<DraftMsg>) {
+    let w = v.width()
+    let first = v.scope_id().child("To").child("field")
+    let text = v.scope_id().child("write").child("text").child("text")
+    if !d.began { v.tell(.Shown(if d.answers > 0 { text } else { first })) }
+    field(d.to, "To", w, p, mut v) { move t => .Typed(.To, move t) }
+    field(d.cc, "Cc", w, p, mut v) { move t => .Typed(.Cc, move t) }
+    field(d.subject, "Subject", w, p, mut v) { move t => .Typed(.Subject, move t) }
+    if d.format { format(d, p, mut v) }
+    let used = giftapfel.BAR + LINE * 3.0 + if d.format { 41.0 } else { 0.0 }
+    let room = ui.Size { w: w - EDGE * 2.0, h: std.num.max(20.0, v.height() - used - 26.0) }
+    let area = d.area(p)
+    v.col("write", ui.Box { h: .Fill, pad: ui.Insets { left: EDGE, right: EDGE - 2.0, top: 14.0, bottom: 12.0 } }) { mut v =>
+        v.scope("text", DraftMsg.Text) { mut v =>
+            let flow = d.text.flow(area, room.w - 2.0, mut v)
+            d.text.draw("text", flow, area, room.h, room.h, mut v)
+        }
+    }
+}
+
+priv fn Draft.area(d: Draft, p: kit.Palette) -> ui.AreaLook {
+    let face = if d.mono { ui.FACE_MONO } else if d.bold && d.italic { ui.FACE_BOLD_ITALIC } else if d.bold { ui.FACE_BOLD } else if d.italic { ui.FACE_ITALIC } else { ui.FACE_REGULAR }
+    let size = d.size.to_f32()
+    ui.AreaLook {
+        font: ui.Font.sized(size, face), line_h: (size * 1.25).round(), color: p.label, caret: p.accent, bar: p.ink(0.4)
+        selection: p.text_selection, behind: p.text_selection_quiet, front: p.key, label: "Message"
+    }
+}
+
+priv fn rule(mut v: ui.View<DraftMsg>, key: str, p: kit.Palette) {
+    v.row(key, ui.Box { h: .Fixed(1.0), pad: ui.Insets { left: EDGE, right: EDGE } }) { mut v =>
+        v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(p.separator) }) })
+    }
+}
+
+priv fn top(d: Draft, p: kit.Palette, mut v: ui.View<DraftMsg>) {
+    giftapfel.bar_row(mut v, "row", 0.0, 0.0) { mut v =>
+        giftapfel.bar_title(mut v, "title", d.title, "", v.width() - giftapfel.LIGHTS - giftapfel.GLASS - SEND - 30.0)
+        giftapfel.glass_group(mut v, "format", "Format", [giftapfel.GlassItem { symbol: .Textformat, label: "Show Format", on: d.format, msg: DraftMsg.FormatRow }])
+        let send = [kit.ToolbarAction { symbol: .Custom { name: "paperplane.fill", width: 16.0 }, name: "Send", enabled: d.can_go() }]
+        // Only the button that can be pressed has the accent.
+        let ink = if d.can_go() { kit.Palette { glass_tint: .Some(p.accent), full: p.on_accent, ..p } } else { p }
+        kit.toolbar_group(mut v, "send", "Send", send, kit.ToolbarGroup { w: SEND, h: giftapfel.GLASS }, ink) { _ => .Send }
+    }
+}
+priv const SEND: f32 = 44.0
+
+/// A line of the head. Names stand on small capsules until the keyboard is in it.
+priv fn field(value: str, label: str, w: f32, p: kit.Palette, mut v: ui.View<DraftMsg>, send: |move str| -> DraftMsg) {
+    v.stack(label, ui.Box { h: .Fixed(LINE - 1.0) }) { mut v =>
+        let lw = width(mut v, "$label:", 13.0, ui.FACE_REGULAR)
+        put(mut v, "label", "$label:", ui.Rect.new(EDGE, 8.5, lw + 2.0, 16.0), 13.0, ui.FACE_REGULAR, p.secondary)
+        let x = EDGE + lw + 6.0
+        let on = v.is_focused(v.scope_id().child("field"))
+        let chips = !on && label != "Subject" && !value.is_empty()
+        if chips {
+            v.row("names", ui.Box { h: .Fill, gap: 5.0, align: .Center, pad: ui.Insets { left: x, right: EDGE }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                for name in split_names(value) {
+                    let nw = width(mut v, name, 13.0, ui.FACE_REGULAR)
+                    let look = ui.Style { bg: .Some(p.accent.with_alpha(if p.dark { 0.32 } else { 0.16 })), corners: .Capsule }
+                    v.row(name, ui.Box { w: .Fixed(nw + 17.0), h: .Fixed(21.0), align: .Center, pad: ui.Insets { left: 8.0 }, style: v.style(look) }) { mut v =>
+                        v.text("name", name, words(mut v, 13.0, ui.FACE_REGULAR, p.label))
+                    }
+                }
+            }
+            v.decorative()
+        }
+        let ink = if chips { ui.Color.clear() } else { p.label }
+        let st = kit.bare_field(mut v, ink, ui.Insets { left: x, top: 8.5, right: EDGE, bottom: 8.5 }, p)
+        v.field("field", "", value, ui.FieldSpec { w: .Fill, h: .Fill, style: st }, send)
+        v.describe_name(label)
+    }
+    rule(mut v, "$label line", p)
+}
+
+priv fn format(d: Draft, p: kit.Palette, mut v: ui.View<DraftMsg>) {
+    v.row("format", ui.Box { h: .Fixed(40.0), gap: 8.0, align: .Center, pad: ui.Insets { left: EDGE, right: EDGE } }) { mut v =>
+        let font: u64 = if d.mono { 1 } else { 0 }
+        let size = POINTS[..].find_index({ n => n == d.size }) ?? 0
+        kit.popup(mut v, "font", "Font", FONTS[font], kit.Popup { w: 120.0 }, p, .Choose(.Font, .OpenOver { id: kit.anchor(v, "font"), lead: 10.0, row: font.to_u32() + 1 }))
+        kit.popup(mut v, "size", "Size", "${d.size}", kit.Popup { w: 56.0 }, p, .Choose(.Size, .OpenOver { id: kit.anchor(v, "size"), lead: 10.0, row: size.to_u32() + 1 }))
+        let on: Vec<u64> = []
+        if d.bold { on.push(0) }
+        if d.italic { on.push(1) }
+        let styles = [kit.Segment { symbol: .Bold, name: "Bold" }, kit.Segment { symbol: .Italic, name: "Italic" }]
+        kit.segmented(mut v, "style", "Style", styles, on, kit.Segmented { choosing: .Any, use: kit.Use { enabled: !d.mono } }, p) { i => if i == 0 { .Bold(!d.bold) } else { .Italic(!d.italic) } }
+    }
+    rule(mut v, "format line", p)
+}

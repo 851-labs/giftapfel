@@ -1,0 +1,12 @@
+/// A copy of the window of Mail with made-up letters. It has no network and reads no mail.
+Package {
+    name: "mail"
+    entry: "mail.main"
+    caps: [.Fs, .Process, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "giftapfel", allow_ffi: true },
+        Dep { name: "kit", allow_ffi: true },
+        Dep { name: "replay", allow_ffi: true },
+        Dep { name: "ui", allow_ffi: true },
+    ]
+}

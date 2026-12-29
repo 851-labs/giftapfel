@@ -1,0 +1,105 @@
+/// The mailboxes: sections that fold, with the numbers of what wasn't read. A mailbox of all accounts opens into theirs.
+namespace mail
+
+priv const ROW: f32 = 32.0
+priv const HEADER: f32 = 19.0
+/// Between two sections.
+priv const GAP: f32 = 13.0
+
+const SECTIONS: [str; 4] = ["Favorites", "Smart Mailboxes", "Orchard", "Workshop"]
+
+priv fn places(section: u64) -> Vec<Place> {
+    if section == 0 { return [Place.All(.Inbox), Place.Vips, Place.Flagged, Place.All(.Drafts), Place.All(.Sent)] }
+    if section == 1 { return [Place.Today] }
+    [Place.One { account: section - 2, folder: f } for f in [Folder.Inbox, Folder.Drafts, Folder.Sent, Folder.Junk, Folder.Trash, Folder.Archive]]
+}
+
+/// The inks over a sidebar: stronger than on a page. Behind other windows all of them are faint, and the symbols have no
+/// color.
+@derive(Copy) priv struct Inks { words: ui.Color, quiet: ui.Color, fold: ui.Color, symbol: ui.Color }
+priv fn inks(p: kit.Palette) -> Inks {
+    if !p.active { return Inks { words: p.ink(0.5), quiet: p.ink(0.235), fold: p.ink(0.32), symbol: p.ink(0.5) } }
+    Inks { words: p.ink(1.0), quiet: p.ink(if p.dark { 0.4 } else { 0.46 }), fold: p.ink(0.55), symbol: p.place }
+}
+
+fn sidebar(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    // Rows go on under the toolbar, up to the top of the window.
+    v.scroll("places", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: 12.0 } }) { mut v =>
+        for i in 0..SECTIONS.len {
+            section(s, i, w, p, mut v)
+            v.spacer("gap $i", .Fill, .Fixed(GAP))
+        }
+    }
+    // Faint up to the top of the window, and whole below the bar.
+    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: 28.0, shown: 0.16 }, giftapfel.EdgeStop { at: giftapfel.BAR, shown: 1.0 }], p.pane)
+}
+
+priv fn section(s: State, i: u64, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let c = inks(p)
+    let key = "section $i"
+    let id = v.scope_id().child(key)
+    let g = v.open_stack(key, ui.Box { h: .Fixed(HEADER) })
+    put(mut v, "name", SECTIONS[i], ui.Rect.new(18.0, 2.0, w - 60.0, 14.0), 11.0, ui.FACE_SEMIBOLD, c.quiet)
+    // A closed account says how much is new in it. Only a header under the pointer shows what folds it.
+    let n: u64 = if s.folded[i] && i > 1 { Place.One { account: i - 2, folder: .Inbox }.count(s.all, NOW) } else { 0 }
+    if v.hover_within(id) {
+        mark(mut v, "fold", if s.folded[i] { "chevron.right" } else { "chevron.down" }, w - 17.5, 9.5, 11.0, ui.SYMBOL_SEMIBOLD, c.quiet)
+    }
+    else if n > 0 {
+        let cw = width(mut v, "$n", 11.0, ui.FACE_SEMIBOLD)
+        put(mut v, "count", "$n", ui.Rect.new(w - 20.0 - cw, 2.0, cw + 1.0, 14.0), 11.0, ui.FACE_SEMIBOLD, c.quiet)
+    }
+    v.end(move g)
+    v.on_click(.Fold(i))
+    v.describe_role(.Disclosure)
+    v.describe_name(SECTIONS[i])
+    v.describe(if s.folded[i] { ui.COLLAPSED } else { ui.EXPANDED }, "")
+    v.keep_focus()
+    if s.folded[i] { return }
+    for one in places(i) {
+        place_row(s, one, false, w, p, mut v)
+        if one is .All(folder) && s.unfolded.contains(one.name()) {
+            for account in 0..ACCOUNTS.len { place_row(s, .One { account, folder }, true, w, p, mut v) }
+        }
+    }
+}
+
+/// `within` is for the part of an account under the mailbox of all of them.
+priv fn place_row(s: State, one: Place, within: bool, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let c = inks(p)
+    let on = s.place == one && within == s.within
+    let name = if one is .One { account, .. } && within { ACCOUNTS[account].clone() } else { one.name() }
+    let key = if one is .One { account, .. } { "${one.name()} $account $within" } else { one.name() }
+    let g = v.open_stack(key, ui.Box { h: .Fixed(ROW), style: v.style(ui.Style { fold: true, animate: true }) })
+    if on {
+        let bg = p.ink(if !p.active { 0.06 } else if p.dark { 0.14 } else { 0.10 })
+        kit.place_styled(mut v, "fill", ui.Rect.new(10.0, 0.0, w - 20.0, ROW), ui.Style { bg: .Some(bg), radius: 8.0 }) { mut _v => }
+    }
+    let (sx, tx, size): (f32, f32, f32) = if within { (51.0, 69.0, 13.0) } else { (38.0, 56.0, 17.0) }
+    mark(mut v, "symbol", one.symbol(), sx, 16.0, size, ui.SYMBOL_REGULAR, c.symbol)
+    let n = one.count(s.all, NOW)
+    let count = if n > 0 { "$n" } else { "" }
+    let end = w - 20.0
+    let cw = if n > 0 { width(mut v, count, 13.0, ui.FACE_REGULAR) } else { 0.0 }
+    put_short(mut v, "name", name, ui.Rect.new(tx, 8.0, end - cw - tx - 8.0, 16.0), 13.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_REGULAR }, c.words)
+    if n > 0 { put(mut v, "count", count, ui.Rect.new(end - cw, 8.0, cw + 1.0, 16.0), 13.0, ui.FACE_REGULAR, c.quiet) }
+    if one is .All(_) {
+        let open = s.unfolded.contains(one.name())
+        kit.place(mut v, "fold", ui.Rect.new(10.0, 0.0, 17.0, ROW)) { mut v =>
+            // The box of `place` begins at the row's corner, so the click belongs to one inside it.
+            v.stack("arrow", ui.Box { h: .Fill }) { mut v =>
+                mark(mut v, "sign", if open { "chevron.down" } else { "chevron.right" }, 9.0, 15.5, 10.0, ui.SYMBOL_SEMIBOLD, c.fold)
+            }
+            v.on_click(.Unfold(one.name()))
+            v.describe_role(.Disclosure)
+            v.describe_name("Accounts in ${one.name()}")
+            v.describe(if open { ui.EXPANDED } else { ui.COLLAPSED }, "")
+            v.keep_focus()
+        }
+    }
+    v.end(move g)
+    v.on_click(.Go { place: one, within })
+    v.describe_name(if n > 0 { "$name, $n" } else { name })
+    if on { v.describe(ui.SELECTED, "") }
+    v.keep_focus()
+}

@@ -1,0 +1,163 @@
+/// What happens to the letters: choosing, moving, marking.
+namespace mail
+
+/// Which rows a step of the keyboard goes to.
+@derive(Copy, Eq) enum Step { Up, Down, First, Last }
+
+enum Msg {
+    Columns(giftapfel.ColumnsMsg), Began(ui.Id)
+    Go { place: Place, within: bool }, Fold(u64), Unfold(str)
+    /// A press on a row, with the list that gets the keyboard.
+    Press { row: u64, mods: ui.Mods, list: ui.Id }, Step { to: Step, more: bool, list: ui.Id }, All
+    Unread, Search(str)
+    MoveTo(Folder), Mark { unread: bool }, Flag(u8)
+    Menu(Menu, kit.MenuMsg)
+    /// The menu of a row, and where it opens.
+    RowMenu { row: u64, at: kit.MenuMsg }
+    Open(u64), Quote(u64), Details(u64), Summarize, Find(ui.Id), EndFind
+    /// A thread was drawn for the first time: its scroll view, and its newest letter if it has more than one.
+    Landed { thread: u64, view: ui.Id, newest: ui.Id }
+    Write(Start), Draft(u64, DraftMsg), Shut
+    Wheel { row: u64, dx: f32, phase: ui.ScrollPhase, w: f32 }, Swiped { row: u64, act: Act }
+}
+
+fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match move m {
+        .Columns(m) => s.columns.on(m, c.now())
+        .Began(list) => { s.began = true; c.focus(list) }
+        .Go { place, within } => if s.place != place || s.within != within { s.place = place; s.within = within; s.filter = Filter {}; s.picks.clear(); s.fill(false); s.show_newest() }
+        .Fold(i) => s.folded[i] = !s.folded[i]
+        .Press { row, mods, list } => { s.swipe.shut(); s.picks.press(row, mods); s.read(); c.focus(list) }
+        .Step { to, more, list } => {
+            if s.rows.is_empty() { return move c }
+            let last = s.rows.len() - 1
+            let at = s.picks.at() ?? 0
+            let row = match to {
+                .Up => if s.picks.count() == 0 { last } else { std.num.max(at, 1) - 1 }
+                .Down => if s.picks.count() == 0 { 0 } else { std.num.min(at + 1, last) }
+                .First => 0, .Last => last
+            }
+            if more { s.picks.stretch(row) } else { s.picks.only(row) }
+            s.read()
+            c.scroll(list.child("row").index(s.rows[row].id), .Reveal, false)
+        }
+        .All => if !s.rows.is_empty() { s.picks.all(s.rows.len(), 0) }
+        .Unread => { s.filter.unread = !s.filter.unread; s.fill(false); s.show_newest() }
+        .Search(words) => { s.filter.words = move words; s.fill(false); s.show_newest() }
+        .MoveTo(folder) => s.move_to(folder)
+        .Mark { unread } => { let t = s.touched(); for i in t { s.all[i].unread = unread } }
+        .Flag(color) => { let t = s.touched(); for i in t { s.all[i].flag = color } }
+        .RowMenu { row, at } => {
+            s.swipe.shut()
+            if !s.picks.has(row) { s.picks.only(row); s.read() }
+            return on(mut s, .Menu(.Row, at), move c)
+        }
+        .Menu(which, m) => {
+            s.menu = which
+            let menu = s.items(which)
+            if s.menus.on(m, menu.nodes(), mut c, { m => .Menu(which, m) }) is .Some(id) && menu.take(id) is .Some(does) { return on(mut s, move does, move c) }
+        }
+        .Unfold(name) => if s.unfolded.contains(name) { s.unfolded.retain { x => x != name } } else { s.unfolded.push(move name) }
+        .Details(id) => turn(mut s.details, id)
+        .Summarize => s.summary = !s.summary
+        .Landed { thread, view, newest } => {
+            s.landed = thread
+            c.scroll(view, .Start, false)
+            if !newest.is_none() { c.scroll(newest, .Reveal, false) }
+        }
+        .Open(id) => turn(mut s.open, id)
+        .Quote(id) => turn(mut s.quotes, id)
+        .Find(id) => { s.searching = true; c.focus(id) }
+        .EndFind => { s.searching = false; c.send(.Search("")) }
+        .Write(start) => {
+            let d = if start is .New { Draft {} } else if s.shown() is .Some(row) { draft(start, s.all[s.rows[row].letters[0]], s.people) } else { return move c }
+            s.last += 1
+            d.id = s.last
+            s.drafts.push(move d)
+        }
+        .Draft(id, m) => s.draft_on(id, move m, mut c)
+        .Shut => s.shut = true
+        .Wheel { row, dx, phase, w } => if s.swipe.on(row, dx, phase, w) is .Some(act) { s.do_act(row, act) }
+        .Swiped { row, act } => { s.swipe.shut(); s.do_act(row, act) }
+    }
+    c
+}
+
+/// Puts it in, or takes it out.
+priv fn turn(mut all: Vec<u64>, id: u64) {
+    if all.contains(id) { all.retain { x => x != id } } else { all.push(id) }
+}
+
+/// Makes the rows anew and keeps what is chosen. With `moves_on` the next row is chosen when all of them left.
+fn State.fill(mut s: State, moves_on: bool) {
+    let old: Vec<u64> = [r.id for r in s.rows]
+    s.rows = threads(s.all, s.people, s.place, s.filter, NOW)
+    chosen_again(mut s.picks, old, s.rows, moves_on)
+}
+
+/// The only chosen thread.
+fn State.shown(s: State) -> Option<u64> { if s.picks.count() == 1 { s.picks.first() } else { .None } }
+
+/// Opens the newest letter of the chosen thread, and those that weren't read.
+fn State.show_newest(mut s: State) {
+    s.quotes = []
+    s.open = []
+    s.details = []
+    s.summary = false
+    let .Some(row) = s.shown() else { return }
+    let n: u64 = 0
+    let ids: Vec<u64> = []
+    for i in s.rows[row].letters { if n == 0 || s.all[i].unread { ids.push(s.all[i].id) }; n += 1 }
+    s.open = move ids
+}
+/// A thread that is chosen alone is read. It stays in the list, also in one of unread letters.
+priv fn State.read(mut s: State) {
+    s.show_newest()
+    let .Some(row) = s.shown() else { return }
+    let ids = s.rows[row].letters.clone()
+    for i in ids { s.all[i].unread = false }
+}
+
+/// The letters of the chosen threads.
+fn State.touched(s: State) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for row in s.picks.rows() { for i in s.rows[row].letters { out.push(i) } }
+    out
+}
+priv fn State.move_to(mut s: State, folder: Folder) {
+    let t = s.touched()
+    // An answer that was sent stays in Sent, unless it is thrown away with the thread.
+    for i in t { if !(s.all[i].folder is .Sent) || folder is .Trash { s.all[i].folder = folder } }
+    s.fill(true)
+    s.read()
+}
+
+/// What was swiped is done to that row alone, whatever else is chosen.
+priv fn State.do_act(mut s: State, thread: u64, act: Act) {
+    let hit: Vec<Thread> = [t.clone() for t in s.rows if t.id == thread]
+    if hit.is_empty() { return }
+    let t = hit[0].clone()
+    match act {
+        .Read => { let unread = !t.unread(s.all); for i in t.letters { s.all[i].unread = unread && i == t.top } }
+        .Flag => { let flag: u8 = if t.flag(s.all) > 0 { 0 } else { 1 }; for i in t.letters { s.all[i].flag = if i == t.top { flag } else { 0 } } }
+        .Trash => { for i in t.letters { s.all[i].folder = .Trash }
+            let before: Option<u64> = if s.shown() is .Some(row) { .Some(s.rows[row].id) } else { .None }
+            s.fill(true)
+            let after: Option<u64> = if s.shown() is .Some(row) { .Some(s.rows[row].id) } else { .None }
+            if before != after { s.read() }
+        }
+    }
+}
+
+/// What happens in the window of one draft. It closes once the draft is gone.
+priv fn State.draft_on(mut s: State, id: u64, move m: DraftMsg, mut c: ui.Cmds<Msg>) {
+    let .Some(at) = s.drafts.find_index({ d => d.id == id }) else { return }
+    let end = c.scope({ move m => Msg.Draft(id, move m) }) { mut c => s.drafts[at].on(move m, mut c) }
+    if end is .Goes(folder) {
+        let one = s.drafts[at].letter(s.all, s.people, folder)
+        s.all.push(move one)
+        s.fill(false)
+        s.show_newest()
+    }
+    if !(end is .Stays) { s.drafts.retain { d => d.id != id } }
+}

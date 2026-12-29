@@ -1,0 +1,29 @@
+/// The text and the marks that all panes share.
+namespace mail
+
+/// The faces that letters without a look of their own are read in.
+const PLAIN: u8 = ui.FACE_USER
+const PLAIN_BOLD: u8 = 17u8
+
+fn put<M>(mut v: ui.View<M>, key: str, text: str, r: ui.Rect, size: f32, face: u8, ink: ui.Color) {
+    kit.place_text(mut v, key, text, r, ui.Font.sized(size, face), ink)
+}
+/// One line, with an ellipsis when it doesn't fit.
+fn put_short<M>(mut v: ui.View<M>, key: str, text: str, r: ui.Rect, size: f32, face: u8, ink: ui.Color) {
+    let short = kit.shorten(mut v, text, ui.Font.sized(size, face), r.w, .End)
+    // The last letter may lean out of its measure.
+    put(mut v, key, short, ui.Rect.new(r.x, r.y, r.w + 2.0, r.h), size, face, ink)
+}
+/// A symbol with its middle at `x` and `y`.
+fn mark<M>(mut v: ui.View<M>, key: str, symbol: str, x: f32, y: f32, size: f32, weight: u8, ink: ui.Color) {
+    // `kit.place` has no room left of or over its stack.
+    let side = std.num.min((size * 2.0).round(), std.num.min(x, y) * 2.0)
+    kit.place(mut v, key, ui.Rect.new(x - side / 2.0, y - side / 2.0, side, side)) { mut v =>
+        v.system_symbol_styled("symbol", symbol, side, size, weight, .StyleInk, v.style(ui.Style { color: .Some(ink) }))
+        v.decorative()
+    }
+}
+fn words<M>(mut v: ui.View<M>, size: f32, face: u8, ink: ui.Color) -> ui.StyleId {
+    v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) })
+}
+fn width<M>(mut v: ui.View<M>, text: str, size: f32, face: u8) -> f32 { v.measure_text(text, ui.Font.sized(size, face)).ceil() }

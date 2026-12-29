@@ -1,0 +1,62 @@
+/// The menus of the window with the mailboxes.
+namespace mail
+
+@derive(Copy, Eq) enum Menu { Row, Flag, Move }
+fn Menu.name(m: Menu) -> str { match m { .Row => "Message", .Flag => "Flag", .Move => "Move to" } }
+
+const FLAGS: [str; 7] = ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Gray"]
+priv const FLAG_COLORS: [u32; 7] = [0xFF383C, 0xFF8D28, 0xFFCC00, 0x34C759, 0x0088FF, 0xAF52DE, 0x8E8E93]
+
+/// `flag` counts from 1.
+fn flag_color(flag: u8) -> ui.Color { ui.Color.from_rgb(FLAG_COLORS[(flag - 1).to_u64()], 1.0) }
+
+priv fn State.has_unread(s: State) -> bool { for i in s.touched() { if s.all[i].unread { break true } } else { false } }
+
+/// Whether any of what is chosen has a flag.
+fn State.flagged(s: State) -> bool { for i in s.touched() { if s.all[i].flag > 0 { break true } } else { false } }
+
+fn State.items(s: State, which: Menu) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    match which { .Row => s.about_row(mut m), .Flag => s.flags(mut m), .Move => folders(mut m) }
+    move m
+}
+priv fn State.flags(s: State, mut m: ui.Menu<Msg>) {
+    let now: u8 = for i in s.touched() { if s.all[i].flag > 0 { break s.all[i].flag } } else { 0 }
+    for i in 0..FLAGS.len {
+        let flag = (i + 1).to_u8()
+        m.item(FLAGS[i], .Flag(flag))
+        m.symbol("flag.fill")
+        m.tint(flag_color(flag))
+        m.checked(flag == now)
+    }
+    m.line()
+    m.item("Clear Flag", .Flag(0))
+    m.symbol("flag.slash")
+    m.enabled(now > 0)
+}
+
+priv fn folders(mut m: ui.Menu<Msg>) {
+    for f in [Folder.Inbox, Folder.Archive, Folder.Junk, Folder.Trash] {
+        m.item(f.name(), .MoveTo(f))
+        m.symbol(f.symbol())
+    }
+}
+
+priv fn State.about_row(s: State, mut m: ui.Menu<Msg>) {
+    if s.has_unread() {
+        m.item("Mark as Read", .Mark { unread: false })
+        m.symbol("envelope.open")
+    } else {
+        m.item("Mark as Unread", .Mark { unread: true })
+        m.symbol("envelope.badge")
+    }
+    m.menu_with("Flag", "flag") { mut m => s.flags(mut m) }
+    m.line()
+    m.item("Archive", .MoveTo(.Archive))
+    m.symbol("archivebox")
+    m.item("Move to Junk", .MoveTo(.Junk))
+    m.symbol("xmark.bin")
+    m.item("Delete", .MoveTo(.Trash))
+    m.symbol("trash")
+    m.menu_with("Move to", "folder") { mut m => folders(mut m) }
+}

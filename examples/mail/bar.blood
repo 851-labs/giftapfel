@@ -1,0 +1,71 @@
+/// The toolbar over the letter: what can be done with it, and the search. Its sizes are those of Mail.
+namespace mail
+
+/// Between two pieces of glass, and at both ends.
+priv const BETWEEN: f32 = 8.0
+/// The pieces between the new letter and the search: answering, moving away, the folder, and the flag.
+priv const PIECES: [f32; 4] = [115.0, 112.0, 49.0, 74.0]
+/// All of them, with the search as a button.
+const BAR_LEAST: f32 = 36.0 * 2.0 + 115.0 + 112.0 + 49.0 + 74.0 + BETWEEN * 7.0
+/// A search field is no narrower and no wider. With less room it is a button.
+priv const SEARCH_LEAST: f32 = 180.0
+priv const SEARCH_MOST: f32 = 325.0
+
+/// What a toolbar `w` wide has room for: how many of the pieces, and how wide the search is, or 0 for a button. A row's
+/// menu has all that is left out.
+fn bar_plan(w: f32) -> (u64, f32) {
+    let left = w - 36.0 * 2.0 - BETWEEN * 3.0
+    let n: u64 = 0
+    for one in PIECES {
+        if left < one + BETWEEN { break }
+        left -= one + BETWEEN
+        n += 1
+    }
+    (n, if n == PIECES.len && left + 36.0 >= SEARCH_LEAST { std.num.min(left + 36.0, SEARCH_MOST) } else { 0.0 })
+}
+
+fn page_bar(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let on = s.picks.count() > 0
+    let one = s.shown() is .Some(_)
+    let (all, search) = bar_plan(w)
+    // The button makes room for the field.
+    let wide = search == 0.0 && (s.searching || !s.filter.words.is_empty())
+    let n = if wide { std.num.min(all, 2) } else { all }
+    v.row("row", ui.Box { h: .Fill, gap: BETWEEN, align: .Center, pad: ui.Insets { left: BETWEEN, right: BETWEEN }, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        giftapfel.glass_button(mut v, "new", "New Message", .SquareAndPencil, .Write(.New))
+        // Together they stand in the middle of what the new letter and the search leave.
+        v.row("middle", ui.Box { h: .Fill, gap: BETWEEN, align: .Center, justify: .Center, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+            if n > 0 {
+                giftapfel.glass_group(mut v, "answer", "Answer", [
+                    giftapfel.GlassItem { symbol: .Custom { name: "arrowshape.turn.up.left", width: 17.0 }, label: "Reply", enabled: one, msg: Msg.Write(.Reply) }
+                    giftapfel.GlassItem { symbol: .Custom { name: "arrowshape.turn.up.left.2", width: 20.0 }, label: "Reply All", enabled: one, msg: Msg.Write(.ReplyAll) }
+                    giftapfel.GlassItem { symbol: .Custom { name: "arrowshape.turn.up.right", width: 17.0 }, label: "Forward", enabled: one, msg: Msg.Write(.Forward) }
+                ])
+            }
+            if n > 1 {
+                giftapfel.glass_group(mut v, "away", "Put Away", [
+                    giftapfel.GlassItem { symbol: .Archivebox, label: "Archive", enabled: on, msg: Msg.MoveTo(.Archive) }
+                    giftapfel.GlassItem { symbol: .Trash, label: "Delete", enabled: on, msg: Msg.MoveTo(.Trash) }
+                    giftapfel.GlassItem { symbol: .Custom { name: "xmark.bin", width: 19.0 }, label: "Move to Junk", enabled: on, msg: Msg.MoveTo(.Junk) }
+                ])
+            }
+            if n > 2 { giftapfel.glass_group(mut v, "move", "Move", [giftapfel.GlassItem { symbol: .Folder, label: "Move to", enabled: on, menu: true, msg: Msg.Menu(.Move, .Toggle(giftapfel.glass_anchor(v, "move"))) }]) }
+            if n > 3 {
+                giftapfel.glass_group(mut v, "flag", "Flags", [
+                    giftapfel.GlassItem { symbol: .Custom { name: "flag.fill", width: 15.0 }, label: "Flag", enabled: on, msg: Msg.Flag(if s.flagged() { 0 } else { 2 }) }
+                    giftapfel.GlassItem { symbol: .ChevronDown, label: "Flag Color", enabled: on, menu: true, arrow: false, msg: Msg.Menu(.Flag, .Toggle(giftapfel.glass_anchor(v, "flag", 1))) }
+                ])
+            }
+        }
+        let id = kit.field_id(v.scope_id().child("search"))
+        if search > 0.0 || wide { search_field(s.filter.words, if wide { std.num.min(w - 36.0 - 115.0 - 112.0 - BETWEEN * 5.0, SEARCH_MOST) } else { search }, p, mut v) } else {
+            giftapfel.glass_button(mut v, "find", "Search", .Magnifyingglass, .Find(id))
+        }
+        v.key(.Char { ch: 'f' }, ui.Mods { cmd: true, opt: true }, .Find(id))
+    }
+}
+
+priv fn search_field(words: str, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.toolbar_search(mut v, "search", words, kit.Search { w, escape: false }, giftapfel.GLASS, p) { move t => .Search(move t) }
+    v.on_key(.Escape, ui.Mods {}, .EndFind)
+}
