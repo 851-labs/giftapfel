@@ -85,8 +85,6 @@ pub fn MenuState.new() -> MenuState { MenuState {} }
 pub fn MenuState.is_open(s: MenuState) -> bool { !(s.place is .Closed) }
 /// Whether it belongs to this node.
 pub fn MenuState.is_open_at(s: MenuState, id: ui.Id) -> bool { s.is_open() && s.anchor() == id }
-/// Whether this node had the keyboard before, and gets it back. A list keeps the look of its selection meanwhile.
-pub fn MenuState.goes_back_to(s: MenuState, id: ui.Id) -> bool { s.is_open() && !id.is_none() && s.back == id }
 
 pub struct DrawnMenu {
     /// What VoiceOver calls it.
