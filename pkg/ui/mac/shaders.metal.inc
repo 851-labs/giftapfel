@@ -123,10 +123,11 @@ static inline float corner_edge(float2 q, float r, float circle) {
 // `bend` is `squircle_bend` of the box itself: its radius in 64ths of a point, and `circle` as the fraction. What its
 // radius is larger is the border between them, so the clip ends where the border does.
 static inline float clip_corner(float2 v, float r, float bend) {
-    if (!(bend > 0.0f)) return (v.x < r && v.y < r) ? length(r - v) - r : -r;
+    // Off the corner only the sides count. A radius under a pixel would leave its trace on the whole box.
+    if (!(bend > 0.0f)) return (v.x < r && v.y < r) ? length(r - v) - r : -1e9f;
     float whole = floor(bend), own = whole / 64.0f, border = max(own - r, 0.0f);
     float2 q = -v - border;
-    if (min(v.x, v.y) + border >= own * SMOOTH_REACH) return -r;
+    if (min(v.x, v.y) + border >= own * SMOOTH_REACH) return -1e9f;
     return corner_edge(q, own, bend - whole) + border;
 }
 
