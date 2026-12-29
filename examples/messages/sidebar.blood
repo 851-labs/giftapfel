@@ -32,7 +32,8 @@ fn State.found(s: State, pinned: bool) -> Vec<u64> {
 
 fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     // Rows go on under the field and up to the top of the window, as in Messages.
-    v.scroll("list", ui.Box { w: .Fixed(w), h: .Fill, pad: ui.Insets { top: LIST_TOP, bottom: 10.0 } }) { mut v =>
+    let spec = kit.scroll.Spec { pad: ui.Insets { bottom: 10.0 }, over_top: LIST_TOP, edge: .Clear, soft: true }
+    kit.scroll.area(mut v, "list", p, ui.Box { w: .Fixed(w), h: .Fill }, spec) { mut v =>
         let pinned = s.found(true)
         if pinned.len() > 0 { draw_pins(s, mut v, pinned, w, p) }
         let rows = s.found(false)
@@ -42,11 +43,6 @@ fn draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
         }
     }
 
-    // Measured in Messages at two scroll positions, and guessed above 26 points.
-    giftapfel.content_edge(mut v, "edge", [
-        giftapfel.EdgeStop { at: 0.0, shown: 0.0 }, giftapfel.EdgeStop { at: 26.0, shown: 0.6 }
-        giftapfel.EdgeStop { at: 45.0, shown: 0.9 }, giftapfel.EdgeStop { at: 100.0, shown: 1.0 }
-    ], p.pane)
     kit.place_at(mut v, "search", 8.0, SEARCH_Y) { mut v =>
         kit.toolbar_search(mut v, "find", s.search, kit.Search { w: w - 16.0 }, SEARCH_H, p) { move t => .Search(move t) }
     }
