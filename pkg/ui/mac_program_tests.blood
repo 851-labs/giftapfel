@@ -377,3 +377,10 @@ test "An app in a pane that lies or floods does its window no harm" {
         assert passes("pane_rogue")?
     }
 }
+
+test "A window that zooms with a double click on its title bar draws every step" {
+    if std.os.target_os() != 1u8 { return }
+    provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        assert passes("title_zoom")?
+    }
+}
