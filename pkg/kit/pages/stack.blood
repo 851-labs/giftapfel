@@ -23,6 +23,8 @@ namespace kit.pages
 pub fn door<Msg>(mut v: ui.View<Msg>, stack: ui.Id, from: ui.Id) -> Door {
     Door { from, to: if v.is_focused(from) { back_id(stack) } else { ui.NO_KEY } }
 }
+/// For a page that nothing on the page before opens, such as one from a menu: the keyboard stays where it is.
+pub fn Door.none() -> Door { Door { from: ui.NO_KEY, to: ui.NO_KEY } }
 /// The way back in a stack or a master-detail, for `cmds.focus`.
 priv fn back_id(stack: ui.Id) -> ui.Id { kit.touch_id(stack.child("bar").child("at").child("back")) }
 
@@ -74,11 +76,13 @@ pub struct Shown {
     pub before: view str
     pub w: f32
     pub h: f32
+    /// Without it the owner has the title and the way back in a bar of its own.
+    pub bar: bool = true
 }
 
 const BAR_H: f32 = 36.0
-/// The room under the bar.
-priv fn Shown.page_size(b: Shown) -> ui.Size { ui.Size { w: b.w, h: b.h - BAR_H } }
+/// The room under the bar, if there is one.
+priv fn Shown.page_size(b: Shown) -> ui.Size { ui.Size { w: b.w, h: if b.bar { b.h - BAR_H } else { b.h } } }
 /// This near to its place a page has arrived.
 priv const STILL: f32 = 0.002
 
@@ -89,7 +93,7 @@ pub fn draw<Page, Msg: std.Clone>(
     body: (mut ui.View<Msg>, u64) -> ()
 ) {
     let all = open_all(mut v, key, b.w, b.h)
-    bar(mut v, b.title.to_owned(), b.before.to_owned(), b.w, p, move back)
+    if b.bar { bar(mut v, b.title.to_owned(), b.before.to_owned(), b.w, p, move back) }
     let size = b.page_size()
     let top = s.pages.len() - 1
     let at = v.spring("depth", top.to_f32(), p.motion().token())
