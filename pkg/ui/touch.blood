@@ -5,11 +5,13 @@ namespace ui.engine
 @derive(Copy, Eq)
 pub struct Touch {
     press: ui.Id = ui.Id.none()
+    since: u64 = 0
     focus: ui.Id = ui.Id.none()
     /// The control Space or Return just pressed. It looks pressed for a moment.
     tap: ui.Id = ui.Id.none()
-    /// The scroll views whose content went up past their top, eight at most.
-    scrolled: [ui.Id; 8] = [ui.Id.none(); 8]
+    /// How far right of its start a drag is, and the farthest it has been from there.
+    slide: f32 = 0.0
+    strayed: f32 = 0.0
 }
 
 /// How long a control looks pressed after a key pressed it.
@@ -17,15 +19,8 @@ const TAP_NS: u64 = 110_000_000
 
 @budget(max_heap_allocs: 0)
 fn Ephemera.touch(e: Ephemera) -> Touch {
-    Touch { press: e.press, focus: e.focus, tap: e.tap, scrolled: e.scrolled() }
-}
-
-/// The scroll views that aren't at their top, or are on the way from it.
-@budget(max_heap_allocs: 0)
-priv fn Ephemera.scrolled(e: Ephemera) -> [ui.Id; 8] {
-    let (all, n): ([ui.Id; 8], u64) = ([ui.Id.none(); 8], 0)
-    for s in e.scroll { if n < 8 && s.y.target() > 0.5 { all[n] = s.id; n = n + 1 } }
-    all
+    let (slide, strayed): (f32, f32) = if e.drag is .Some(d) { (e.pointer_x - d.start_x, d.strayed) } else { (0.0, 0.0) }
+    Touch { press: e.press, since: e.press_since, focus: e.focus, tap: e.tap, slide, strayed }
 }
 
 /// Lets a key's press up again. True when there was one to let up.
@@ -43,15 +38,19 @@ fn DragGrip.stray(d: DragGrip, x: f32, y: f32) -> DragGrip {
     DragGrip { strayed: std.num.max<f32>(d.strayed, (dx * dx + dy * dy).sqrt()), ..d }
 }
 
-/// Whether a press on the control leaves the focus alone.
+/// What a control asks of a press on it: to leave the focus alone, and the value its drag starts from.
 @budget(max_heap_allocs: 0)
-fn Decl.press_keeps_focus(d: Decl, id: ui.Id) -> bool {
-    let .Some(node) = d.find(id) else { return false }
-    for i in first_mark(d, node)..d.marks.len() {
-        if d.marks[i].node != node { break }
-        if d.marks[i].keeps_focus { return true }
+fn Decl.press_marks(d: Decl, id: ui.Id) -> (bool, f32) {
+    let .Some(node) = d.find(id) else { return (false, 0.0) }
+    let (keep, from): (bool, f32) = (false, 0.0)
+    loop (i: u64 = first_mark(d, node)) {
+        if i < d.marks.len() && d.marks[i].node == node {
+            keep = keep || d.marks[i].keeps_focus
+            if d.marks[i].drag_from is .Some(x) { from = x }
+            continue(i + 1)
+        } else { break () }
     }
-    false
+    (keep, from)
 }
 
 namespace ui
@@ -60,8 +59,10 @@ namespace ui
 @budget(max_heap_allocs: 0)
 fn View.touch_stale<Msg>(v: ui.View<Msg>, e: ui.engine.Ephemera) -> bool { v.reads_touch && v.touch != e.touch() }
 
+/// A memo can't hold what changes with a press.
 fn reads<Msg>(mut v: ui.View<Msg>) -> ui.engine.Touch {
     v.reads_touch = true
+    v.stop_memo()
     v.touch
 }
 
@@ -72,13 +73,23 @@ pub fn View.is_pressed<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
     !id.is_none() && (t.tap == id || over && t.press == id)
 }
 
-/// Whether the content of the scroll view `id` has gone up past its top. It draws again when that changes, and not
-/// while it only scrolls on.
-pub fn View.is_scrolled<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
-    let all = reads(mut v).scrolled
-    for one in all { if one == id && !id.is_none() { return true } }
-    false
+/// How far right of its start a drag on `id` is. It stays 0 until the pointer has been `slop` away.
+pub fn View.dragged<Msg>(mut v: ui.View<Msg>, id: ui.Id, slop: f32) -> f32 {
+    let t = reads(mut v)
+    if t.press == id && !id.is_none() && t.strayed >= slop { t.slide } else { 0.0 }
+}
+
+/// Whether `id` is held down, wherever the pointer went since: a slider's thumb during a drag.
+pub fn View.is_held<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).press == id && !id.is_none() }
+
+/// Whether `id` has been held down for `ns`. It draws again until then, so that a control can open its menu.
+pub fn View.is_held_for<Msg>(mut v: ui.View<Msg>, id: ui.Id, ns: u64) -> bool {
+    if !v.is_held(id) { return false }
+    let long = v.now_ns >= v.touch.since + ns
+    if !long { v.keep_moving() }
+    long
 }
 
 /// Whether `id` has the focus, from a click or from the keyboard.
 pub fn View.is_focused<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool { reads(mut v).focus == id && !id.is_none() }
+

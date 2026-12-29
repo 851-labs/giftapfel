@@ -383,6 +383,21 @@ test "layout sanitizes NaN/negative gaps and insets, +Inf grid Fr weights, and e
 
 
 @derive(Copy)
+pub struct CellText {}
+
+impl ui.engine.TextSystem for CellText {
+    fn line(t: CellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0 }
+    }
+    fn wrap(t: CellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
+        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0 }
+    }
+    fn empty(t: CellText, font: ui.Font) -> ui.engine.GlyphMetrics {
+        ui.engine.GlyphMetrics { w: 0.0, h: 1.0, base: 1.0 }
+    }
+}
+
+@derive(Copy)
 pub struct ButtonPadApp {}
 
 priv fn button_pad_app_draw(s: ButtonPadApp, mut v: ui.View<Msg>) {
@@ -393,9 +408,17 @@ priv fn button_pad_app_draw(s: ButtonPadApp, mut v: ui.View<Msg>) {
     })
 }
 
-test "a button keeps 8 by 4 points around its label, or what Style.pad says" {
+test "button padding is medium-aware: 1x0 cells on terminal text, 8x4 pt on outline text, overridable via Style.pad" {
     let app = ButtonPadApp {}
     let shell = ui.FakeShell {}
+
+    let tw = ui.Scene.open<Msg>(16, 40.0, 10.0)
+    let _ = tw.step_with(app, mut shell, CellText {}, button_pad_app_draw)
+    // "Go" (2 cells) + 1 cell left/right, 0 top/bottom => 4x1 cells (not 18x9).
+    assert tw.slab.laid.target[1].w == 4.0 && tw.slab.laid.target[1].h == 1.0 && tw.slab.laid.base[1] == 1.0
+    // Explicit Style.pad overrides medium default: 2 + 4 = 6 wide, 1 + 2 = 3 tall.
+    assert tw.slab.laid.target[2].w == 6.0 && tw.slab.laid.target[2].h == 3.0 && tw.slab.laid.base[2] == 2.0
+    assert tw.slab.laid.probes[1] == 1u8 && tw.slab.laid.probes[2] == 1u8
 
     let pw = ui.Scene.open<Msg>(16, 200.0, 100.0)
     let _ = pw.step_with(app, mut shell, ui.OutlineText {}, button_pad_app_draw)
@@ -588,6 +611,19 @@ test "multiline View.text with explicit newlines sizes to widest line and full h
     assert laid.target[4].h == 40.0 && laid.probes[4] == 1u8
 }
 
+test "empty labels and buttons in CellText use 1-row cell metrics and cell padding without probing" {
+    let v = ui.View.new<Msg>(8, 80.0, 24.0)
+    v.col("root", ui.Box {}, |mut v| {
+        v.text("empty_lbl", "", ui.StyleId.none())
+        v.button("empty_btn", "", Msg.Go)
+    })
+    let laid = ui.engine.Laid.new(8)
+    ui.engine.place(v.decl, 80.0, 24.0, CellText {}, mut laid)
+    assert laid.all_probes() == 0
+    assert laid.nat[1].w == 0.0 && laid.nat[1].h == 1.0 && laid.base[1] == 1.0
+    assert laid.nat[2].w == 2.0 && laid.nat[2].h == 1.0 && laid.base[2] == 1.0
+}
+
 test "grid Fr columns shrink to zero instead of snapping back to natural width when leftover space is zero" {
     for vw in [100.0f32, 80.0] {
         let v = ui.View.new<Msg>(8, vw, 100.0)
@@ -696,6 +732,32 @@ test "sticky VList parks realized anchor header above clip top without altering 
 }
 
 @derive(Copy)
+pub struct CapCellText {}
+
+impl ui.engine.TextSystem for CapCellText {
+    fn line(t: CapCellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics {
+        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0, cap: 0.8 }
+    }
+    fn wrap(t: CapCellText, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics {
+        ui.engine.GlyphMetrics { w: len.to_f32(), h: 1.0, base: 1.0, cap: 0.8 }
+    }
+    fn empty(t: CapCellText, font: ui.Font) -> ui.engine.GlyphMetrics {
+        ui.engine.GlyphMetrics { w: 0.0, h: 1.0, base: 1.0, cap: 0.8 }
+    }
+}
+
+@derive(Copy)
+pub struct CapCellApp {}
+
+priv fn cap_cell_app_draw(s: CapCellApp, mut v: ui.View<Msg>) {
+    v.row("root", ui.Box { h: .Hug, gap: 1.0, align: ui.Align.Baseline }, |mut v| {
+        v.text("lbl", "Hi", ui.StyleId.none())
+        let cap_st = v.style(ui.Style { text_trim: ui.TextTrim.Cap })
+        v.button_styled("go", "Go", cap_st, Msg.Go)
+    })
+}
+
+@derive(Copy)
 pub struct CapBaselineApp {}
 
 priv fn cap_baseline_app_draw(s: CapBaselineApp, mut v: ui.View<Msg>) {
@@ -716,6 +778,16 @@ priv fn cap_baseline_app_draw(s: CapBaselineApp, mut v: ui.View<Msg>) {
             })
         })
     })
+}
+
+test "TextTrim.Cap keeps cell-medium buttons at 1-cell baseline without point padding" {
+    let shell = ui.FakeShell {}
+    let w1 = ui.Scene.open<Msg>(16, 40.0, 10.0)
+    let _ = w1.step_with(CapCellApp {}, mut shell, CellText {}, cap_cell_app_draw)
+    assert w1.slab.laid.nat[0].h == 1.0 && w1.slab.laid.base[0] == 1.0 && w1.slab.laid.base[2] == 1.0 && w1.slab.laid.target[1].y == 0.0 && w1.slab.laid.target[2].y == 0.0
+    let w2 = ui.Scene.open<Msg>(16, 40.0, 10.0)
+    let _ = w2.step_with(CapCellApp {}, mut shell, CapCellText {}, cap_cell_app_draw)
+    assert w2.slab.laid.nat[0].h == 1.0 && w2.slab.laid.base[0] == 1.0 && w2.slab.laid.base[2] == 1.0 && w2.slab.laid.target[1].y == 0.0 && w2.slab.laid.target[2].y == 0.0
 }
 
 test "TextTrim.Cap Align.Baseline rows align Fixed and Fill labels and buttons on resolved height" {
@@ -741,6 +813,8 @@ test "TextTrim.Cap Align.Baseline rows align Fixed and Fill labels and buttons o
     // OutlineText cap = 9: painted baseline of 16 pt hug and 64 pt fill must both equal r3.y + 36.5.
     assert hh.h == 16.0 && hl.h == 64.0 && hl.y == r3r.y && hh.y == r3r.y + 24.0
     assert ((hh.y + (hh.h + 9.0) * 0.5) - (hl.y + (hl.h + 9.0) * 0.5)).abs() < 0.001
+    let findings = ui.lint_layout(w, ui.LayoutLintConfig { inline_row_max_h_pt: 80.0 })
+    assert !findings.any(|f| f.rule is ui.LayoutRule.RowAlignmentDrift)
 }
 
 @derive(Copy)
@@ -793,6 +867,8 @@ test "Align.Baseline resolves wrapped Fill Cap containers and mixed Cap/plain si
     assert cb.h == 36.0 && pb.h == 36.0 && pf.h == 36.0
     assert cb.y == rmr.y && pb.y == rmr.y + 0.5 && pf.y == rmr.y + 0.5
     assert w.slab.laid.base[pb_i] == 16.0
+    let findings = ui.lint_layout(w, ui.LayoutLintConfig { inline_row_max_h_pt: 80.0 })
+    assert !findings.any(|f| f.rule is ui.LayoutRule.RowAlignmentDrift)
 }
 @derive(Copy)
 pub struct HugBaselineApp {}
@@ -1130,7 +1206,7 @@ priv fn approx(a: f32, b: f32) -> bool { (a - b).abs() < 0.001 }
 priv fn run_justify(horizontal: bool, justify: ui.Justify, count: u64, gap: f32) -> Vec<f32> {
     let v = ui.View.new<Msg>(16u64, 200.0, 200.0)
     v.begin()
-    let b = ui.Box { gap: gap, justify: justify, ..ui.Box.fixed(200.0, 200.0) }
+    let b = ui.Box.fixed(200.0, 200.0).with_gap(gap).with_justify(justify)
     if horizontal {
         v.row("root", b, |mut v| {
             for k in 0u64..count {
@@ -1200,34 +1276,34 @@ test "Justify covers all 6 modes for 0..=3 children with and without gap in Row 
     let v = ui.View.new<Msg>(32u64, 100.0, 200.0)
     v.begin()
     v.col("root", ui.Box.fixed(100.0, 200.0), |mut v| {
-        v.row("over_c", ui.Box { justify: ui.Justify.Center, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
+        v.row("over_c", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.Center), |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.row("over_e", ui.Box { justify: ui.Justify.End, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
+        v.row("over_e", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.End), |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.col("over_col_e", ui.Box { gap: 10.0, justify: ui.Justify.End, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
+        v.col("over_col_e", ui.Box.fixed(50.0, 20.0).with_gap(10.0).with_justify(ui.Justify.End), |mut v| {
             v.col("a", ui.Box.fixed(50.0, 30.0), |mut _v| {})
             v.col("b", ui.Box.fixed(50.0, 30.0), |mut _v| {})
         })
-        v.col("over_col_c", ui.Box { justify: ui.Justify.Center, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
+        v.col("over_col_c", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.Center), |mut v| {
             v.col("a", ui.Box.fixed(50.0, 50.0), |mut _v| {})
         })
-        v.row("over_sb", ui.Box { justify: ui.Justify.SpaceBetween, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
+        v.row("over_sb", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.SpaceBetween), |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.row("over_sa", ui.Box { justify: ui.Justify.SpaceAround, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
+        v.row("over_sa", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.SpaceAround), |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.row("over_se", ui.Box { justify: ui.Justify.SpaceEvenly, ..ui.Box.fixed(50.0, 20.0) }, |mut v| {
+        v.row("over_se", ui.Box.fixed(50.0, 20.0).with_justify(ui.Justify.SpaceEvenly), |mut v| {
             v.col("a", ui.Box.fixed(40.0, 20.0), |mut _v| {})
             v.col("b", ui.Box.fixed(40.0, 20.0), |mut _v| {})
         })
-        v.scroll("scr", ui.Box { justify: ui.Justify.End, ..ui.Box.fixed(100.0, 60.0) }, |mut v| {
+        v.scroll("scr", ui.Box.fixed(100.0, 60.0).with_justify(ui.Justify.End), |mut v| {
             v.col("item", ui.Box.fixed(100.0, 20.0), |mut _v| {})
         })
     })
@@ -1261,31 +1337,31 @@ test "min/max layout bounds clamp intrinsic and assigned sizes, wrap text at max
     v.begin()
     v.col("root", ui.Box.fixed(400.0, 400.0), |mut v| {
         // Basic min/max on Fixed and Hug, plus min > max (min wins) and non-positive/non-finite ignored.
-        v.col("floor", ui.Box { min_w: 60.0, min_h: 30.0, ..ui.Box.fixed(20.0, 10.0) }, |mut _v| {})
-        v.col("ceil", ui.Box { max_w: 80.0, max_h: 40.0, ..ui.Box.fixed(200.0, 120.0) }, |mut _v| {})
-        v.col("min_wins", ui.Box { min_w: 110.0, min_h: 90.0, max_w: 70.0, max_h: 40.0, ..ui.Box.fixed(50.0, 150.0) }, |mut _v| {})
-        v.col("ignored", ui.Box { min_w: nan, min_h: ninf, max_w: -1.0, max_h: pinf, ..ui.Box.fixed(55.0, 25.0) }, |mut _v| {})
+        v.col("floor", ui.Box.fixed(20.0, 10.0).with_min(60.0, 30.0), |mut _v| {})
+        v.col("ceil", ui.Box.fixed(200.0, 120.0).with_max(80.0, 40.0), |mut _v| {})
+        v.col("min_wins", ui.Box.fixed(50.0, 150.0).with_min(110.0, 90.0).with_max(70.0, 40.0), |mut _v| {})
+        v.col("ignored", ui.Box.fixed(55.0, 25.0).with_min(nan, ninf).with_max(-1.0, pinf), |mut _v| {})
         // Text with Hug width wraps at its own max_w (40 pt -> 3 lines of "hello world" / "b").
         v.text_box("wrap_txt", "hello world\nb", .Hug, .Hug, ui.StyleId.none())
         v.decl.max_w[v.decl.len() - 1] = 40.0
         // Text inside a padded Hug container capped by max_w also wraps inside inner width.
         let wrap_box_st = v.style(ui.Style { pad: ui.Insets.xy(5.0, 0.0) })
-        v.col("wrap_box", ui.Box { w: .Hug, h: .Hug, style: wrap_box_st, max_w: 50.0, max_h: 0.0 }, |mut v| {
+        v.col("wrap_box", ui.Box.hug().with_style(wrap_box_st).with_max(50.0, 0.0), |mut v| {
             v.text_box("inner", "hello world", .Hug, .Hug, ui.StyleId.none())
         })
         // Fill sibling hits max_w: leftover space redistributes to unconstrained Fill sibling.
         v.row("redist", ui.Box.fixed(200.0, 20.0), |mut v| {
-            v.col("capped", ui.Box { max_w: 50.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
+            v.col("capped", ui.Box.fill().with_max(50.0, 0.0), |mut _v| {})
             v.col("free", ui.Box.fill(), |mut _v| {})
         })
         // All Fill siblings hit max_w: leftover slack flows to Justify.
-        v.row("slack_row", ui.Box { justify: ui.Justify.SpaceBetween, ..ui.Box.fixed(200.0, 20.0) }, |mut v| {
-            v.col("l", ui.Box { max_w: 40.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
-            v.col("r", ui.Box { max_w: 60.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
+        v.row("slack_row", ui.Box.fixed(200.0, 20.0).with_justify(ui.Justify.SpaceBetween), |mut v| {
+            v.col("l", ui.Box.fill().with_max(40.0, 0.0), |mut _v| {})
+            v.col("r", ui.Box.fill().with_max(60.0, 0.0), |mut _v| {})
         })
         // Col Fill redistribution and max_h leaving slack for Justify.End.
-        v.col("slack_col", ui.Box { justify: ui.Justify.End, ..ui.Box.fixed(100.0, 100.0) }, |mut v| {
-            v.col("c", ui.Box { max_w: 0.0, max_h: 30.0, ..ui.Box.fill() }, |mut _v| {})
+        v.col("slack_col", ui.Box.fixed(100.0, 100.0).with_justify(ui.Justify.End), |mut v| {
+            v.col("c", ui.Box.fill().with_max(0.0, 30.0), |mut _v| {})
         })
     })
     let laid = ui.engine.Laid.new(64u64)
@@ -1324,13 +1400,13 @@ test "min/max layout bounds clamp intrinsic and assigned sizes, wrap text at max
     let v2 = ui.View.new<Msg>(32u64, 500.0, 500.0)
     v2.begin()
     let pad2_st = v2.style(ui.Style { pad: ui.Insets.xy(2.0, 0.0) })
-    v2.col("r2", ui.Box { max_w: 200.0, max_h: 260.0, ..ui.Box.fill() }, |mut v| {
+    v2.col("r2", ui.Box.fill().with_max(200.0, 260.0), |mut v| {
         v.row("min_redist", ui.Box.fixed(200.0, 20.0), |mut v| {
-            v.col("big", ui.Box { min_w: 140.0, min_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
+            v.col("big", ui.Box.fill().with_min(140.0, 0.0), |mut _v| {})
             v.col("small", ui.Box.fill(), |mut _v| {})
         })
         v.col("col_redist", ui.Box.fixed(100.0, 200.0), |mut v| {
-            v.col("top", ui.Box { max_w: 0.0, max_h: 50.0, ..ui.Box.fill() }, |mut _v| {})
+            v.col("top", ui.Box.fill().with_max(0.0, 50.0), |mut _v| {})
             v.col("bot", ui.Box.fill(), |mut _v| {})
         })
         v.text_box("ulp_ok", "delta", .Hug, .Hug, pad2_st)
@@ -1522,11 +1598,11 @@ test "row Hug slack stays in f64 and rounds room down without overflow or starva
             for k in 0..9 { hug_item(mut v, "s$k", 1920.0, 0.0) }
             hug_item(mut v, "f", 1920.0, 128.0)
         }
-        v.row("r960_c", ui.Box { justify: .Center, ..ui.Box.fixed(960.0, 20.0) }) { mut v =>
+        v.row("r960_c", ui.Box.fixed(960.0, 20.0).with_justify(.Center)) { mut v =>
             for k in 0..11 { hug_item(mut v, "s$k", 1920.0, 0.0) }
             hug_item(mut v, "f", 1920.0, 200.0)
         }
-        v.row("end_big", ui.Box { justify: .End, ..ui.Box.fixed(100.0, 20.0) }) { mut v =>
+        v.row("end_big", ui.Box.fixed(100.0, 20.0).with_justify(.End)) { mut v =>
             v.spacer("a", .Fixed(1.0), .Fixed(10.0))
             v.spacer("b", .Fixed(67108864.0), .Fixed(10.0))
             v.spacer("c", .Fixed(8.0), .Fixed(10.0))
@@ -1623,7 +1699,7 @@ test "Row Align.Baseline centers the baseline group vertically inside a taller F
     let v = ui.View.new<Msg>(16u64, 300.0, 200.0)
     v.begin()
     v.col("root", ui.Box.fixed(300.0, 200.0), |mut v| {
-        v.row("tall", ui.Box { align: ui.Align.Baseline, gap: 6.0, ..ui.Box.fixed(200.0, 60.0) }, |mut v| {
+        v.row("tall", ui.Box.fixed(200.0, 60.0).with_align(ui.Align.Baseline).with_gap(6.0), |mut v| {
             // OutlineText: scale 2.0 -> h 32, base 24; body -> h 16, base 12. Group = 24 + 8 = 32.
             let big_st = v.style(ui.Style { font: ui.Font { scale: 2.0 } })
             v.text("big", "Title", big_st)
@@ -1653,11 +1729,11 @@ priv fn warm_justify_and_bounds(decl: ui.engine.Decl, mut laid: ui.engine.Laid) 
 test "warm layout with Justify and min/max bounds allocates zero bytes on the heap" {
     let v = ui.View.new<Msg>(32u64, 240.0, 160.0)
     v.begin()
-    v.col("root", ui.Box { gap: 8.0, justify: ui.Justify.SpaceEvenly, ..ui.Box.fill() }, |mut v| {
-        v.row("r", ui.Box { justify: ui.Justify.Center, max_w: 300.0, max_h: 0.0, ..ui.Box.row(6.0) }, |mut v| {
-            v.col("a", ui.Box { min_w: 40.0, min_h: 20.0, max_w: 80.0, max_h: 0.0, ..ui.Box.fill() }, |mut _v| {})
-            v.col("b", ui.Box { max_w: 90.0, max_h: 20.0, ..ui.Box.fill() }, |mut _v| {})
-            v.col("c", ui.Box { max_w: 70.0, max_h: 20.0, ..ui.Box.fill() }, |mut _v| {})
+    v.col("root", ui.Box.fill().with_gap(8.0).with_justify(ui.Justify.SpaceEvenly), |mut v| {
+        v.row("r", ui.Box.row(6.0).with_justify(ui.Justify.Center).with_max(300.0, 0.0), |mut v| {
+            v.col("a", ui.Box.fill().with_min(40.0, 20.0).with_max(80.0, 0.0), |mut _v| {})
+            v.col("b", ui.Box.fill().with_max(90.0, 20.0), |mut _v| {})
+            v.col("c", ui.Box.fill().with_max(70.0, 20.0), |mut _v| {})
         })
         v.text_box("t", "some wrapping text", .Hug, .Hug, ui.StyleId.none())
         v.decl.max_w[v.decl.len() - 1] = 60.0
@@ -1687,7 +1763,7 @@ test "resolved_base for bordered Scroll and List matches grow_h inset_span" {
     let fill_st = v.style(ui.Style { border_w: 4.0 })
     let at = ui.ListAt { first: 0u64, end: 1u64, anchor: 0u64, top: 0.0, sticky: .None, count: 1u64 }
     v.col("root", ui.Box.fixed(300.0, 200.0), |mut v| {
-        v.row("brow", ui.Box { align: ui.Align.Baseline, ..ui.Box.row(4.0) }, |mut v| {
+        v.row("brow", ui.Box.row(4.0).with_align(ui.Align.Baseline), |mut v| {
             v.text("ref", "Ref", ui.StyleId.none())
             v.scroll("sc", ui.Box { w: .Fixed(80.0), h: .Fixed(40.0), style: sc_st }, |mut v| {
                 v.text_box("t", "Row", .Fill, .Fixed(16.0), ui.StyleId.none())
@@ -1745,10 +1821,103 @@ test "resolved_base for bordered Scroll and List matches grow_h inset_span" {
     assert ui.engine.resolved_base(v.decl, laid, sc_ix, 8.0) == 14.0
 }
 
-test "the label of a button lies inside its insets" {
+@derive(Copy)
+priv enum CellRectMsg { Go, Edit }
+
+priv fn cell_rect_edit(move _c: ui.FieldChange) -> CellRectMsg { CellRectMsg.Edit }
+
+priv struct CellRectApp {
+    f: ui.TextField
+    point: bool = false
+}
+
+priv fn cell_rect_app_draw(s: CellRectApp, mut v: ui.View<CellRectMsg>) {
+    let fw: f32 = if s.point { 120.0 } else { 10.0 }
+    let fh: f32 = if s.point { 30.0 } else { 1.0 }
+    let mw: f32 = if s.point { 120.0 } else { 10.0 }
+    let mh: f32 = if s.point { 40.0 } else { 3.0 }
+    let custom_st = v.style(ui.Style { pad: ui.Insets.xy(2.0, 1.0) })
+    v.col("root", ui.Box {}, |mut v| {
+        v.button("btn", "Go", CellRectMsg.Go)
+        v.button_styled("custom", "Cust", custom_st, CellRectMsg.Go)
+        v.text_field("field", "F", s.f, ui.FieldSpec { w: .Fixed(fw), h: .Fixed(fh), style: ui.StyleId.none() }, cell_rect_edit)
+        v.button_box("multi", "hello", .Fixed(mw), .Fixed(mh), ui.StyleId.none(), CellRectMsg.Go)
+        let mi = v.decl.len() - 1
+        v.decl.msg[mi] = Option<u32>.None
+        v.decl.marks.push(ui.engine.Mark { node: mi.to_u32(), multiline_field: true, flags: 0u8, value_at: 0u32, value_len: 0u32 })
+    })
+}
+
+priv fn cell_rect_app_on(mut _s: CellRectApp, move _m: CellRectMsg, move cmds: ui.Cmds<CellRectMsg>) -> ui.Cmds<CellRectMsg> {
+    cmds
+}
+
+test "button and editor text rects use cell padding in cell medium and point padding otherwise" {
+    // Public helpers keep point-medium defaults and honor explicit padding.
     let box = ui.Rect.new(10.0, 20.0, 40.0, 30.0)
     assert ui.engine.button_text_rect(box, ui.Insets.unset()) == ui.Rect.new(18.0, 24.0, 24.0, 22.0)
-    assert ui.engine.button_text_rect(box, ui.Insets.xy(2.0, 1.0)) == ui.Rect.new(12.0, 21.0, 36.0, 28.0)
+    assert ui.engine.editor_text_rect(box, ui.Insets.unset()) == ui.Rect.new(18.0, 29.0, 24.0, 12.0)
+    let explicit = ui.Insets.xy(2.0, 1.0)
+    assert ui.engine.button_text_rect(box, explicit) == ui.Rect.new(12.0, 21.0, 36.0, 28.0)
+    assert ui.engine.editor_text_rect(box, explicit) == ui.Rect.new(12.0, 21.0, 36.0, 28.0)
+
+    let app = CellRectApp { f: ui.TextField { value: "abcd" }, point: false }
+    let w = ui.Scene.open<CellRectMsg>(32, 80.0, 24.0)
+    w.prefer(.Instant)
+    let sh = ui.Window.headless(.Dark)
+    let _ = w.step_with(app, mut sh, CellText {}, cell_rect_app_draw)
+    assert w.slab.laid.is_cell_medium()
+
+    let root = ui.key("root")
+    let btn_ix = node_ix(w.slab.v.decl, root.child("btn"))
+    let cust_ix = node_ix(w.slab.v.decl, root.child("custom"))
+    let field_id = root.child("field")
+    let fld_ix = node_ix(w.slab.v.decl, field_id)
+    let ml_ix = node_ix(w.slab.v.decl, root.child("multi"))
+    let btn_at = w.slab.shown.presented[btn_ix]
+    let cust_at = w.slab.shown.presented[cust_ix]
+    let fld_at = w.slab.shown.presented[fld_ix]
+    let ml_at = w.slab.shown.presented[ml_ix]
+    assert btn_at.w == 4.0 && btn_at.h == 1.0
+
+    assert find_run_rect(sh.core.fb, w.slab.v.decl, btn_ix) == .Some([btn_at.x + 1.0, btn_at.y, 2.0, 1.0])
+    assert find_run_rect(sh.core.fb, w.slab.v.decl, cust_ix) == .Some([cust_at.x + 2.0, cust_at.y + 1.0, 4.0, 1.0])
+    assert find_run_rect(sh.core.fb, w.slab.v.decl, fld_ix) == .Some([fld_at.x + 1.0, fld_at.y, 8.0, 1.0])
+    assert find_run_rect(sh.core.fb, w.slab.v.decl, ml_ix) == .Some([ml_at.x + 1.0, ml_at.y, 8.0, 3.0])
+
+    assert w.routing.displayed.fields.len() == 1u64
+    assert w.routing.displayed.fields[0u64].text_rect == ui.Rect.new(fld_at.x + 1.0, fld_at.y, 8.0, 1.0)
+
+    // Pointer click and caret chrome use the 1x0 cell text rect (byte 2 -> local x = 1 + 2 = 3, y = 0).
+    w.input_with(mut app, ui.Input.Down { x: fld_at.x + 3.0, y: fld_at.y + 0.5 }, cell_rect_app_draw, cell_rect_app_on)
+    w.input_with(mut app, ui.Input.Up { x: fld_at.x + 3.0, y: fld_at.y + 0.5 }, cell_rect_app_draw, cell_rect_app_on)
+    assert (w.eph.caret ?? ui.engine.Caret { field: field_id, at: 999u32 }).at == 2u32
+    let _ = w.step_with(app, mut sh, CellText {}, cell_rect_app_draw)
+    assert w.slab.shown.field_paints.len() == 1u64
+    assert w.slab.shown.field_paints[0u64].mark.at.x == 3.0
+    assert w.slab.shown.field_paints[0u64].mark.at.y == 0.0
+    assert w.slab.shown.field_paints[0u64].mark.at.h == 1.0
+
+    // layout_lint does not report false ContentOverflow on cell-medium default-padded buttons.
+    let findings = ui.lint_layout(w, ui.LayoutLintConfig {})
+    assert !findings.any(|f| f.rule is ui.LayoutRule.ContentOverflow)
+
+    // Switching the same scene back to point-medium clears cell_medium on Shown and restores 8x4 / 8x9 padding.
+    app.point = true
+    w.input_with(mut app, ui.Input.Resize { width: 300.0, height: 200.0 }, cell_rect_app_draw, cell_rect_app_on)
+    w.invalidate()
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, cell_rect_app_draw)
+    assert !w.slab.laid.is_cell_medium()
+    let p_btn_ix = node_ix(w.slab.v.decl, root.child("btn"))
+    let p_fld_ix = node_ix(w.slab.v.decl, field_id)
+    let p_ml_ix = node_ix(w.slab.v.decl, root.child("multi"))
+    let p_btn = w.slab.shown.presented[p_btn_ix]
+    let p_fld = w.slab.shown.presented[p_fld_ix]
+    let p_ml = w.slab.shown.presented[p_ml_ix]
+    assert find_run_rect(sh.core.fb, w.slab.v.decl, p_btn_ix) == .Some([p_btn.x + 8.0, p_btn.y + 4.0, 14.0, 16.0])
+    assert find_run_rect(sh.core.fb, w.slab.v.decl, p_fld_ix) == .Some([p_fld.x + 8.0, p_fld.y + 4.0, 104.0, 22.0])
+    assert find_run_rect(sh.core.fb, w.slab.v.decl, p_ml_ix) == .Some([p_ml.x + 8.0, p_ml.y + 9.0, 104.0, 22.0])
+    assert w.routing.displayed.fields[0u64].text_rect == ui.Rect.new(p_fld.x + 8.0, p_fld.y + 4.0, 104.0, 22.0)
 }
 
 @derive(Copy)
@@ -1787,6 +1956,26 @@ test "Col honors Align.Center and Align.End for max_w Fill children and fixed-si
     let capped_s = w.slab.shown.presented[node_ix(w.slab.v.decl, root.child("capped"))]
     let img_s = w.slab.shown.presented[node_ix(w.slab.v.decl, root.child("img"))]
     assert capped_s.x == 0.0 && img_s.x == 0.0
+}
+
+test "fixed-width fixed-height Kind.Text skips probing only with Style.skip_text_measure" {
+    let v = ui.View.new<Msg>(16, 400.0, 200.0)
+    let skip_st = v.style(ui.Style { skip_text_measure: true })
+    v.col("root", ui.Box {}, |mut v| {
+        v.text_box("plain", "hello world", .Fixed { pt: 40.0 }, .Fixed { pt: 20.0 }, ui.StyleId.none())
+        v.text_box("skip", "hello world", .Fixed { pt: 40.0 }, .Fixed { pt: 20.0 }, skip_st)
+        v.text_box("hug_w", "hello", .Hug, .Fixed { pt: 20.0 }, skip_st)
+    })
+    let laid = ui.engine.Laid.new(16)
+    ui.engine.place(v.decl, 400.0, 200.0, ui.OutlineText {}, mut laid)
+    // Default Fixed x Fixed still probes once and records line ink.
+    assert laid.probes[1] == 1u8 && laid.line[1] > 0.0
+    assert laid.target[1].w == 40.0 && laid.target[1].h == 20.0
+    // Style.skip_text_measure skips probing and keeps the exact fixed rect.
+    assert laid.probes[2] == 0u8 && laid.line[2] == 0.0
+    assert laid.target[2].w == 40.0 && laid.target[2].h == 20.0
+    // Hug width with Fixed height still probes even when the style opts out.
+    assert laid.probes[3] >= 1u8
 }
 
 test "RTL places a leading child on the right and leaves explicit LTR content alone" {
@@ -1885,3 +2074,125 @@ test "single-row grid stretches Fill cells to its inner height and matches Row b
 }
 
 namespace ui.engine
+
+priv fn assert_outline_source(memo: HostMemo, expected: ui.OutlineText) {
+    assert memo.source is .None
+    let .Some(stored) = memo.outline else { assert false; return }
+    assert same_outline(stored, expected)
+    assert memo.active
+    assert memo.next == memo.limit
+}
+
+@budget(max_heap_allocs: 0)
+priv fn exercise_laid_outline_zero_alloc(
+    mut fresh_laid: Laid,
+    mut warm_laid: Laid,
+    host_text: HostText,
+    sentinel_probe: HostProbe,
+    warm_capacity: u64,
+) {
+    let base_outline = ui.OutlineText {}
+
+    // Fresh Laid activates outline reuse without reserving HostProbe storage.
+    assert fresh_laid.memo.entries.cap() == 0
+    fresh_laid.begin_outline(base_outline)
+    assert_outline_source(fresh_laid.memo, base_outline)
+    assert fresh_laid.memo.entries.is_empty()
+    assert active_host_memo_source(fresh_laid.memo) == .Some(.Outline(base_outline))
+
+    fresh_laid.end_host()
+    assert !fresh_laid.memo.active
+    assert fresh_laid.memo.next == fresh_laid.memo.limit
+    let .Some(kept_outline) = fresh_laid.memo.outline else { assert false; return }
+    assert same_outline(kept_outline, base_outline)
+    assert active_host_memo_source(fresh_laid.memo) is .None
+
+    // Dirty host-backed Laid: end_host clears active and resets next without dropping probes.
+    warm_laid.end_host()
+    assert !warm_laid.memo.active
+    assert warm_laid.memo.next == warm_laid.memo.limit
+    assert warm_laid.memo.entries.len() == 2
+    assert warm_laid.memo.source == .Some(host_text)
+
+    // Switching from Host to Outline clears stored probes while retaining capacity.
+    warm_laid.memo.next = 1
+    warm_laid.begin_outline(base_outline)
+    assert_outline_source(warm_laid.memo, base_outline)
+    assert warm_laid.memo.entries.is_empty()
+    assert warm_laid.memo.entries.cap() == warm_capacity
+
+    // Matching Outline keeps entries intact (false branch) while restoring active and next.
+    warm_laid.memo.entries.push(sentinel_probe)
+    warm_laid.memo.active = false
+    warm_laid.memo.next = 0
+    warm_laid.begin_outline(base_outline)
+    assert_outline_source(warm_laid.memo, base_outline)
+    assert warm_laid.memo.entries.len() == 1
+
+    // Isolate each metric, then check signed zero and distinct NaN payloads.
+    let negative_zero = std.f32.from_bits(std.f32.SIGN)
+    let nan_first = ui.OutlineText { cap: std.f32.from_bits(0x7fc0_0001) }
+    let nan_second = ui.OutlineText { cap: std.f32.from_bits(0x7fc0_0002) }
+    let distinct_outlines = [
+        ui.OutlineText { advance: 9.0, line: 16.0, ascent: 12.0, cap: 9.0 },
+        ui.OutlineText { advance: 9.0, line: 20.0, ascent: 12.0, cap: 9.0 },
+        ui.OutlineText { advance: 9.0, line: 20.0, ascent: 14.0, cap: 9.0 },
+        ui.OutlineText { advance: 9.0, line: 20.0, ascent: 14.0, cap: 11.0 },
+        ui.OutlineText { advance: 0.0 },
+        ui.OutlineText { advance: negative_zero },
+        nan_first,
+    ]
+    for next_outline in distinct_outlines {
+        if warm_laid.memo.entries.is_empty() {
+            warm_laid.memo.entries.push(sentinel_probe)
+        }
+        warm_laid.begin_outline(next_outline)
+        assert_outline_source(warm_laid.memo, next_outline)
+        assert warm_laid.memo.entries.is_empty()
+    }
+
+    // Identical NaN payload matches by raw bits; a distinct NaN payload invalidates.
+    warm_laid.memo.entries.push(sentinel_probe)
+    warm_laid.begin_outline(nan_first)
+    assert warm_laid.memo.entries.len() == 1
+    warm_laid.begin_outline(nan_second)
+    assert_outline_source(warm_laid.memo, nan_second)
+    assert warm_laid.memo.entries.is_empty()
+
+    // Both source and outline set simultaneously combines to .None, forcing a reset.
+    warm_laid.memo.source = .Some(host_text)
+    warm_laid.memo.outline = .Some(base_outline)
+    warm_laid.memo.entries.push(sentinel_probe)
+    warm_laid.memo.active = false
+    warm_laid.memo.next = 2
+    warm_laid.begin_outline(base_outline)
+    assert_outline_source(warm_laid.memo, base_outline)
+    assert warm_laid.memo.entries.is_empty()
+    assert warm_laid.memo.entries.cap() == warm_capacity
+}
+
+test "Laid begin_outline and end_host perform zero heap allocations" {
+    let fresh_laid = Laid.new(4)
+    let warm_laid = Laid.new(4)
+    let host_text = HostText.headless()
+    let sentinel_probe = HostProbe {
+        font: ui.Font {},
+        width: .None,
+        ink: GlyphMetrics { w: 14.0, h: 16.0, base: 12.0, cap: 9.0 },
+        len: 0,
+    }
+    warm_laid.memo.entries.push(sentinel_probe)
+    warm_laid.memo.entries.push(sentinel_probe)
+    warm_laid.memo.source = .Some(host_text)
+    warm_laid.memo.active = true
+    warm_laid.memo.next = 1
+    let warm_capacity = warm_laid.memo.entries.cap()
+
+    exercise_laid_outline_zero_alloc(
+        mut fresh_laid,
+        mut warm_laid,
+        host_text,
+        sentinel_probe,
+        warm_capacity,
+    )
+}

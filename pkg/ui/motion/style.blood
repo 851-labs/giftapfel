@@ -7,8 +7,8 @@ const FILL_LANES: [ui.Prop; 4] = [ui.Prop.Red, ui.Prop.Green, ui.Prop.Blue, ui.P
 
 /// Every track lane `start_tracks` (`X`, `Y` FLIP) and `Tracks.style_change` can insert for one
 /// opted live node in a single message rebuild.
-priv const OPTED_NODE_LANES: [ui.Prop; 10] = [
-    .X, .Y, .Scale, .Alpha, .Radius, .Border, .Red, .Green, .Blue, .FillAlpha
+priv const OPTED_NODE_LANES: [ui.Prop; 11] = [
+    .X, .Y, .Scale, .Rotation, .Alpha, .Radius, .Border, .Red, .Green, .Blue, .FillAlpha
 ]
 
 /// Converts a presented `radius` or `border_w` back to local points at composed `scale`. Returns
@@ -188,19 +188,10 @@ priv fn Tracks.toward_fill(mut t: Tracks, id: ui.Id, p: ui.Prop, x: f32, v: f32,
     t.put_track(id, p, from, to, now, transition, pin)
 }
 
-/// What a surface looks like, or how fast that changes: straight linear RGBA, opacity apart.
-@derive(Copy)
-pub struct StyleTarget {
-    radius: f32 = 0.0
-    border_w: f32 = 0.0
-    fill_rgba: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
-    alpha: f32
-}
-
 @budget(max_heap_allocs: 0)
-fn style_target(s: ui.Style) -> ui.engine.StyleTarget {
+fn style_target(s: ui.Style) -> ui.handoff.StyleTarget {
     let color = s.bg ?? ui.Color.clear()
-    ui.engine.StyleTarget {
+    ui.handoff.StyleTarget {
         radius: ui.nonneg_f32(s.radius)
         border_w: ui.nonneg_f32(s.border_w)
         fill_rgba: [color.r, color.g, color.b, color.alpha()]
@@ -209,8 +200,8 @@ fn style_target(s: ui.Style) -> ui.engine.StyleTarget {
 }
 
 @budget(max_heap_allocs: 0)
-fn Tracks.surface_to(mut t: Tracks, id: ui.Id, from: ui.engine.StyleTarget,
-    velocity: ui.engine.StyleTarget, style: ui.Style, now: u64) {
+fn Tracks.surface_to(mut t: Tracks, id: ui.Id, from: ui.handoff.StyleTarget,
+    velocity: ui.handoff.StyleTarget, style: ui.Style, now: u64) {
     let to = style_target(style)
     let custom = style.transition
     t.toward(id, .Radius, from.radius, velocity.radius, to.radius, now, custom)
@@ -271,6 +262,7 @@ priv fn returning_style_track_need(
     next: ui.Style,
 ) -> u64 {
     let add: u64 = 0
+    if old.rotation != next.rotation && !t.has_track(id, .Rotation) { add += 1 }
     if old.scale != next.scale && !t.has_track(id, .Scale) { add += 1 }
     if !t.has_track(id, .Alpha) { add += 1 }
     let old_radius = unscale_style_metric(old.radius, old_scale, next.radius)
@@ -297,6 +289,7 @@ fn Tracks.style_change(mut t: Tracks, id: ui.Id, old: ui.Style, next: ui.Style, 
     let opted = returning || next.animate || next.transition is .Curve(_)
     if !opted {
         if t.items.len() == 0 { return }
+        if !t.is_pinned(id, .Rotation) { t.drop(id, .Rotation) }
         if !t.is_pinned(id, .Scale) { t.drop(id, .Scale) }
         let ai = slot(t, id, .Alpha)
         let keep_enter = ai < t.items.len() && next.fade_enter
@@ -312,6 +305,9 @@ fn Tracks.style_change(mut t: Tracks, id: ui.Id, old: ui.Style, next: ui.Style, 
         }
         return
     }
+    if old.rotation != next.rotation || slot(t, id, .Rotation) < t.items.len() {
+        t.toward(id, .Rotation, old.rotation, 0.0, next.rotation, now, next.transition)
+    }
     if old.scale != next.scale || slot(t, id, .Scale) < t.items.len() {
         t.toward(id, .Scale, old.scale, 0.0, next.scale, now, next.transition)
     }
@@ -319,7 +315,7 @@ fn Tracks.style_change(mut t: Tracks, id: ui.Id, old: ui.Style, next: ui.Style, 
         t.toward(id, .Alpha, ui.clamp01(old.opacity), 0.0, ui.clamp01(next.opacity), now, next.transition)
     }
     if t.styling || old.radius != next.radius || old.border_w != next.border_w || old.bg != next.bg {
-        let still = ui.engine.StyleTarget { alpha: 0.0 }
+        let still = ui.handoff.StyleTarget { alpha: 0.0 }
         t.surface_to(id, style_target(old), still, next, now)
     }
 }
@@ -351,7 +347,7 @@ fn Tracks.surface_at(t: Tracks, id: ui.Id, mut style: ui.Style, now: u64) {
     }
 }
 
-/// Straight linear RGBA velocity for `id` at `now`, as in `StyleTarget`.
+/// Straight linear RGBA velocity for `id` at `now`, matching `ui.handoff.StyleTarget`.
 @budget(max_heap_allocs: 0)
 fn Tracks.fill_velocity_at(t: Tracks, id: ui.Id, c: ui.Color, now: u64) -> [f32; 4] {
     let n = t.items.len()
@@ -414,7 +410,7 @@ pub fn unrubber(b: f32, d: f32) -> f32 {
     }
 }
 
-/// What `NSScrollView` uses for a trackpad, measured on macOS 27.
+/// What `NSScrollView` uses for a trackpad, measured on macOS 27. UIKit's 0.55 is for a finger on glass.
 pub const RUBBER: f32 = 0.075
 
 /// A raw scroll offset as shown: itself within `0..most`, rubber-banded past either end.

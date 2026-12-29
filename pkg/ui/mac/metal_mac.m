@@ -1,14 +1,19 @@
 // Owned Metal renderer + CoreText R8 4-subpixel-bin glyph atlas for ui (pkg/ui/mac/metal_mac.m).
 // Zero external dependencies; renders 80-byte QuadInst, 64-byte ImageInst, 64-byte StrokeInst and
 // 32-byte GlyphInst as instanced draws, with a face table (system faces plus registered families
-// and font files) and a table of uploaded RGBA8 images.
+// and font files), a table of uploaded RGBA8 images, a table of external texture slots an app
+// binds live textures to, and glass that shows what lies under it (glass_mac.inc).
 #if !__has_feature(objc_arc)
 #error "pkg/ui/mac requires -fobjc-arc"
 #endif
 #import <simd/simd.h>
 #import <Foundation/Foundation.h>
 #import <TargetConditionals.h>
+#if TARGET_OS_IOS
+#import <UIKit/UIKit.h>
+#else
 #import <AppKit/AppKit.h>
+#endif
 #import <Metal/Metal.h>
 #import <QuartzCore/CAAnimation.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -22,6 +27,7 @@
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <mach/mach_time.h>
+#include <float.h>
 #include <math.h>
 #include <objc/runtime.h>
 #include <os/lock.h>
@@ -37,8 +43,10 @@
 
 // C23 embeds the guarded types followed by the shaders as one NUL-terminated MSL string.
 #include "shaders_msl.h"
+#if TARGET_OS_OSX
 #import <CommonCrypto/CommonDigest.h>
 #include "shaders_metallib.inc"
+#endif
 
 #define RING_COUNT        3
 // The longest a frame waits for the GPU to finish an earlier one (or to idle for an atlas reset)
@@ -87,7 +95,7 @@ _Static_assert((size_t)GLYPH_MAX_PX * (size_t)GLYPH_MAX_PX * 4u <= LARGE_GLYPH_B
 // so atlas_tex is never mutated from the CPU while earlier ring frames still sample it).
 #define GLYPH_STAGE_INIT_BYTES (256u << 10)
 #define GLYPH_STAGE_MAX_BYTES  (6u << 20)
-// Release idle staging buffers after this many consecutive unused frames.
+// Release idle staging buffers and blur targets after this many consecutive unused frames.
 #define IDLE_RELEASE_FRAMES    60u
 #define FONT_ID_CAP            512u
 #define FONT_CACHE_SIZE        256
@@ -112,8 +120,9 @@ _Static_assert((size_t)GLYPH_MAX_PX * (size_t)GLYPH_MAX_PX * 4u <= LARGE_GLYPH_B
 // The target of a frame that shows something in Display P3. It holds the same values and blends them alike, but also
 // those below 0 and above 1, which are the colors outside sRGB. It takes twice the memory, so other frames do without.
 #define UI_WIDE_FORMAT   MTLPixelFormatRGBA16Float
-// What image_fs has to know about the texels of an image.
-enum { TEXELS_PREMULTIPLIED = 1u, TEXELS_P3 = 2u };
+// What image_fs has to know about the texels of an image, and `ext_texels` of an external one.
+enum { TEXELS_PREMULTIPLIED = 1u, TEXELS_P3 = 2u, TEXELS_TARGET = 4u };
+#define QUAD_FROST       16u
 // The caret of the text that has the keyboard. shadow[2] is its beat: another one starts the blink anew.
 #define QUAD_CARET       128u
 typedef struct {
@@ -146,6 +155,7 @@ typedef struct {
     uint32_t len;
     uint16_t size_milli;
     uint8_t  face;
+    bool     by_lines;
     bool     used;
     uint8_t *text;
     CTFrameRef frame;
@@ -172,11 +182,36 @@ typedef struct {
     uint8_t face;
 } Label;
 
+static const char kExternalOwnerKey = 0;
+
+// Retains a bound CVPixelBufferRef and increments its IOSurface's in-use count for the full
+// lifetime of the wrapping MTLTexture (both while the external slot holds it and while any
+// submitted MTLCommandBuffer still samples it), so releasing or pooling the CVPixelBuffer right
+// after binding cannot recycle or unmap the surface under the GPU.
+@interface UiExternalOwner : NSObject {
+@public
+    CVPixelBufferRef pixel_buffer;
+    IOSurfaceRef     surface;
+}
+@end
+
+@implementation UiExternalOwner
+- (void)dealloc {
+    if (surface) {
+        IOSurfaceDecrementUseCount(surface);
+        CFRelease(surface);
+    }
+    if (pixel_buffer) {
+        CVPixelBufferRelease(pixel_buffer);
+    }
+}
+@end
+
 enum {
     UI_ASYNC_FAIL_ICON_GROW     = 1u << 0,
     UI_ASYNC_FAIL_ATLAS_CLEAR   = 1u << 1,
+    UI_ASYNC_FAIL_GLASS         = 1u << 2,
     UI_ASYNC_FAIL_PICTURES      = 1u << 3,
-    UI_ASYNC_FAIL_OVERLAY_CLEAR = 1u << 4,
 };
 
 // Separately retained completion flags shared with MTLCommandBuffer completion handlers so an
@@ -252,6 +287,7 @@ typedef struct {
 // plus optional per-slot OpenType feature settings (guarded by font_mu).
 typedef struct {
     CTFontDescriptorRef desc;
+    CFArrayRef          features;
 } FaceSlot;
 
 typedef struct {
@@ -267,6 +303,39 @@ typedef struct {
 static inline uint32_t ui_max32(uint32_t a, uint32_t b) {
     return a > b ? a : b;
 }
+
+// Glass and blurs in one frame. The rest have a plain fill.
+#define MAX_GLASS     64u
+// How often one frame may stop to look at what it has drawn. Glass in a later band shares the last one.
+#define GLASS_CUTS    6u
+#define GLASS_PLACES  8u
+#define GLASS_LEVELS  6u
+
+// Bars and materials at one stop of the frame. The rest show only their tint.
+#define FILMS         16u
+
+// The blurs of the bars, or of the materials: only what is under each, apart from the others.
+typedef struct {
+    id<MTLTexture> tex;
+    id<MTLTexture> level[GLASS_LEVELS]; // of a bar's, or the other half of a material's
+    uint32_t       n;
+    simd_float4    box[FILMS];
+    uint64_t       key[FILMS];
+} FilmSheet;
+
+// What one stop of the frame blurred last time (glass_mac.inc).
+typedef struct {
+    id<MTLTexture> tex;
+    id<MTLTexture> level[GLASS_LEVELS];
+    id<MTLTexture> near;                // What is under the glass, not blurred, with a texel for each point.
+    id<MTLTexture> sharp;               // What is under the lenses, as it is.
+    simd_float4    sharp_at;            // Points times zw, less xy, is a place in it.
+    uint32_t       places;
+    simd_float4    place[GLASS_PLACES];
+    uint64_t       key[GLASS_PLACES];
+    uint64_t       watched;
+    FilmSheet      bars, materials;
+} GlassCut;
 
 typedef struct {
     bool            valid;
@@ -293,28 +362,39 @@ typedef struct {
     uint32_t        ov_g_count;
     bool            has_mono_glyphs;
     bool            has_color_glyphs;
+    bool            has_less_ink;
     bool            has_p3_icons;
     // It shows Display P3, so it goes to a target of UI_WIDE_FORMAT.
     bool            wide;
-    // The caret that this frame left to its own layer, or UINT32_MAX.
+    // The quads that are glass or a blur, in the order they are drawn.
+    uint32_t        glass_n;
+    uint32_t        glass_ix[MAX_GLASS];
+    // The caret as the app drew it, or UINT32_MAX. It blinks by itself (caret_mac.inc).
     uint32_t        caret_ix;
     QuadInst        caret_quad;
     FrameUniforms   uniforms;
 } UiLastFrame;
 
 typedef enum {
-    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_STROKE, PIPE_IMAGE,
-    PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
+    PIPE_QUAD, PIPE_TRI, PIPE_GLYPH, PIPE_GLYPH_COLOR, PIPE_ICON, PIPE_GLYPH_LESS, PIPE_ICON_LESS, PIPE_STROKE, PIPE_IMAGE, PIPE_BLUR_FIRST, PIPE_BLUR, PIPE_LOOK, PIPE_GLASS,
+    PIPE_EDGE, PIPE_EDGE_LESS, PIPE_FILM_FIRST, PIPE_FILM, PIPE_FILM_WIDE, PIPE_UPLOAD_MASK, PIPE_UPLOAD, PIPE_COUNT
 } UiPipeline;
 
+// One retained snapshot per encode: a frame never mixes a reloaded shader with an old one.
 typedef struct UiMetalPipelines {
     id<MTLLibrary> library;
     id<MTLRenderPipelineState> state[PIPE_COUNT];
     id<MTLRenderPipelineState> wide[PIPE_COUNT]; // The same for UI_WIDE_FORMAT.
 } UiMetalPipelines;
 
+typedef struct {
+    id<MTLRenderPipelineState> state[UI_MAX_MATERIALS];
+    id<MTLRenderPipelineState> wide[UI_MAX_MATERIALS];
+    bool any;
+} UiMaterialPipelines;
+
 // One slot per in-flight submission. Only the slot whose permit the UI thread
-// holds may grow. A later read of the pixels can still replay the last submitted slot.
+// holds may grow. A later screenshot can still replay the last submitted slot.
 typedef struct {
     id<MTLBuffer> buffer;
     void *items;
@@ -336,7 +416,6 @@ enum {
     TRACE_PH_ICON,
     TRACE_PH_GLYPH,
     TRACE_PH_DRAWABLE,
-    TRACE_PH_OV_DRAWABLE,
     TRACE_PH_ENCODE,
     TRACE_PH_SCHED,
     TRACE_PH_OFFSCREEN,
@@ -386,8 +465,16 @@ typedef struct {
 
 static atomic_uint_fast64_t g_trace_win_seq = 0;
 
-#include "layer_ring_mac.inc"
-#include "caret_mac.inc"
+// The caret that blinks (caret_mac.inc).
+typedef struct UiCaret {
+    dispatch_source_t timer;
+    uint64_t          since_ns; // when it was last drawn anew
+    uint32_t          beat;
+    float             shown;    // how much of it the window shows
+    bool              held;     // solid for now
+    bool              unseen;   // the window is covered
+} UiCaret;
+
 @class UiPictures;
 #include "outlines_mac.inc"
 
@@ -395,23 +482,19 @@ struct UiMetal {
     id<MTLDevice>              device;
     id<MTLCommandQueue>        queue;
     UiMetalPipelines           pipelines;
+    UiMaterialPipelines        materials;
+    GlassCut                   glass[GLASS_CUTS];
+    // How bright it is under each watched piece, written by the GPU.
+    id<MTLBuffer>              glass_seen[RING_COUNT];
+    void                     (*glass_turned)(uint64_t, uint32_t, bool);
+    uint64_t                   glass_host;
+    uint32_t                   glass_idle_frames;
     CAMetalLayer              *layer;
-    // Optional transparent overlay CAMetalLayer drawn above hosted sibling NSViews when live.
-    // What the window shows where nothing is drawn.
+    // Set in place of a layer when a window of another process shows the frames.
+    struct UiShare            *share;
+    // What the window shows where nothing is drawn. Glass sees it too.
     MTLClearColor              clear;
-    CAMetalLayer              *overlay_layer;
-    bool                       overlay_dirty;
-    bool                       overlay_allocated;
-    // Set once the window has native panes: both layers then show plain contents.
-    bool                       layer_contents;
-    bool                       layer_presented;
-    UiLayerRing                ring;
-    UiLayerRing                overlay_ring;
-    // overlay_mac.inc: what the overlay shows, or 0, and how many frames in a row have left it alone.
-    uint64_t                   overlay_shown;
-    uint32_t                   overlay_same;
     UiCaret                    caret;
-    uint32_t                   caret_beat;
     id<MTLTexture>             offscreen_tex;
 #ifdef UI_METAL_TEST
     uint32_t                   test_offscreen_w;
@@ -435,6 +518,7 @@ struct UiMetal {
     uint64_t                   last_atlas_reset_ns;
 #ifdef UI_METAL_TEST
     bool                       used_metallib;
+    uint32_t                   test_glass_blurs;
     uint64_t                   instance_grows;
     uint64_t                   glyph_uploads;
     uint64_t                   txb_frame_builds;
@@ -476,6 +560,9 @@ struct UiMetal {
     id<MTLTexture>             image_ring[MAX_IMAGES][RING_COUNT];
     uint8_t                    image_ring_mask[MAX_IMAGES][RING_COUNT];
     uint8_t                    image_active[MAX_IMAGES];
+    // externals[slot - 1], retained the same way; ext_texels has the TEXELS_ of it.
+    id<MTLTexture>             externals[UI_MAX_EXTERNAL];
+    uint8_t                    ext_texels[UI_MAX_EXTERNAL];
     uint32_t                   ring_ix;
     uint32_t                   encode_ri;
     bool                       encode_pending;
@@ -492,12 +579,14 @@ struct UiMetal {
     // One permit per frame in flight: a ring slot's CPU writes wait until the command buffer
     // that last read that slot has completed, so an upload never lands under a running GPU pass.
     dispatch_semaphore_t       inflight;
-    // One reusable signal per active command. A callback holds a group, never the UiMetal allocation.
+    // One reusable signal per active command. Only the UI thread owns
+    // tickets. A callback holds a group, never the UiMetal allocation.
     dispatch_group_t           gpu_done[RING_COUNT];
     // Per-ring-slot completion group so staging buffers are only purged (MTLPurgeableStateEmpty)
     // once that exact slot's prior command buffer has completed, even under out-of-order callbacks.
     dispatch_group_t           slot_done[RING_COUNT];
     UiMetalAsyncState         *async_state;
+    uint64_t                   gpu_ticket[RING_COUNT], gpu_serial;
     // Counts failed submissions, including a stalled GPU or refused staging
     // allocation. Storage failures discard the frame, never an overlay suffix.
     uint64_t                   dropped_frames;
@@ -559,6 +648,24 @@ struct UiMetal {
     atomic_bool                icon_shutdown;
     atomic_bool                has_icon_ready_cb;
 
+    // Async serial-queue shader reloader: compiles off the render thread and swaps
+    // the library and all nine pipelines atomically under pso_mu. Errors keep the live set.
+    pthread_mutex_t            pso_mu;
+    bool                       pso_mu_init;
+    dispatch_queue_t           shader_reload_q;
+    atomic_bool                shader_shutdown;
+    uint64_t                   shader_reload_req_seq;
+    uint64_t                   shader_reload_gen;
+    uint32_t                   shader_reload_state;
+    uint32_t                   shader_reload_ms;
+    char                       shader_reload_msg[512];
+    void                     (*shader_ready_cb)(void *);
+    void                      *shader_ready_ctx;
+    // The post-pass hook, set from any thread: post_pass_mu is held while it is written and while
+    // the render thread calls it, so once ui_metal_set_post_pass returns no call of the old one runs.
+    pthread_mutex_t            post_pass_mu;
+    UiMetalPostPassFn          post_pass_fn;
+    void                      *post_pass_ctx;
     void                     (*icon_ready_cb)(void *);
     void                      *icon_ready_ctx;
     dispatch_queue_t           atlas_wake_q;
@@ -599,6 +706,7 @@ struct UiMetal {
     bool                       frame_offscreen;
     bool                       frame_atlas_reset;
     bool                       frame_saw_color_glyph;
+    bool                       frame_saw_less_ink;
     bool                       frame_saw_p3; // In an icon.
     bool                       immediate_wake_needed;
     uint8_t                    drop_retry_shift;
@@ -712,7 +820,7 @@ static void trace_flush_bucket(UiMetal *m, uint32_t bi, bool drain_width) {
         "ui metal trace: win=%llu seq=%llu offscreen=%u n=%u drops=%u "
         "present_us=%u/%u/%u/%u permit_us=%u/%u/%u/%u upload_us=%u/%u/%u/%u "
         "icon_us=%u/%u/%u/%u glyph_us=%u/%u/%u/%u drawable_us=%u/%u/%u/%u "
-        "ov_drawable_us=%u/%u/%u/%u encode_commit_us=%u/%u/%u/%u sched_us=%u/%u/%u/%u "
+        "encode_commit_us=%u/%u/%u/%u sched_us=%u/%u/%u/%u "
         "offscreen_us=%u/%u/%u/%u base_cand=%llu overlay_cand=%llu "
         "base_runs=%llu overlay_runs=%llu emitted_glyphs=%llu "
         "line_builds=%llu frame_builds=%llu "
@@ -725,7 +833,6 @@ static void trace_flush_bucket(UiMetal *m, uint32_t bi, bool drain_width) {
         p[TRACE_PH_ICON][0], p[TRACE_PH_ICON][1], p[TRACE_PH_ICON][2], p[TRACE_PH_ICON][3],
         p[TRACE_PH_GLYPH][0], p[TRACE_PH_GLYPH][1], p[TRACE_PH_GLYPH][2], p[TRACE_PH_GLYPH][3],
         p[TRACE_PH_DRAWABLE][0], p[TRACE_PH_DRAWABLE][1], p[TRACE_PH_DRAWABLE][2], p[TRACE_PH_DRAWABLE][3],
-        p[TRACE_PH_OV_DRAWABLE][0], p[TRACE_PH_OV_DRAWABLE][1], p[TRACE_PH_OV_DRAWABLE][2], p[TRACE_PH_OV_DRAWABLE][3],
         p[TRACE_PH_ENCODE][0], p[TRACE_PH_ENCODE][1], p[TRACE_PH_ENCODE][2], p[TRACE_PH_ENCODE][3],
         p[TRACE_PH_SCHED][0], p[TRACE_PH_SCHED][1], p[TRACE_PH_SCHED][2], p[TRACE_PH_SCHED][3],
         p[TRACE_PH_OFFSCREEN][0], p[TRACE_PH_OFFSCREEN][1], p[TRACE_PH_OFFSCREEN][2], p[TRACE_PH_OFFSCREEN][3],
@@ -822,10 +929,15 @@ static inline uint8_t unpremul_u8(uint8_t c, float a) {
 }
 
 static inline MTLStorageMode cpu_tex_storage_mode(id<MTLDevice> dev) {
+#if TARGET_OS_IOS
+    (void)dev;
+    return MTLStorageModeShared;
+#else
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     return dev.hasUnifiedMemory ? MTLStorageModeShared : MTLStorageModeManaged;
 #pragma clang diagnostic pop
+#endif
 }
 
 // The CoreText weight trait of system weight w (0 regular, 1 medium, 2 semibold, 3 bold, 5 light).
@@ -886,6 +998,20 @@ static CTFontRef with_tabular_digits(CTFontRef base, CGFloat pt) {
     return base;
 }
 
+// Applies a CoreText kCTFontFeatureSettingsAttribute array, consuming base on success.
+static CTFontRef with_feature_array(CTFontRef base, CGFloat pt, CFArrayRef features) {
+    if (!base || !features || CFArrayGetCount(features) == 0) return base;
+    const void *akeys[1] = { kCTFontFeatureSettingsAttribute };
+    const void *avals[1] = { features };
+    CFDictionaryRef attrs = CFDictionaryCreate(NULL, akeys, avals, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    CTFontDescriptorRef desc = attrs ? CTFontDescriptorCreateWithAttributes(attrs) : NULL;
+    CTFontRef out = desc ? CTFontCreateCopyWithAttributes(base, pt, NULL, desc) : NULL;
+    if (desc) CFRelease(desc);
+    if (attrs) CFRelease(attrs);
+    if (out) { CFRelease(base); return out; }
+    return base;
+}
+
 // Attaches kCTFontOpticalSizeAttribute = pt to a system-face font so SF switches between its
 // Text and Display optical designs at the exact drawn size instead of a fixed default.
 static CTFontRef with_optical_size(CTFontRef base, CGFloat pt) {
@@ -916,7 +1042,7 @@ static CTFontRef get_font_locked(UiMetal *m, uint16_t size_milli, uint8_t face) 
             return m->fonts[i].font;
         }
     }
-    CGFloat pt = (CGFloat)size_milli / 16.0;
+    CGFloat pt = (CGFloat)size_milli / 64.0;
     if (pt < 6.0) pt = 6.0;
     CTFontRef base = NULL;
     bool system_face = false;
@@ -932,8 +1058,13 @@ static CTFontRef get_font_locked(UiMetal *m, uint16_t size_milli, uint8_t face) 
         // CTFontCreateWithName never answers NULL for a name it lacks: it substitutes another face.
         system_face = true;
         @autoreleasepool {
+#if TARGET_OS_IOS
+            UIFont *mono = [UIFont monospacedSystemFontOfSize:pt weight:UIFontWeightRegular];
+            if (mono) base = (__bridge_retained CTFontRef)mono;
+#else
             NSFont *mono = [NSFont monospacedSystemFontOfSize:pt weight:NSFontWeightRegular];
             if (mono) base = (__bridge_retained CTFontRef)mono;
+#endif
         }
         if (!base) base = CTFontCreateUIFontForLanguage(kCTFontUIFontUserFixedPitch, pt, NULL);
         if (!base) base = CTFontCreateWithName(CFSTR("Menlo-Regular"), pt, NULL);
@@ -960,6 +1091,7 @@ static CTFontRef get_font_locked(UiMetal *m, uint16_t size_milli, uint8_t face) 
     if (!base) base = CTFontCreateWithName(CFSTR("Helvetica"), pt, NULL);
     if (!base) return NULL;
     if (system_face) base = with_optical_size(base, pt);
+    if (m->faces[face].features) base = with_feature_array(base, pt, m->faces[face].features);
     // The cache always owns the face it returns: a new one takes a free slot, and a full cache
     // releases its coldest face before overwriting it, so a frame never adds an uncached +1
     // reference that nothing ever gives back. Evicting a face leaves the glyph atlas alone: each
@@ -981,19 +1113,21 @@ static CTFontRef get_font_locked(UiMetal *m, uint16_t size_milli, uint8_t face) 
 
 // Returns a +1 retained CTFontRef so concurrent LRU eviction or face rebinding never frees a
 // borrowed font while a caller is measuring, querying metrics, or shaping a run.
-static CTFontRef copy_font_with_meta(UiMetal *m, uint16_t size_milli, uint8_t face, bool *out_system_mono) {
+static CTFontRef copy_font_with_meta(UiMetal *m, uint16_t size_milli, uint8_t face, bool *out_system_mono, bool *out_has_features) {
     if (out_system_mono) *out_system_mono = false;
+    if (out_has_features) *out_has_features = false;
     if (!m || size_milli == 0u) return NULL;
     os_unfair_lock_lock(&m->font_mu);
     CTFontRef font = get_font_locked(m, size_milli, face);
     if (font) CFRetain(font);
     if (out_system_mono) *out_system_mono = (face == FACE_MONO && m->faces[FACE_MONO].desc == NULL);
+    if (out_has_features) *out_has_features = (m->faces[face].features != NULL);
     os_unfair_lock_unlock(&m->font_mu);
     return font;
 }
 
 static CTFontRef copy_font(UiMetal *m, uint16_t size_milli, uint8_t face) {
-    return copy_font_with_meta(m, size_milli, face, NULL);
+    return copy_font_with_meta(m, size_milli, face, NULL, NULL);
 }
 
 // Releases every cached multiline frame and drops its text copies.
@@ -1035,15 +1169,22 @@ static void invalidate_face_caches(UiMetal *m) {
 
 // Atomically swaps slot `face`'s descriptor and drops every cached face made from `face` inside
 // `font_mu`, then clears cached frames/widths and marks the glyph atlas for reset next frame.
-// A `desc` of NULL gives the slot the system face again.
+// Preserves `m->faces[face].features` when `desc != NULL`; clears and releases it when
+// `desc == NULL` (failed rebind resetting the slot to the fallback system face).
 static void replace_face(UiMetal *m, uint8_t face, CTFontDescriptorRef desc) {
     CTFontDescriptorRef old_desc = NULL;
+    CFArrayRef old_features = NULL;
     os_unfair_lock_lock(&m->font_mu);
     old_desc = m->faces[face].desc;
     m->faces[face].desc = desc;
+    if (!desc) {
+        old_features = m->faces[face].features;
+        m->faces[face].features = NULL;
+    }
     evict_cached_fonts_locked(m, face);
     os_unfair_lock_unlock(&m->font_mu);
     if (old_desc) CFRelease(old_desc);
+    if (old_features) CFRelease(old_features);
     invalidate_face_caches(m);
 }
 
@@ -1111,12 +1252,97 @@ bool ui_metal_register_face(UiMetal *m, uint32_t face, const uint8_t *spec, uint
     return desc != NULL;
 }
 
-// Exact size quantization (INTERFACE §1.4): floor(size_pt * 16 + 0.5), clamped to 1..65535,
+static inline bool is_feature_ws(uint8_t b) {
+    return b == ' ' || b == '\t' || b == '\r' || b == '\n';
+}
+
+bool ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len) {
+    if (!m || face >= FACE_SLOTS || (face > FACE_TABULAR_MONO && face < FACE_USER) ||
+        spec_len > 4096uLL || (spec_len > 0uLL && !spec)) return false;
+    if (spec_len > 0uLL && memchr(spec, 0, (size_t)spec_len) != NULL) return false;
+    size_t start = 0u;
+    size_t end = (size_t)spec_len;
+    while (start < end && is_feature_ws(spec[start])) start++;
+    while (end > start && is_feature_ws(spec[end - 1u])) end--;
+    CFMutableArrayRef arr = NULL;
+    if (start < end) {
+        arr = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        if (!arr) return false;
+        size_t pos = start;
+        for (;;) {
+            size_t comma = pos;
+            while (comma < end && spec[comma] != ',') comma++;
+            size_t tok_end = (comma == end) ? (size_t)spec_len : comma;
+            size_t ts = pos;
+            size_t te = comma;
+            while (ts < te && is_feature_ws(spec[ts])) ts++;
+            while (te > ts && is_feature_ws(spec[te - 1u])) te--;
+            if (ts == te || CFArrayGetCount(arr) >= 64) { CFRelease(arr); return false; }
+            int val = 1;
+            bool has_sign = false;
+            if (spec[ts] == '+') { has_sign = true; val = 1; ts++; }
+            else if (spec[ts] == '-') { has_sign = true; val = 0; ts++; }
+            // Preserve trailing ASCII space padding on 4-byte OpenType tags (e.g. "ROM ").
+            while (te - ts < 4u && te < tok_end && spec[te] == ' ') te++;
+            if (te - ts < 4u) { CFRelease(arr); return false; }
+            uint8_t b0 = spec[ts];
+            if (b0 < 0x21u || b0 > 0x7Eu || b0 == '+' || b0 == '-' || b0 == ',' || b0 == '=') {
+                CFRelease(arr); return false;
+            }
+            bool saw_space = false;
+            for (size_t k = 1u; k < 4u; k++) {
+                uint8_t b = spec[ts + k];
+                if (b < 0x20u || b > 0x7Eu || b == ',' || b == '=') { CFRelease(arr); return false; }
+                if (b == ' ') saw_space = true;
+                else if (saw_space) { CFRelease(arr); return false; }
+            }
+            const uint8_t *tag_ptr = spec + ts;
+            ts += 4u;
+            if (ts < te) {
+                if (has_sign || spec[ts] != '=') { CFRelease(arr); return false; }
+                ts++;
+                size_t dlen = te - ts;
+                if (dlen == 0u || dlen > 5u) { CFRelease(arr); return false; }
+                uint32_t parsed = 0u;
+                for (size_t k = 0u; k < dlen; k++) {
+                    uint8_t d = spec[ts + k];
+                    if (d < '0' || d > '9') { CFRelease(arr); return false; }
+                    parsed = parsed * 10u + (uint32_t)(d - '0');
+                    if (parsed > 65535u) { CFRelease(arr); return false; }
+                }
+                val = (int)parsed;
+            }
+            CFStringRef tag = CFStringCreateWithBytes(NULL, tag_ptr, 4, kCFStringEncodingASCII, false);
+            CFNumberRef num = CFNumberCreate(NULL, kCFNumberIntType, &val);
+            const void *fkeys[2] = { kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue };
+            const void *fvals[2] = { tag, num };
+            CFDictionaryRef entry = (tag && num) ? CFDictionaryCreate(NULL, fkeys, fvals, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) : NULL;
+            if (entry) CFArrayAppendValue(arr, entry);
+            if (entry) CFRelease(entry);
+            if (num) CFRelease(num);
+            if (tag) CFRelease(tag);
+            if (!entry) { CFRelease(arr); return false; }
+            if (comma == end) break;
+            pos = comma + 1u;
+        }
+    }
+    CFArrayRef old_features = NULL;
+    os_unfair_lock_lock(&m->font_mu);
+    old_features = m->faces[face].features;
+    m->faces[face].features = arr;
+    evict_cached_fonts_locked(m, (uint8_t)face);
+    os_unfair_lock_unlock(&m->font_mu);
+    if (old_features) CFRelease(old_features);
+    invalidate_face_caches(m);
+    return true;
+}
+
+// Exact size quantization (INTERFACE §1.4): floor(size_pt * 64 + 0.5), clamped to 1..65535,
 // matching ui.engine.size_pt_to_milli in pkg/ui/gpu/abi.blood bit-for-bit for finite sizes. Invalid/non-finite sizes return 0.
 static uint16_t txb_size_milli(float size_pt) {
     if (!(size_pt > 0.0f) || !isfinite(size_pt)) return 0u;
-    if (size_pt >= 4095.9375f) return 65535u;
-    long long sm = llround((double)size_pt * 16.0);
+    if (size_pt >= 1023.984375f) return 65535u;
+    long long sm = llround((double)size_pt * 64.0);
     if (sm < 1) sm = 1;
     return (uint16_t)sm;
 }
@@ -1154,27 +1380,30 @@ static inline uint64_t fnv1a_bytes(const uint8_t *bytes, uint32_t len) {
 }
 
 static uint64_t txb_frame_hash(const uint8_t *text, uint32_t len, uint16_t size_milli,
-                               uint8_t face, uint64_t width_milli, uint64_t height_milli) {
+                               uint8_t face, bool by_lines,
+                               uint64_t width_milli, uint64_t height_milli) {
     uint64_t h = fnv1a_bytes(text, len);
     h = (h ^ (uint64_t)len) * 1099511628211uLL;
     h = (h ^ size_milli) * 1099511628211uLL;
     h = (h ^ face) * 1099511628211uLL;
+    h = (h ^ (uint64_t)by_lines) * 1099511628211uLL;
     h = (h ^ width_milli) * 1099511628211uLL;
     h = (h ^ height_milli) * 1099511628211uLL;
     return h;
 }
 
 // Returns a retained cached frame for the exact key, or NULL. Four-slot linear probing keeps
-// lookups bounded while avoiding direct-map thrash between two nearby labels.
+// lookups bounded while avoiding direct-map thrash between two nearby labels. When `by_lines` is
+// true, `height_milli` holds the requested line count rather than a box height in milli-points.
 // Core Text drops a line that misses its box by a rounding error. A point more keeps the last
 // line, and is too little to let another one in.
 #define UI_FRAME_SLACK 1.0f
 
 static CTFrameRef txb_frame_cache_lookup(UiMetal *m, const uint8_t *text, uint32_t len,
-                                         uint16_t size_milli, uint8_t face,
+                                         uint16_t size_milli, uint8_t face, bool by_lines,
                                          uint64_t width_milli, uint64_t height_milli) {
     if (!m || !text || len == 0) return NULL;
-    uint64_t h = txb_frame_hash(text, len, size_milli, face, width_milli, height_milli);
+    uint64_t h = txb_frame_hash(text, len, size_milli, face, by_lines, width_milli, height_milli);
     uint32_t base = (uint32_t)(h & (CTFRAME_CACHE_SIZE - 1));
     CTFrameRef found = NULL;
     os_unfair_lock_lock(&m->txb_frame_mu);
@@ -1182,6 +1411,7 @@ static CTFrameRef txb_frame_cache_lookup(UiMetal *m, const uint8_t *text, uint32
         CTFrameCacheEntry *e = &m->txb_frames[(base + i) & (CTFRAME_CACHE_SIZE - 1)];
         if (!e->used) break;
         if (e->hash == h && e->len == len && e->size_milli == size_milli && e->face == face &&
+            e->by_lines == by_lines &&
             e->width_milli == width_milli && e->height_milli == height_milli &&
             e->frame && e->text && memcmp(e->text, text, len) == 0) {
             e->last_use = ++m->txb_frame_clock;
@@ -1196,14 +1426,14 @@ static CTFrameRef txb_frame_cache_lookup(UiMetal *m, const uint8_t *text, uint32
 // Stores a retained frame and a full copy of its text, evicting the coldest probed entry when
 // the four-slot window is full. Copy failure simply skips caching; rendering still proceeds.
 static void txb_frame_cache_store(UiMetal *m, const uint8_t *text, uint32_t len,
-                                  uint16_t size_milli, uint8_t face,
+                                  uint16_t size_milli, uint8_t face, bool by_lines,
                                   uint64_t width_milli, uint64_t height_milli,
                                   CTFrameRef frame) {
     if (!m || !text || len == 0 || !frame) return;
     uint8_t *copy = malloc(len);
     if (!copy) return;
     memcpy(copy, text, len);
-    uint64_t h = txb_frame_hash(text, len, size_milli, face, width_milli, height_milli);
+    uint64_t h = txb_frame_hash(text, len, size_milli, face, by_lines, width_milli, height_milli);
     uint32_t base = (uint32_t)(h & (CTFRAME_CACHE_SIZE - 1));
     os_unfair_lock_lock(&m->txb_frame_mu);
     uint32_t slot = base;
@@ -1221,7 +1451,7 @@ static void txb_frame_cache_store(UiMetal *m, const uint8_t *text, uint32_t len,
     *dst = (CTFrameCacheEntry){
         .hash = h, .width_milli = width_milli, .height_milli = height_milli,
         .last_use = ++m->txb_frame_clock, .len = len, .size_milli = size_milli,
-        .face = face, .used = true, .text = copy, .frame = frame,
+        .face = face, .by_lines = by_lines, .used = true, .text = copy, .frame = frame,
     };
     os_unfair_lock_unlock(&m->txb_frame_mu);
 }
@@ -1351,11 +1581,18 @@ static void ui_ct_fill_caret_table(CTLineRef line, CFIndex utf16_len,
     }
 }
 
+// Font.measure_key() packs 11 feature bits (0x7ff00: letter_spacing, tabular_digits) above the
+// 8-bit face slot. Mask to the slot until CoreText measurement applies those bits.
+static inline uint8_t measure_key_face(uint32_t key) {
+    _Static_assert(FACE_SLOTS == 256, "8-bit face slot mask requires 256 slots");
+    return (uint8_t)(key & 255u);
+}
+
 /// One shaped line for hit testing, caret placement, selection and reveal. Each
 /// offset names a UTF-8 grapheme boundary, including the end of the line.
 /// On mixed-direction lines, line ends and run boundaries use the lower-level
 /// (enclosing) run edge so single-caret width, selection, and hit-testing match
-/// the letters of each run instead of CoreText's split primary offset.
+/// `pkg/ui/field_offsets.blood` instead of CoreText's split primary offset.
 uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, float size,
                                 uint64_t face, const uint64_t *bytes, uint64_t count,
                                 float *out, uint64_t cap) {
@@ -1363,7 +1600,7 @@ uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, f
         !isfinite(size) || size <= 0 || face > UINT32_MAX) return 0;
     uint16_t sm = txb_size_milli(size);
     if (sm == 0u) return 0;
-    CTFontRef font = copy_font(m, sm, (uint8_t)face);
+    CTFontRef font = copy_font(m, sm, measure_key_face((uint32_t)face));
     if (!font) return 0;
     NSString *string = [[NSString alloc] initWithBytes:text length:len encoding:NSUTF8StringEncoding];
     if (!string) { CFRelease(font); return 0; }
@@ -1601,7 +1838,7 @@ bool ui_metal_measure_text_cached(UiMetal *m, const uint8_t *text, uint64_t text
                                   float size_pt, uint32_t weight, float *width) {
     if (!m || !text || !text_len || text_len > WIDTH_MAX_BYTES || !width ||
         !(size_pt > 0.0f) || !isfinite(size_pt)) return false;
-    uint8_t face = (uint8_t)weight;
+    uint8_t face = measure_key_face(weight);
     uint16_t size_milli = txb_size_milli(size_pt);
     os_unfair_lock_lock(&m->width_mu);
     WidthLookup found = width_lookup(m, text, (uint32_t)text_len, size_milli, face);
@@ -1622,7 +1859,7 @@ float ui_metal_measure_text(
     if (!m || !text || text_len == 0 || text_len > 1048576u || !(size_pt > 0.0f) || isnan(size_pt) || isinf(size_pt)) return 0.0f;
     uint16_t size_milli = txb_size_milli(size_pt);
     bool custom_family = family != NULL && family_len > 0 && family_len <= 4096u;
-    uint8_t face = (uint8_t)weight;
+    uint8_t face = measure_key_face(weight);
 
     bool cacheable = !custom_family && text_len <= WIDTH_MAX_BYTES;
     uint64_t gen = 0;
@@ -1644,7 +1881,7 @@ float ui_metal_measure_text(
 
     CTFontRef font = NULL;
     if (custom_family) {
-        CGFloat pt = (CGFloat)size_milli / 16.0;
+        CGFloat pt = (CGFloat)size_milli / 64.0;
         if (pt < 6.0) pt = 6.0;
         CTFontDescriptorRef desc = NULL;
         if (memchr(family, '/', (size_t)family_len) != NULL) {
@@ -1709,7 +1946,7 @@ float ui_metal_measure_text(
 
 // In-flight GPU command buffers retain the textures they sample, so mutating a slot is safe for
 // already-submitted work. last_frame stores only image IDs, however, so drop its replay descriptor
-// when a referenced image changes. Leave offscreen_fresh intact so an already
+// when a referenced image or external slot changes. Leave offscreen_fresh intact so an already
 // rendered offscreen_tex stays readable without stalling the GPU or eagerly replaying here.
 static void invalidate_last_frame_for_image(UiMetal *m, uint32_t img) {
     const UiLastFrame *f = &m->last_frame;
@@ -1814,6 +2051,104 @@ void ui_metal_release_image(UiMetal *m, uint32_t image) {
     m->image_active[slot] = 0u;
 }
 
+// A texture over the IOSurface `surf`, or nil when it is not one plane of 8-bit BGRA or RGBA, or of a wide frame. The
+// texture retains the surface, so the slot keeps it alive for as long as it is bound.
+static id<MTLTexture> surface_texture(UiMetal *m, IOSurfaceRef surf, bool linear) {
+    if (!surf || IOSurfaceGetPlaneCount(surf) > 1) return nil;
+    OSType fourcc = IOSurfaceGetPixelFormat(surf);
+    MTLPixelFormat fmt;
+    if (fourcc == kCVPixelFormatType_32BGRA) fmt = linear ? MTLPixelFormatBGRA8Unorm : MTLPixelFormatBGRA8Unorm_sRGB;
+    else if (fourcc == kCVPixelFormatType_32RGBA) fmt = linear ? MTLPixelFormatRGBA8Unorm : MTLPixelFormatRGBA8Unorm_sRGB;
+    else if (fourcc == kCVPixelFormatType_64RGBAHalf) fmt = UI_WIDE_FORMAT;
+    else return nil;
+    size_t w = IOSurfaceGetWidth(surf);
+    size_t h = IOSurfaceGetHeight(surf);
+    if (w == 0 || h == 0 || w > 16384 || h > 16384) return nil;
+    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:fmt width:w height:h mipmapped:NO];
+    td.usage = MTLTextureUsageShaderRead;
+    td.storageMode = cpu_tex_storage_mode(m->device);
+    return [m->device newTextureWithDescriptor:td iosurface:surf plane:0];
+}
+
+bool ui_metal_set_external(UiMetal *m, uint32_t slot, uint32_t kind, void *object, uint32_t flags) {
+    if (!m || !m->device || slot == 0 || slot > UI_MAX_EXTERNAL || !object) return false;
+    bool linear = (flags & UI_EXT_LINEAR) != 0;
+    id<MTLTexture> tex = nil;
+    if (kind == ExternalSource_MetalTexture) {
+        id obj = (__bridge id)object;
+        if (![obj conformsToProtocol:@protocol(MTLTexture)]) return false;
+        id<MTLTexture> given = (id<MTLTexture>)obj;
+        // A texture another device made, or one no shader may read, cannot be sampled here.
+        if (given.device != m->device || (given.usage & MTLTextureUsageShaderRead) == 0 || given.textureType != MTLTextureType2D) return false;
+        tex = given;
+    } else if (kind == ExternalSource_PixelBuffer) {
+        CVPixelBufferRef pb = (CVPixelBufferRef)object;
+        if (CFGetTypeID(pb) != CVPixelBufferGetTypeID()) return false;
+        IOSurfaceRef surf = CVPixelBufferGetIOSurface(pb);
+        tex = surface_texture(m, surf, linear);
+        if (tex && surf) {
+            UiExternalOwner *owner = [[UiExternalOwner alloc] init];
+            if (!owner) return false;
+            owner->pixel_buffer = CVPixelBufferRetain(pb);
+            owner->surface = (IOSurfaceRef)CFRetain(surf);
+            IOSurfaceIncrementUseCount(surf);
+            objc_setAssociatedObject(tex, &kExternalOwnerKey, owner, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    } else if (kind == ExternalSource_Surface) {
+        IOSurfaceRef surf = (IOSurfaceRef)object;
+        if (CFGetTypeID(surf) != IOSurfaceGetTypeID()) return false;
+        tex = surface_texture(m, surf, linear);
+        if (tex) {
+            UiExternalOwner *owner = [[UiExternalOwner alloc] init];
+            if (!owner) return false;
+            owner->surface = (IOSurfaceRef)CFRetain(surf);
+            IOSurfaceIncrementUseCount(surf);
+            objc_setAssociatedObject(tex, &kExternalOwnerKey, owner, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
+    if (!tex) return false;
+    invalidate_last_frame_for_image(m, UI_IMAGE_EXTERNAL | slot);
+    m->externals[slot - 1] = tex;
+    bool wide = kind != ExternalSource_MetalTexture && tex.pixelFormat == UI_WIDE_FORMAT;
+    m->ext_texels[slot - 1] = wide ? TEXELS_TARGET : (flags & UI_EXT_PREMULTIPLIED) != 0 ? TEXELS_PREMULTIPLIED : 0u;
+    return true;
+}
+
+bool ui_metal_upload_external(UiMetal *m, uint32_t slot, const uint8_t *px, uint64_t len, uint32_t w, uint32_t h, uint64_t row_bytes, uint32_t order) {
+    if (!m || !m->device || slot == 0 || slot > UI_MAX_EXTERNAL || !px || w == 0 || h == 0 || w > 16384 || h > 16384) return false;
+    if (order != PixelOrder_Rgba8 && order != PixelOrder_Bgra8) return false;
+    uint64_t min_row = (uint64_t)w * 4u;
+    uint64_t total_stride = 0, prev_rows = 0, need = 0;
+    if (row_bytes < min_row || row_bytes > (1uLL << 28) || (row_bytes & 3uLL) != 0uLL ||
+        __builtin_mul_overflow((uint64_t)h, row_bytes, &total_stride) ||
+        __builtin_mul_overflow((uint64_t)(h - 1u), row_bytes, &prev_rows) ||
+        __builtin_add_overflow(prev_rows, min_row, &need) ||
+        need > len) {
+        return false;
+    }
+    MTLPixelFormat fmt = order == PixelOrder_Bgra8 ? MTLPixelFormatBGRA8Unorm_sRGB : MTLPixelFormatRGBA8Unorm_sRGB;
+    MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:fmt width:w height:h mipmapped:NO];
+    td.usage = MTLTextureUsageShaderRead;
+    td.storageMode = cpu_tex_storage_mode(m->device);
+    id<MTLTexture> tex = [m->device newTextureWithDescriptor:td];
+    if (!tex) return false;
+    // A new texture every upload, as for images: a frame still on the GPU keeps the pixels it had.
+    [tex replaceRegion:MTLRegionMake2D(0, 0, w, h) mipmapLevel:0 withBytes:px bytesPerRow:(NSUInteger)row_bytes];
+    invalidate_last_frame_for_image(m, UI_IMAGE_EXTERNAL | slot);
+    m->externals[slot - 1] = tex;
+    m->ext_texels[slot - 1] = 0u;
+    return true;
+}
+
+bool ui_metal_clear_external(UiMetal *m, uint32_t slot) {
+    if (!m || slot == 0 || slot > UI_MAX_EXTERNAL) return false;
+    bool had = m->externals[slot - 1] != nil;
+    if (had) invalidate_last_frame_for_image(m, UI_IMAGE_EXTERNAL | slot);
+    m->externals[slot - 1] = nil;
+    m->ext_texels[slot - 1] = 0u;
+    return had;
+}
+
 // A reserved coverage texture makes every capacity/allocation failure visible, even when the
 // small atlas and hash table are full. Whitespace still has an honestly empty entry.
 static const AtlasEntry *glyph_fallback(UiMetal *m) {
@@ -1875,25 +2210,37 @@ static bool grow_glyphs(UiMetal *m, InstanceBuffer *b) {
 }
 
 // Preserve painter order across monochrome/color, small/large glyphs and overlays; only adjacent
-// matching texture selectors coalesce. Per-ring selectors survive replays too.
+// matching texture selectors coalesce. Per-ring selectors survive screenshot replays too.
+// Dark vibrant ink is subtracted (vibrant_ink in the shaders), which takes another blend state.
+#define INK_VIBRANT_SHIFT 30u
+#define GLYPH_VIBRANT     3u
+#define SYMBOL_VIBRANT    1u
+static inline bool dark_ink(const _Float16 premul[4]) { return (float)premul[1] < 0.2f * (float)premul[3]; }
+static inline bool takes_light(const GlyphInst *g, uint32_t vibrant) {
+    return (g->clip_ix >> INK_VIBRANT_SHIFT) == vibrant && dark_ink((const _Float16 *)&g->color);
+}
+
 static void draw_glyphs(
     UiMetal *m,
     id<MTLRenderPipelineState> glyph_pso,
     id<MTLRenderPipelineState> color_glyph_pso,
+    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
     uint32_t count
 ) {
     const uint16_t *textures = glyph_textures(&m->slots[ri].glyphs);
+    const GlyphInst *glyphs = m->slots[ri].glyphs.items;
     uint32_t end = start + count;
     id<MTLRenderPipelineState> bound_pso = nil;
     while (start < end) {
         uint16_t texture = textures[start];
+        bool less = less_pso && takes_light(&glyphs[start], GLYPH_VIBRANT);
         uint32_t next = start + 1;
-        while (next < end && textures[next] == texture) next++;
+        while (next < end && textures[next] == texture && less == (less_pso && takes_light(&glyphs[next], GLYPH_VIBRANT))) next++;
         bool is_color = (texture & GLYPH_COLOR_BIT) != 0u;
-        id<MTLRenderPipelineState> want_pso = is_color ? color_glyph_pso : glyph_pso;
+        id<MTLRenderPipelineState> want_pso = is_color ? color_glyph_pso : less ? less_pso : glyph_pso;
         id<MTLTexture> tex = glyph_texture(m, texture);
         if (want_pso && tex) {
             if (bound_pso != want_pso) {
@@ -2002,7 +2349,9 @@ uint64_t ui_metal_test_instance_grows(UiMetal *m) { return m->instance_grows; }
 bool ui_metal_test_used_metallib(UiMetal *m) { return m->used_metallib; }
 uint32_t ui_metal_test_pipeline_count(UiMetal *m) {
     uint32_t count = 0;
+    pthread_mutex_lock(&m->pso_mu);
     for (UiPipeline i = 0; i < PIPE_COUNT; i++) if (m->pipelines.state[i]) count++;
+    pthread_mutex_unlock(&m->pso_mu);
     return count;
 }
 uint64_t ui_metal_test_glyph_uploads(UiMetal *m) { return m->glyph_uploads; }
@@ -2218,12 +2567,6 @@ bool ui_metal_test_tabular_colon(UiMetal *m, float size_pt, float *colon_center,
     return true;
 }
 
-uint32_t ui_metal_test_overlay_state(UiMetal *m) {
-    if (!m) return 0u;
-    return (m->overlay_layer != nil ? 1u : 0u)
-         | (m->overlay_dirty ? 2u : 0u)
-         | (m->overlay_allocated ? 4u : 0u);
-}
 #endif
 
 static void clear_font_ids(UiMetal *m) {
@@ -2702,16 +3045,18 @@ miss:;
     CGContextSaveGState(ctx);
     CGContextSetAllowsAntialiasing(ctx, true);
     CGContextSetShouldAntialias(ctx, true);
+    // The atlas keys 4 explicit quarter-pixel bins (sub_off); disable CoreGraphics' own subpixel
+    // quantization so it does not collapse distinct bins at 2x and fractional Retina scales.
+    CGContextSetAllowsFontSubpixelPositioning(ctx, true);
+    CGContextSetShouldSubpixelPositionFonts(ctx, true);
+    CGContextSetAllowsFontSubpixelQuantization(ctx, false);
+    CGContextSetShouldSubpixelQuantizeFonts(ctx, false);
     if (is_color) {
         CGContextSetTextMatrix(ctx, CGAffineTransformIdentity);
-        CGContextSetShouldSubpixelPositionFonts(ctx, true);
-        CGContextSetAllowsFontSubpixelPositioning(ctx, true);
         CGContextSetRGBFillColor(ctx, 1.0, 1.0, 1.0, 1.0);
     } else {
         CGContextSetAllowsFontSmoothing(ctx, true);
         CGContextSetShouldSmoothFonts(ctx, true);
-        CGContextSetShouldSubpixelPositionFonts(ctx, true);
-        CGContextSetAllowsFontSubpixelPositioning(ctx, true);
         CGContextSetGrayFillColor(ctx, text_weights[weight].ink / 255.0, 1.0);
     }
     // The persistent bitmap can be taller than this glyph. Translate the glyph into its top
@@ -2857,11 +3202,21 @@ static bool emit_glyph_inst(
     uint32_t *out_count
 ) {
     if (!isfinite(gx_px) || !isfinite(gy_px)) return true;
-    float floor_x = floorf(gx_px);
-    uint8_t subbin = (uint8_t)floorf((gx_px - floor_x) * 4.0f) & 3u;
+    float floor_x;
+    uint8_t subbin;
     if (single_bin) {
-        subbin = 0;
         floor_x = roundf(gx_px); // Integer placement matches the unshifted raster.
+        subbin = 0u;
+    } else {
+        // Round the [0, 1] fractional offset to the nearest quarter pixel (ties toward +inf for
+        // translation invariance) without multiplying huge finite gx_px by 4 or casting to long.
+        floor_x = floorf(gx_px);
+        uint32_t q = (uint32_t)floorf((gx_px - floor_x) * 4.0f + 0.5f);
+        if (q >= 4u) {
+            floor_x += 1.0f;
+            q = 0u;
+        }
+        subbin = (uint8_t)q;
     }
     const AtlasEntry *e = atlas_lookup_or_raster(m, rf, font_id, glyph, subbin, text_weight(col), is_color);
     if (!e || e->w == 0 || e->h == 0) return true;
@@ -3387,6 +3742,7 @@ static inline bool run_clip_is_unclipped(bool banded, uint32_t ref_ix) {
     return banded && ref_ix == UI_NO_CLIP;
 }
 
+
 // Matches glyph_fs (shaders.metal.inc): low 16 bits == 0xFFFF skip clip_coverage while keeping
 // backdrop polarity in bits 30..31. Emitted only when every glyph quad lies strictly inside the
 // run's effective clip with zero vertical feather (never as a fallback on clip-table overflow).
@@ -3522,9 +3878,10 @@ static bool shape_runs_to_glyphs(
     CTFontRef cur_font = NULL;
     uint32_t cur_font_id = 0u;
     bool cur_system_mono = false;
+    bool cur_has_features = false;
     bool cur_is_mono = false;
     bool cur_has_color = false;
-    float cur_asc = 0.0f, cur_desc = 0.0f, cur_cap = 0.0f;
+    float cur_asc = 0.0f, cur_desc = 0.0f, cur_lead = 0.0f, cur_cap = 0.0f;
     for (uint32_t i = 0; i < run_count; i++) {
         const TextRun *tr = &runs[i];
         bool is_ov = (tr->align & 0x80u) != 0;
@@ -3575,7 +3932,14 @@ static bool shape_runs_to_glyphs(
             rclip[0] >= tr->rect[0] - 0.5f &&
             (rclip[0] + rclip[2]) <= (tr->rect[0] + tr->rect[2] + 0.5f);
         float reach_w = self_clipped_scroll ? (tr->rect[2] - shift_x) : tr->rect[2];
-        float cx = tr->rect[0] + shift_x, cy = tr->rect[1] + shift_y, cw = reach_w, ch = tr->rect[3];
+        bool trim_cap = (tr->align & UI_RUN_TRIM_CAP) != 0u;
+        bool untrimmed = false;
+        float pitch = ui_run_line_pitch(tr, &untrimmed);
+        // Untrimmed pitched runs can shift outside tr->rect (including zero-cap_height fonts
+        // with UI_RUN_TRIM_CAP), so defer vertical culling until cur_font metrics are loaded.
+        bool defer_vclip = untrimmed && pitch > 0.0f;
+        float box_y = tr->rect[1] + shift_y, box_h = tr->rect[3];
+        float cx = tr->rect[0] + shift_x, cy = box_y, cw = reach_w, ch = box_h;
         if (has_clip) {
             float x0 = fmaxf(cx, rclip[0]);
             float y0 = fmaxf(cy, rclip[1]);
@@ -3583,13 +3947,16 @@ static bool shape_runs_to_glyphs(
             float y1 = fminf(cy + ch, rclip[1] + rclip[3]);
             cx = x0; cy = y0; cw = fmaxf(0.0f, x1 - x0); ch = fmaxf(0.0f, y1 - y0);
         }
-        if (!isfinite(cx) || !isfinite(cy) || !(cw > 0.5f) || !(ch > 0.5f)) continue;
+        if (!isfinite(cx) || !isfinite(cy) || !(cw > 0.5f) ||
+            (!defer_vclip && !(ch > 0.5f)) || (has_clip && !(rclip[3] > 0.5f))) continue;
         if (!out_clips || !out_clip_count) continue;
         float out_y = cy, out_h = ch;
         uint32_t feather_bits = 0u;
         // The soft edge stays on the stationary mask, not on the
         // translating face. Keep ordinary clip indices byte-identical.
-        if (isfinite(tr->fade_y) && tr->fade_y > 0.0f && has_clip && rclip[2] > 0.0f && rclip[3] > 0.0f) {
+        bool has_fade_y = isfinite(tr->fade_y) && tr->fade_y > 0.0f &&
+            has_clip && rclip[2] > 0.0f && rclip[3] > 0.0f;
+        if (has_fade_y) {
             uint32_t feather = (uint32_t)lrintf(fminf(255.0f, tr->fade_y) * 64.0f) & 0x3FFFu;
             feather_bits = feather << 16;
             out_y = rclip[1];
@@ -3605,9 +3972,10 @@ static bool shape_runs_to_glyphs(
             };
         }
         // Empty or out-of-range effective clip discards every fragment in clip_coverage.
-        if (!(want_clip.rect[2] > 0.0f && want_clip.rect[3] > 0.0f &&
+        if (!defer_vclip && !(want_clip.rect[2] > 0.0f && want_clip.rect[3] > 0.0f &&
               want_clip.rect[2] < 1e9f && want_clip.rect[3] < 1e9f)) continue;
-        uint32_t pol = (tr->align & UI_RUN_ON_LIGHT) ? 1u : ((tr->align & UI_RUN_ON_DARK) ? 2u : 0u);
+        bool vibrant = (tr->align & UI_RUN_VIBRANT) == UI_RUN_VIBRANT;
+        uint32_t pol = vibrant ? GLYPH_VIBRANT : (tr->align & UI_RUN_ON_LIGHT) ? 1u : ((tr->align & UI_RUN_ON_DARK) ? 2u : 0u);
         uint32_t clip_ix = 0u; // Stamped after emission via resolve_run_clip.
 
         float a = (float)tr->rgba[3] / 255.0f;
@@ -3617,11 +3985,12 @@ static bool shape_runs_to_glyphs(
             (_Float16)(srgb_to_lin(tr->rgba[2]) * a),
             (_Float16)a,
         };
+        if (vibrant && dark_ink(col)) m->frame_saw_less_ink = true;
 
         if (!cur_font || tr->size_milli != cur_size || tr->face != cur_face) {
             if (cur_font) CFRelease(cur_font);
-            cur_font = copy_font_with_meta(m, tr->size_milli, tr->face, &cur_system_mono);
-            if (!cur_font) { cur_size = 0u; cur_font_id = 0u; continue; }
+            cur_font = copy_font_with_meta(m, tr->size_milli, tr->face, &cur_system_mono, &cur_has_features);
+            if (!cur_font) { cur_size = 0u; cur_font_id = 0u; cur_has_features = false; continue; }
             cur_size = tr->size_milli;
             cur_face = tr->face;
             cur_font_id = font_id_for_ctfont(m, cur_font);
@@ -3630,6 +3999,7 @@ static bool shape_runs_to_glyphs(
             cur_has_color = (traits & kCTFontColorGlyphsTrait) != 0u;
             cur_asc = (float)line_ascent(cur_font);
             cur_desc = (float)line_descent(cur_font);
+            cur_lead = (float)line_leading(cur_font);
             cur_cap = (float)CTFontGetCapHeight(cur_font);
         } else if (m->font_id_count == FONT_ID_CAP && m->last_font_id != cur_font_id) {
             cur_font_id = font_id_for_ctfont(m, cur_font);
@@ -3646,31 +4016,82 @@ static bool shape_runs_to_glyphs(
             shift_px[0] /= zoom;
             shift_px[1] /= zoom_y;
         }
+        float size_pt = (float)tr->size_milli / 64.0f;
+        bool wrapped = !trim_cap && tr->rect[3] > size_pt * 2.2f;
+        float sl_y = tr->rect[1], sl_h = tr->rect[3];
+        // Wrapped untrimmed runs finalize their vertical clip once origins[0].y is read below,
+        // because CoreText's first baseline can exceed cur_asc (and line_h on fallback fonts).
+        if (defer_vclip && !wrapped) {
+            double ly0 = 0.0, ly1 = 0.0;
+            bool have_span = false;
+            if (!(trim_cap && cur_cap > 0.0f)) {
+                float nat_h = cur_asc + cur_desc + cur_lead;
+                if (nat_h > 0.0f && isfinite(nat_h)) {
+                    float base = cur_asc + cur_lead * 0.5f;
+                    sl_y = tr->rect[1] + (tr->rect[3] - pitch) * 0.5f +
+                        ui_line_inset(pitch, nat_h, base);
+                    sl_h = nat_h;
+                    ly0 = (double)sl_y;
+                    ly1 = ly0 + (double)sl_h;
+                    have_span = true;
+                }
+            }
+            if (!ui_apply_run_vspan(&box_y, &box_h, ly0, ly1, have_span, zoom_y, shift_y,
+                                    has_clip, rclip[1], rclip[3], &cy, &ch)) continue;
+            if (!has_fade_y) {
+                want_clip = (clip_indexed && has_clip)
+                    ? ui_clip_intersect_aabb(ref_clip, cx, cy, cw, ch)
+                    : (ClipRect){
+                        .rect = { cx, cy, cw, ch },
+                        .radii = { 0.0f, 0.0f, 0.0f, 0.0f },
+                    };
+            }
+            if (!(want_clip.rect[2] > 0.0f && want_clip.rect[3] > 0.0f &&
+                  want_clip.rect[2] < 1e9f && want_clip.rect[3] < 1e9f)) continue;
+        }
         if (__builtin_expect(m->trace.enabled, 0)) {
             if (want_overlay) m->trace.cur.ov_runs++; else m->trace.cur.base_runs++;
         }
-        float size_pt = (float)tr->size_milli / 16.0f;
         bool ok = true;
-        bool trim_cap = (tr->align & UI_RUN_TRIM_CAP) != 0u;
-        if (!trim_cap && tr->rect[3] > size_pt * 2.2f) {
+        if (wrapped) {
             const uint8_t *run_text = text_bytes + tr->byte_off;
             uint32_t run_len = tr->byte_len;
+            // Match Blood layout's line box: ascent + descent + leading (1.0x metric
+            // height) with no paragraph spacing. A natural line height could round up,
+            // which would drop trailing lines from an N-line box.
+            CGFloat line_h = line_ascent(font) + line_descent(font) + line_leading(font);
+            if (!(line_h > 0.0) || !isfinite(line_h)) line_h = (CGFloat)tr->size_milli / 64.0;
+            // Keep the CTFrame laid out at natural line_h so trimmed and contracted pitches
+            // neither drop trailing lines nor shift line 0; space baselines by pitch when drawing.
+            bool by_lines = pitch > 0.0f;
+            double rel_bottom = (double)tr->rect[3] + 0.5;
+            double frame_h = (double)tr->rect[3] + UI_FRAME_SLACK;
+            CFIndex need_lines = 0;
+            if (by_lines) {
+                double first_end = untrimmed ? (double)pitch : (double)line_h;
+                if (first_end > rel_bottom) continue;
+                double est = untrimmed
+                    ? floor(rel_bottom / (double)pitch)
+                    : floor((rel_bottom - (double)line_h) / (double)pitch) + 1.0;
+                // Keep one extra line of headroom and let the draw loop's double-precision
+                // rel_end <= rel_bottom check be the single authoritative fit predicate.
+                double need_d = fmin(fmax(est, 1.0) + 1.0, (double)run_len + 1.0);
+                need_lines = (CFIndex)need_d;
+                frame_h = fmin(need_d * (ceil((double)line_h) + 4.0) * 2.0, 1e10);
+            }
             double w_milli_d = round((double)tr->rect[2] * 1000.0);
-            double h_milli_d = round((double)tr->rect[3] * 1000.0);
+            double h_milli_d = round(frame_h * 1000.0);
             uint64_t width_milli = w_milli_d > 1e13 ? 10000000000000ull : (uint64_t)w_milli_d;
-            uint64_t height_milli = h_milli_d > 1e13 ? 10000000000000ull : (uint64_t)h_milli_d;
-            CTFrameRef frame = txb_frame_cache_lookup(m, run_text, run_len, tr->size_milli, tr->face, width_milli, height_milli);
+            uint64_t height_milli = by_lines
+                ? (uint64_t)need_lines
+                : (h_milli_d > 1e13 ? 10000000000000ull : (uint64_t)h_milli_d);
+            CTFrameRef frame = txb_frame_cache_lookup(m, run_text, run_len, tr->size_milli, tr->face, by_lines, width_milli, height_milli);
             if (!frame) {
                 // The caller lends its text only until present returns. A cached CTFrame
                 // keeps its attributed string, so it needs an owning copy even on ASCII input.
                 CFStringRef str = CFStringCreateWithBytes(NULL, run_text, run_len,
                                                           kCFStringEncodingUTF8, false);
                 if (!str) continue;
-                // Match Blood layout's line box: ascent + descent + leading (1.0x metric
-                // height) with no paragraph spacing. A natural line height could round up,
-                // which would drop trailing lines from an N-line box.
-                CGFloat line_h = line_ascent(font) + line_descent(font) + line_leading(font);
-                if (!(line_h > 0.0) || !isfinite(line_h)) line_h = (CGFloat)tr->size_milli / 16.0;
                 CGFloat line_mult = 1.0;
                 CGFloat para_space = 0.0;
                 CTParagraphStyleSetting psettings[4] = {
@@ -3692,68 +4113,145 @@ static bool shape_runs_to_glyphs(
 #ifdef UI_METAL_TEST
                 if (fs) m->txb_frame_builds++;
 #endif
+                CFIndex str_len = CFAttributedStringGetLength(astr);
+                double try_h = frame_h;
                 CGMutablePathRef path = fs ? CGPathCreateMutable() : NULL;
-                if (path) CGPathAddRect(path, NULL, CGRectMake(0, 0, tr->rect[2], tr->rect[3] + UI_FRAME_SLACK));
+                if (path) CGPathAddRect(path, NULL, CGRectMake(0, 0, tr->rect[2], (CGFloat)try_h));
                 frame = (fs && path) ? CTFramesetterCreateFrame(fs, CFRangeMake(0, 0), path, NULL) : NULL;
+                if (path) CGPathRelease(path);
+                // CoreText's effective line advance includes rounded and fallback-font metrics,
+                // so grow the frame until it holds need_lines or exhausts the attributed string.
+                while (by_lines && frame && try_h < 1e10) {
+                    CFArrayRef fl = CTFrameGetLines(frame);
+                    CFIndex got = fl ? CFArrayGetCount(fl) : 0;
+                    CFRange vis = CTFrameGetVisibleStringRange(frame);
+                    if (got >= need_lines || vis.location + vis.length >= str_len) break;
+                    CFRelease(frame);
+                    try_h = fmin(try_h * 4.0, 1e10);
+                    CGMutablePathRef p2 = CGPathCreateMutable();
+                    if (p2) CGPathAddRect(p2, NULL, CGRectMake(0, 0, tr->rect[2], (CGFloat)try_h));
+                    frame = p2 ? CTFramesetterCreateFrame(fs, CFRangeMake(0, 0), p2, NULL) : NULL;
+                    if (p2) CGPathRelease(p2);
+                }
                 if (frame && __builtin_expect(m->trace.enabled, 0)) {
                     m->trace.cur.line_builds++;
                     m->trace.cur.frame_builds++;
                 }
-                if (frame) txb_frame_cache_store(m, run_text, run_len, tr->size_milli, tr->face, width_milli, height_milli, frame);
-                if (path) CGPathRelease(path);
+                if (frame) txb_frame_cache_store(m, run_text, run_len, tr->size_milli, tr->face, by_lines, width_milli, height_milli, frame);
                 if (fs) CFRelease(fs);
                 CFRelease(astr);
             }
             if (frame) {
                 CFArrayRef lines = CTFrameGetLines(frame);
                 CFIndex nlines = lines ? CFArrayGetCount(lines) : 0;
+                CGFloat built_h = (pitch > 0.0f)
+                    ? CGPathGetBoundingBox(CTFrameGetPath(frame)).size.height
+                    : (CGFloat)tr->rect[3];
+                float nat_f = (float)line_h;
+                float inset = (pitch > 0.0f && untrimmed)
+                    ? ui_line_inset(pitch, nat_f, cur_asc + cur_lead * 0.5f)
+                    : 0.0f;
+                float first_base = cur_asc;
+                bool stop = false;
                 // Every line the frame holds draws: origins come in 64-line chunks of stack
                 // scratch, so a long paragraph is never cut at an arbitrary line count.
                 CGPoint origins[64];
                 uint8_t al = tr->align & 0x03u;
-                for (CFIndex first = 0; ok && first < nlines; first += 64) {
+                for (CFIndex first = 0; ok && !stop && first < nlines; first += 64) {
                     CFIndex chunk = nlines - first < 64 ? nlines - first : 64;
                     CTFrameGetLineOrigins(frame, CFRangeMake(first, chunk), origins);
+                    if (by_lines && first == 0 && chunk > 0) {
+                        first_base = (float)(built_h - origins[0].y);
+                        if (untrimmed) {
+                            double max_lines = floor(rel_bottom / (double)pitch);
+                            if ((max_lines + 1.0) * (double)pitch <= rel_bottom) max_lines += 1.0;
+                            if (max_lines * (double)pitch > rel_bottom) max_lines -= 1.0;
+                            double drawn = fmin(max_lines, (double)nlines);
+                            double delta = (double)first_base - (double)cur_asc;
+                            double ly0 = (double)tr->rect[1] + (double)inset;
+                            double dy0 = ly0 + fmin(0.0, delta);
+                            double dy1 = ly0 + (drawn - 1.0) * (double)pitch +
+                                (double)nat_f + fmax(0.0, delta);
+                            bool vis = drawn >= 1.0 && ui_apply_run_vspan(&box_y, &box_h, dy0, dy1,
+                                true, zoom_y, shift_y, has_clip, rclip[1], rclip[3], &cy, &ch);
+                            if (vis && !has_fade_y) {
+                                want_clip = (clip_indexed && has_clip)
+                                    ? ui_clip_intersect_aabb(ref_clip, cx, cy, cw, ch)
+                                    : (ClipRect){
+                                        .rect = { cx, cy, cw, ch },
+                                        .radii = { 0.0f, 0.0f, 0.0f, 0.0f },
+                                    };
+                            }
+                            if (!vis || !(want_clip.rect[2] > 0.0f && want_clip.rect[3] > 0.0f &&
+                                          want_clip.rect[2] < 1e9f && want_clip.rect[3] < 1e9f)) {
+                                if (__builtin_expect(m->trace.enabled, 0)) {
+                                    if (want_overlay) m->trace.cur.ov_runs--;
+                                    else m->trace.cur.base_runs--;
+                                }
+                                stop = true;
+                                break;
+                            }
+                        }
+                    }
                     for (CFIndex li = 0; li < chunk; li++) {
-                        CTLineRef ln = (CTLineRef)CFArrayGetValueAtIndex(lines, first + li);
+                        CFIndex idx = first + li;
+                        float by;
+                        if (by_lines) {
+                            double rel_end = untrimmed
+                                ? (double)(idx + 1) * (double)pitch
+                                : (double)idx * (double)pitch + (double)line_h;
+                            if (rel_end > rel_bottom) { stop = true; break; }
+                            float line_y = tr->rect[1] + inset + (float)idx * pitch;
+                            by = line_y + first_base;
+                        } else {
+                            by = tr->rect[1] + tr->rect[3] + UI_FRAME_SLACK - (float)origins[li].y;
+                        }
+                        CTLineRef ln = (CTLineRef)CFArrayGetValueAtIndex(lines, idx);
                         float bx = tr->rect[0] + (float)origins[li].x;
                         if (al == 1u || al == 2u) {
                             bx += (float)CTLineGetPenOffsetForFlush(ln, al == 1u ? 0.5 : 1.0, (double)tr->rect[2]);
                         }
-                        float by = tr->rect[1] + tr->rect[3] + UI_FRAME_SLACK - (float)origins[li].y;
                         ok = emit_ct_line_glyphs(m, ln, tr->size_milli, tr->face, bx, by, shift_px, loose, col, clip_ix, out_glyphs, out_glyph_count);
                         if (!ok) break;
                     }
                 }
                 CFRelease(frame);
             }
-        } else if (!try_emit_fast_single_line(m, tr, text_bytes + tr->byte_off, tr->byte_len,
-                                              trim_cap, self_clipped_scroll, font, cur_font_id,
-                                              cur_system_mono, cur_is_mono, cur_has_color,
-                                              cur_asc, cur_desc, cur_cap, shift_px, loose, col,
-                                              out_glyphs, out_glyph_count, &ok)) {
-            double tw = 0;
-            Label *slot = NULL;
-            CTLineRef line = copy_label(m, font, tr, text_bytes + tr->byte_off, &tw, &slot);
-            if (line) {
-                CTLineRef draw_line = line;
-                if (!self_clipped_scroll && tw > tr->rect[2] + 1.0 && tr->rect[2] > 20.0) {
-                    double cut_w = tw;
-                    CTLineRef trunc = copy_truncated(m, slot, line, font, tr->rect[2], &cut_w);
-                    if (trunc) { draw_line = trunc; tw = cut_w; }
-                }
-                uint8_t al = tr->align & 0x03u;
-                float ox = 0.0f, by = 0.0f;
-                single_line_origin(tr, trim_cap, al, tw, cur_asc, cur_desc, cur_cap, &ox, &by);
-                if (al == 1u && tw < tr->rect[2] && trim_cap && draw_line == line && tr->byte_len <= 16u) {
-                    CGRect gb = CTLineGetBoundsWithOptions(draw_line, kCTLineBoundsUseGlyphPathBounds);
-                    if (gb.size.width > 0.0 && gb.size.width < tr->rect[2]) {
-                        ox = tr->rect[0] + (float)((tr->rect[2] - gb.size.width) * 0.5 - gb.origin.x);
+        } else {
+            // Untrimmed single-line runs keep outer leading; place the natural box at the
+            // requested baseline (already folded into box_y/box_h above).
+            TextRun line_tr = *tr;
+            line_tr.rect[1] = sl_y;
+            line_tr.rect[3] = sl_h;
+            const TextRun *sl = &line_tr;
+            if (cur_has_features || !try_emit_fast_single_line(m, sl, text_bytes + sl->byte_off, sl->byte_len,
+                                                  trim_cap, self_clipped_scroll, font, cur_font_id,
+                                                  cur_system_mono, cur_is_mono, cur_has_color,
+                                                  cur_asc, cur_desc, cur_cap, shift_px, loose, col,
+                                                  out_glyphs, out_glyph_count, &ok)) {
+                double tw = 0;
+                Label *slot = NULL;
+                CTLineRef line = copy_label(m, font, sl, text_bytes + sl->byte_off, &tw, &slot);
+                if (line) {
+                    CTLineRef draw_line = line;
+                    if (!self_clipped_scroll && tw > sl->rect[2] + 1.0 && sl->rect[2] > 20.0) {
+                        double cut_w = tw;
+                        CTLineRef trunc = copy_truncated(m, slot, line, font, sl->rect[2], &cut_w);
+                        if (trunc) { draw_line = trunc; tw = cut_w; }
                     }
+                    uint8_t al = sl->align & 0x03u;
+                    float ox = 0.0f, by = 0.0f;
+                    single_line_origin(sl, trim_cap, al, tw, cur_asc, cur_desc, cur_cap, &ox, &by);
+                    if (al == 1u && tw < sl->rect[2] && trim_cap && draw_line == line && sl->byte_len <= 16u) {
+                        CGRect gb = CTLineGetBoundsWithOptions(draw_line, kCTLineBoundsUseGlyphPathBounds);
+                        if (gb.size.width > 0.0 && gb.size.width < sl->rect[2]) {
+                            ox = sl->rect[0] + (float)((sl->rect[2] - gb.size.width) * 0.5 - gb.origin.x);
+                        }
+                    }
+                    ok = emit_ct_line_glyphs(m, draw_line, sl->size_milli, sl->face, ox, by, shift_px, loose, col, clip_ix, out_glyphs, out_glyph_count);
+                    if (draw_line != line) CFRelease(draw_line);
+                    CFRelease(line);
                 }
-                ok = emit_ct_line_glyphs(m, draw_line, tr->size_milli, tr->face, ox, by, shift_px, loose, col, clip_ix, out_glyphs, out_glyph_count);
-                if (draw_line != line) CFRelease(draw_line);
-                CFRelease(line);
             }
         }
         if (!ok) {
@@ -3773,7 +4271,7 @@ static bool shape_runs_to_glyphs(
                 }
             }
             ClipRect run_box = {
-                .rect = { tr->rect[0] + shift_x, tr->rect[1] + shift_y, reach_w, tr->rect[3] },
+                .rect = { tr->rect[0] + shift_x, box_y, reach_w, box_h },
                 .radii = { 0.0f, 0.0f, 0.0f, 0.0f },
             };
             uint32_t base_slot = resolve_run_clip(m, g_items + g_start, g_end - g_start,
@@ -3911,25 +4409,33 @@ static bool ensure_icon_atlas(UiMetal *m) {
     return true;
 }
 
+#if TARGET_OS_IOS
+static bool raster_file_icon_bgra(NSString *spec, uint16_t pw, uint16_t ph, uint8_t *dst) {
+    (void)spec; (void)pw; (void)ph; (void)dst;
+    return false;
+}
+#else
 static NSImage *icon_for_spec(NSString *spec) {
-    if (!spec || spec.length == 0) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
-    if ([spec containsString:@"/"]) {
-        NSString *target = spec;
-        bool is_app = [[spec lowercaseString] hasSuffix:@".app"];
-        if (is_app) {
-            NSString *resolved = [[NSURL fileURLWithPath:spec] URLByResolvingSymlinksInPath].path;
-            if (resolved.length > 0) target = resolved;
+    if (@available(macOS 11.0, *)) {
+        if (!spec || spec.length == 0) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
+        if ([spec containsString:@"/"]) {
+            NSString *target = spec;
+            bool is_app = [[spec lowercaseString] hasSuffix:@".app"];
+            if (is_app) {
+                NSString *resolved = [[NSURL fileURLWithPath:spec] URLByResolvingSymlinksInPath].path;
+                if (resolved.length > 0) target = resolved;
+            }
+            BOOL is_dir = NO;
+            if ([[NSFileManager defaultManager] fileExistsAtPath:target isDirectory:&is_dir]) {
+                return [[NSWorkspace sharedWorkspace] iconForFile:target];
+            }
+            return is_app ? [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeApplicationBundle]
+                          : [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
         }
-        BOOL is_dir = NO;
-        if ([[NSFileManager defaultManager] fileExistsAtPath:target isDirectory:&is_dir]) {
-            return [[NSWorkspace sharedWorkspace] iconForFile:target];
-        }
-        return is_app ? [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeApplicationBundle]
-                      : [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeData];
+        if ([spec isEqualToString:@"folder"]) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeFolder];
+        UTType *ut = [UTType typeWithFilenameExtension:spec];
+        return [[NSWorkspace sharedWorkspace] iconForContentType:(ut ? ut : UTTypeData)];
     }
-    if ([spec isEqualToString:@"folder"]) return [[NSWorkspace sharedWorkspace] iconForContentType:UTTypeFolder];
-    UTType *ut = [UTType typeWithFilenameExtension:spec];
-    return [[NSWorkspace sharedWorkspace] iconForContentType:(ut ? ut : UTTypeData)];
     if (spec && [spec containsString:@"/"] && [[NSFileManager defaultManager] fileExistsAtPath:spec]) {
         return [[NSWorkspace sharedWorkspace] iconForFile:spec];
     }
@@ -3943,18 +4449,14 @@ static NSImage *icon_for_spec(NSString *spec) {
 // and cache their reps when rasterized: every file-icon raster, render thread or worker, holds this.
 static os_unfair_lock icon_appkit_lock = OS_UNFAIR_LOCK_INIT;
 
-// Draws spec's file icon into dst, pw x ph premultiplied BGRA (zeroed by the caller). An icon has pictures for sizes
-// in points: at 16 points on a Retina display it is the one for 16, not the one for 32 with its small words.
-static bool raster_file_icon_bgra(NSString *spec, CGFloat scale, uint16_t pw, uint16_t ph, uint8_t *dst) {
+// Draws spec's file icon into dst, pw x ph premultiplied BGRA (zeroed by the caller).
+static bool raster_file_icon_bgra(NSString *spec, uint16_t pw, uint16_t ph, uint8_t *dst) {
     bool drew = false;
     os_unfair_lock_lock(&icon_appkit_lock);
     @autoreleasepool {
         NSImage *img = icon_for_spec(spec);
-        if (scale < 1.0) scale = 1.0;
-        NSRect prop = NSMakeRect(0, 0, (CGFloat)pw / scale, (CGFloat)ph / scale);
-        NSAffineTransform *ctm = [NSAffineTransform transform];
-        [ctm scaleBy:scale];
-        CGImageRef cg = img ? [img CGImageForProposedRect:&prop context:nil hints:@{ NSImageHintCTM: ctm }] : NULL;
+        NSRect prop = NSMakeRect(0, 0, (CGFloat)pw, (CGFloat)ph);
+        CGImageRef cg = img ? [img CGImageForProposedRect:&prop context:nil hints:nil] : NULL;
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
         CGContextRef ctx = (cg && cs) ? CGBitmapContextCreate(
             dst, pw, ph, 8, (size_t)pw * 4u, cs,
@@ -3972,6 +4474,7 @@ static bool raster_file_icon_bgra(NSString *spec, CGFloat scale, uint16_t pw, ui
     return drew;
 }
 
+#endif
 
 // The inflight slot for key, or inflight_icon_count when none.
 static uint32_t icon_inflight_ix_locked(UiMetal *m, uint64_t key) {
@@ -4092,11 +4595,10 @@ static void enqueue_async_file_icon(UiMetal *m, uint64_t key, uint64_t khash, NS
     pthread_mutex_unlock(&m->icon_mu);
     if (seq == 0) return;
     NSString *spec_copy = [spec copy];
-    CGFloat scale = m->scale;
     dispatch_async(q, ^{
         if (atomic_load(&m->icon_shutdown)) return;
         uint8_t *rgba = calloc((size_t)ph, (size_t)pw * 4u);
-        if (rgba && !raster_file_icon_bgra(spec_copy, scale, pw, ph, rgba)) { free(rgba); rgba = NULL; }
+        if (rgba && !raster_file_icon_bgra(spec_copy, pw, ph, rgba)) { free(rgba); rgba = NULL; }
         void (*cb)(void *) = NULL;
         void *ctx = NULL;
         pthread_mutex_lock(&m->icon_mu);
@@ -4158,6 +4660,68 @@ static void flush_ready_icons(UiMetal *m) {
     }
 }
 
+uint64_t ui_metal_evict_icon(UiMetal *m, const uint8_t *key, uint64_t key_len) {
+    if (!m || key_len > 4096u) return 0;
+    uint64_t evicted = 0;
+    if (key_len == 0) {
+        for (uint32_t i = 0; i < ICON_HASH_SIZE; i++) {
+            if (m->icon_map[i].used && !m->icon_map[i].evicted) {
+                m->icon_map[i].evicted = true;
+                m->icon_key_hashes[i] = 0;
+                evicted++;
+            }
+        }
+        if (m->icon_atlas_tex) atomic_store_explicit(&m->icon_atlas_full, true, memory_order_release);
+        if (m->icon_mu_init) {
+            pthread_mutex_lock(&m->icon_mu);
+            for (uint32_t i = 0; i < m->ready_count; i++) {
+                free(m->ready_icons[i].rgba);
+                m->ready_icons[i].rgba = NULL;
+                evicted++;
+            }
+            m->ready_count = 0;
+            m->inflight_icon_count = 0;
+            pthread_mutex_unlock(&m->icon_mu);
+        }
+        return evicted;
+    }
+    if (!key) return 0;
+    uint64_t khash = fnv1a_bytes(key, (uint32_t)key_len);
+    for (uint32_t i = 0; i < ICON_HASH_SIZE; i++) {
+        if (m->icon_map[i].used && !m->icon_map[i].evicted && m->icon_key_hashes[i] == khash) {
+            m->icon_map[i].evicted = true;
+            m->icon_key_hashes[i] = 0;
+            evicted++;
+        }
+    }
+    if (m->icon_mu_init) {
+        pthread_mutex_lock(&m->icon_mu);
+        for (uint32_t i = 0; i < m->ready_count; ) {
+            if (m->ready_icons[i].khash == khash) {
+                free(m->ready_icons[i].rgba);
+                m->ready_count--;
+                m->ready_icons[i] = m->ready_icons[m->ready_count];
+                m->ready_icons[m->ready_count].rgba = NULL;
+                m->ready_icons[m->ready_count].urgent = false;
+                evicted++;
+            } else {
+                i++;
+            }
+        }
+        for (uint32_t i = 0; i < m->inflight_icon_count; ) {
+            if (m->inflight_icons[i].khash == khash) icon_drop_inflight_at_locked(m, i);
+            else i++;
+        }
+        pthread_mutex_unlock(&m->icon_mu);
+    }
+    return evicted;
+}
+
+void ui_metal_set_glass_cb(UiMetal *m, void (*turned)(uint64_t, uint32_t, bool), uint64_t host) {
+    m->glass_turned = turned;
+    m->glass_host = host;
+}
+
 void ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx) {
     if (!m || !m->icon_mu_init) return;
     dispatch_source_t cancel_t = nil;
@@ -4168,6 +4732,23 @@ void ui_metal_set_icon_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx) {
     if (!cb) cancel_t = atlas_wake_take_locked(m);
     pthread_mutex_unlock(&m->icon_mu);
     if (cancel_t) dispatch_source_cancel(cancel_t);
+}
+
+void ui_metal_set_shader_ready_cb(UiMetal *m, void (*cb)(void *), void *ctx) {
+    if (!m || !m->pso_mu_init) return;
+    pthread_mutex_lock(&m->pso_mu);
+    m->shader_ready_cb = cb;
+    m->shader_ready_ctx = ctx;
+    pthread_mutex_unlock(&m->pso_mu);
+}
+
+// Must not be called from inside the hook itself: the render thread holds post_pass_mu around it.
+void ui_metal_set_post_pass(UiMetal *m, UiMetalPostPassFn fn, void *ctx) {
+    if (!m) return;
+    pthread_mutex_lock(&m->post_pass_mu);
+    m->post_pass_fn = fn;
+    m->post_pass_ctx = fn ? ctx : NULL;
+    pthread_mutex_unlock(&m->post_pass_mu);
 }
 
 static bool raster_emoji_bgra(NSString *str, uint16_t pw, uint16_t ph, uint8_t *dst) {
@@ -4265,10 +4846,7 @@ static const AtlasEntry *lookup_or_raster_icon(
         uint16_t side = (pw > 80u || ph > 80u) ? 128u : 80u;
         pw = side; ph = side; key_w = 0u; key_sm = 0u;
     } else if (kind == UI_ICON_FILE) {
-        // The icons of kinds of files have pictures of their own for a small size and for a large one. Those of paths
-        // are made ahead at 64 (prewarm_icon_entry), and stay at that.
-        uint16_t most = pw > ph ? pw : ph;
-        uint16_t side = most > 128u ? 256u : most > 64u ? 128u : most > 32u || memchr(bytes, '/', len) ? 64u : 32u;
+        uint16_t side = (pw > 64u || ph > 64u) ? 128u : 64u;
         pw = side; ph = side; key_w = 0u; key_sm = 0u;
     } else {
         if (pw < 8u) pw = 8u;
@@ -4324,25 +4902,41 @@ static const AtlasEntry *lookup_or_raster_icon(
         if (cs) CGColorSpaceRelease(cs);
         if (!ctx) return NULL;
         double real_w = dst_w > 0u ? dst_w : pw, real_h = dst_h > 0u ? dst_h : ph;
-        double px = size_milli > 0u ? size_milli / 16.0 * m->scale : real_h * 0.82;
+        double px = size_milli > 0u ? size_milli / 64.0 * m->scale : real_h * 0.82;
         draw_outline(ctx, outline, icon_symbol_weight(weight), icon_is_multicolor(weight), px, pw, ph, real_w, real_h);
         CGContextRelease(ctx);
     } else if (kind == UI_ICON_SYMBOL) {
-        NSImage *img = nil;
-        CGFloat pt = size_milli > 0u ? ((CGFloat)size_milli / 16.0) : ((CGFloat)ph / (CGFloat)m->scale * 0.82);
-        NSImage *base = [NSImage imageWithSystemSymbolName:str accessibilityDescription:nil];
-        if (!base) return NULL;
-        bool multicolor = icon_is_multicolor(weight);
-        const NSFontWeight weights[] = { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold,
-                                         NSFontWeightHeavy, NSFontWeightBlack, NSFontWeightLight, NSFontWeightThin, NSFontWeightUltraLight };
-        NSFontWeight nw = weights[icon_symbol_weight(weight)];
-        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw
-            scale:large ? NSImageSymbolScaleLarge : NSImageSymbolScaleMedium];
-        if (multicolor) {
-            cfg = [cfg configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationPreferringMulticolor]];
+#if TARGET_OS_IOS
+        UIImageSymbolWeight weights[] = { UIImageSymbolWeightRegular, UIImageSymbolWeightMedium,
+                                         UIImageSymbolWeightSemibold, UIImageSymbolWeightBold };
+        CGFloat pt = size_milli ? (CGFloat)size_milli / 64.0 : ph / m->scale * 0.82;
+        UIImageSymbolConfiguration *cfg = [UIImageSymbolConfiguration configurationWithPointSize:pt
+            weight:weights[MIN(weight & 7u, 3u)] scale:large ? UIImageSymbolScaleLarge : UIImageSymbolScaleMedium];
+        if (icon_is_multicolor(weight)) {
+            cfg = [cfg configurationByApplyingConfiguration:UIImageSymbolConfiguration.configurationPreferringMulticolor];
         }
-        img = [base imageWithSymbolConfiguration:cfg];
-        if (!img) img = base;
+        UIImage *img = [UIImage systemImageNamed:str withConfiguration:cfg];
+#else
+        NSImage *img = nil;
+        if (@available(macOS 11.0, *)) {
+            CGFloat pt = size_milli > 0u ? ((CGFloat)size_milli / 64.0) : ((CGFloat)ph / (CGFloat)m->scale * 0.82);
+            NSImage *base = [NSImage imageWithSystemSymbolName:str accessibilityDescription:nil];
+            if (!base) return NULL;
+            bool multicolor = icon_is_multicolor(weight);
+            const NSFontWeight weights[] = { NSFontWeightRegular, NSFontWeightMedium, NSFontWeightSemibold, NSFontWeightBold,
+                                             NSFontWeightHeavy, NSFontWeightBlack, NSFontWeightLight, NSFontWeightThin, NSFontWeightUltraLight };
+            NSFontWeight nw = weights[icon_symbol_weight(weight)];
+            NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:pt weight:nw
+                scale:large ? NSImageSymbolScaleLarge : NSImageSymbolScaleMedium];
+            if (multicolor) {
+                if (@available(macOS 12.0, *)) {
+                    cfg = [cfg configurationByApplyingConfiguration:[NSImageSymbolConfiguration configurationPreferringMulticolor]];
+                }
+            }
+            img = [base imageWithSymbolConfiguration:cfg];
+            if (!img) img = base;
+        }
+#endif
         if (!img) return NULL;
 
         CGColorSpaceRef cs = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -4353,8 +4947,14 @@ static const AtlasEntry *lookup_or_raster_icon(
         if (cs) CGColorSpaceRelease(cs);
         if (!ctx) return NULL;
         CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+#if TARGET_OS_IOS
+        CGContextTranslateCTM(ctx, 0, ph);
+        CGContextScaleCTM(ctx, 1, -1);
+        UIGraphicsPushContext(ctx);
+#else
         NSGraphicsContext *prev = [NSGraphicsContext currentContext];
         [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO]];
+#endif
         CGSize isz = img.size;
         CGFloat dw = (CGFloat)pw, dh = (CGFloat)ph, dx = 0.0, dy = 0.0;
         if (isz.width > 0.0 && isz.height > 0.0) {
@@ -4373,6 +4973,10 @@ static const AtlasEntry *lookup_or_raster_icon(
             dx = ((CGFloat)pw - dw) * 0.5;
             dy = ((CGFloat)ph - dh) * 0.5;
         }
+#if TARGET_OS_IOS
+        [img drawInRect:CGRectMake(dx, dy, dw, dh)];
+        UIGraphicsPopContext();
+#else
         // A symbol drawn in a larger rect fits its outline to whole points and comes out squashed, so the
         // context is scaled instead, as in a view. That also fits its strokes to the display.
         if (isz.width > 0.0 && isz.height > 0.0) {
@@ -4382,6 +4986,7 @@ static const AtlasEntry *lookup_or_raster_icon(
         }
         [img drawInRect:NSMakeRect(dx, dy, dw, dh) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
         [NSGraphicsContext setCurrentContext:prev];
+#endif
         CGContextRelease(ctx);
 
         // Optically center SF Symbols by inked alpha bounds so baseline bearings never shift icons off-center.
@@ -4420,7 +5025,7 @@ static const AtlasEntry *lookup_or_raster_icon(
             }
         }
     } else if (kind == UI_ICON_FILE) {
-        if (!raster_file_icon_bgra(str, m->scale, pw, ph, m->icon_raster_buf)) return NULL;
+        if (!raster_file_icon_bgra(str, pw, ph, m->icon_raster_buf)) return NULL;
     } else {
         return NULL;
     }
@@ -4447,6 +5052,7 @@ static void sync_icon_uv_scale(UiMetal *m, GlyphInst *out_insts, uint32_t count,
     *inv_atlas = 1.0f / (float)m->icon_atlas_size;
 }
 
+#if !TARGET_OS_IOS
 static bool picture_request(const uint8_t *text, uint32_t len);
 
 static void prewarm_icon_entry(
@@ -4489,6 +5095,7 @@ static void shape_icons_prewarm(
         prewarm_icon_entry(m, text_bytes + ir->byte_off, ir->byte_len, out_insts, out_count, uv_atlas_size, &inv_atlas);
     }
 }
+#endif
 
 static void shape_icons_to_insts(
     UiMetal *m,
@@ -4515,12 +5122,16 @@ static void shape_icons_to_insts(
         const uint8_t *ptr = text_bytes + ir->byte_off;
         uint32_t len = ir->byte_len;
 
+#if TARGET_OS_IOS
+        if (base_kind == UI_ICON_FILE || base_kind == UI_ICON_PREWARM) continue;
+#else
         if (base_kind == UI_ICON_PREWARM) {
             if (!want_overlay && want_band < 0) {
                 prewarm_icon_entry(m, ptr, len, out_insts, *out_count, uv_atlas_size, &inv_atlas);
             }
             continue;
         }
+#endif
 
         if (is_ov != want_overlay) continue;
         if (want_band >= 0 && (int32_t)ui_icon_band(ir) != want_band) continue;
@@ -4563,7 +5174,7 @@ static void shape_icons_to_insts(
         uint32_t dst_h = (uint32_t)fmaxf(1.0f, raw_hf);
         uint16_t pw = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_wf));
         uint16_t ph = (uint16_t)fminf((float)ICON_MAX_PX, fmaxf(8.0f, raw_hf));
-        const AtlasEntry *e = lookup_or_raster_icon(m, base_kind, icon_weight, ir->size_milli, pw, ph, dst_w, dst_h, ptr, len);
+        const AtlasEntry *e = lookup_or_raster_icon(m, base_kind, icon_weight, ir->size_milli & (uint16_t)~UI_ICON_VIBRANT, pw, ph, dst_w, dst_h, ptr, len);
         sync_icon_uv_scale(m, out_insts, *out_count, uv_atlas_size, &inv_atlas);
         if (!e || e->w == 0u || e->h == 0u) continue;
 
@@ -4594,15 +5205,37 @@ static void shape_icons_to_insts(
             m->frame_saw_p3 = true;
         }
         inst->clip_ix = clip_ix;
+        if (monochrome_symbol && (ir->size_milli & UI_ICON_VIBRANT)) {
+            inst->clip_ix = (clip_ix & 0xFFFFu) | (SYMBOL_VIBRANT << INK_VIBRANT_SHIFT);
+            if (dark_ink((const _Float16 *)&inst->color)) m->frame_saw_less_ink = true;
+        }
     }
 }
+
+#define OFFSCREEN_MAX_TEX_DIM 16384u
 
 static uint32_t clamp_tex_dim(uint32_t pt, float scale) {
     if (!isfinite(scale) || scale <= 0.0f) return 1u;
     double px = round((double)pt * (double)scale);
     if (!(px >= 1.0)) return 1u;
-    if (px > 16384.0) return 16384u;
+    if (px > (double)OFFSCREEN_MAX_TEX_DIM) return OFFSCREEN_MAX_TEX_DIM;
     return (uint32_t)px;
+}
+
+// Per-axis projection extent (in pixels) for glyph_vs. Uses the active render target's pixel size
+// so glyph atlas texels stay 1:1 across integer-point rounding in sync_metal_scale (<= 0.5 pt from
+// lround, or <= 1 backing pt for panels, plus <= 0.5 px drawableSize rounding). Falls back to
+// viewport_pt * scale when clamp_tex_dim caps the axis or target_px diverges beyond rounding (e.g.
+// a stale mid-resize drawable), keeping glyphs and icons aligned with quads and frag_pt clips.
+static inline float glyph_proj_dim(float target_px, float vp_pt, float scale) {
+    if (!isfinite(vp_pt) || !isfinite(scale) || scale <= 0.0f) return target_px;
+    double sc = (double)scale;
+    double vp_px = (double)fmaxf(vp_pt, 1.0f) * sc;
+    double tol = fmax(2.0, ceil(sc) + 1.0);
+    if (round(vp_px) > (double)OFFSCREEN_MAX_TEX_DIM || fabs((double)target_px - vp_px) > tol) {
+        return (float)fmin(fmax(vp_px, 1.0), (double)FLT_MAX);
+    }
+    return target_px;
 }
 
 static inline void offscreen_target_dims(UiMetal *m, uint32_t *out_w, uint32_t *out_h) {
@@ -4697,13 +5330,26 @@ static id<MTLLibrary> source_library(id<MTLDevice> dev, const char *msl_src, siz
     }
     NSError *err = nil;
     MTLCompileOptions *opts = [[MTLCompileOptions alloc] init];
-    opts.mathMode = MTLMathModeSafe;
+    // Older SDKs do not declare mathMode or MTLMathModeSafe, even when the deployment target
+    // and running OS support them.
+#if (TARGET_OS_IOS && defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000) \
+    || (TARGET_OS_OSX && defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000)
+    if (@available(macOS 15.0, iOS 18.0, *)) {
+        opts.mathMode = MTLMathModeSafe;
+    } else
+#endif
+    {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+        opts.fastMathEnabled = NO;
+#pragma clang diagnostic pop
+    }
     id<MTLLibrary> lib = [dev newLibraryWithSource:src options:opts error:&err];
     if (!lib) copy_shader_diag(err.localizedDescription.UTF8String, err_buf, err_cap);
     return lib;
 }
 
-// Startup and first use share the same entry points and blend contracts.
+// Startup, first use and live reload share the same entry points and blend contracts.
 static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char *diag, size_t cap) {
     static NSString *const names[PIPE_COUNT][2] = {
         [PIPE_QUAD]        = { @"quad_vs", @"quad_fs" },
@@ -4711,14 +5357,26 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char
         [PIPE_GLYPH]       = { @"glyph_vs", @"glyph_fs" },
         [PIPE_GLYPH_COLOR] = { @"glyph_vs", @"color_glyph_fs" },
         [PIPE_ICON]        = { @"glyph_vs", @"icon_fs" },
+        [PIPE_GLYPH_LESS]  = { @"glyph_vs", @"glyph_fs" },
+        [PIPE_ICON_LESS]   = { @"glyph_vs", @"icon_fs" },
         [PIPE_STROKE]      = { @"stroke_vs", @"stroke_fs" },
         [PIPE_IMAGE]       = { @"image_vs", @"image_fs" },
+        [PIPE_BLUR_FIRST]  = { @"vs_fullscreen", @"fs_blur_first" },
+        [PIPE_BLUR]        = { @"vs_fullscreen", @"fs_blur" },
+        [PIPE_LOOK]        = { @"vs_fullscreen", @"fs_look" },
+        [PIPE_GLASS]       = { @"vs_glass", @"fs_glass" },
+        [PIPE_EDGE]        = { @"vs_glass", @"fs_edge" },
+        [PIPE_EDGE_LESS]   = { @"vs_glass", @"fs_edge" },
+        [PIPE_FILM_FIRST]  = { @"vs_film", @"fs_film_first" },
+        [PIPE_FILM]        = { @"vs_fullscreen", @"fs_film" },
+        [PIPE_FILM_WIDE]   = { @"vs_film", @"fs_film_wide" },
         [PIPE_UPLOAD_MASK] = { @"upload_vs", @"upload_mask_fs" },
         [PIPE_UPLOAD]      = { @"upload_vs", @"upload_fs" },
     };
     MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
     pd.vertexFunction = [p->library newFunctionWithName:names[pass][0]];
-    pd.fragmentFunction = [p->library newFunctionWithName:names[pass][1]];
+    bool plain = pass == PIPE_GLASS && ![p->library.device supportsFamily:MTLGPUFamilyApple1];
+    pd.fragmentFunction = [p->library newFunctionWithName:plain ? @"fs_glass_plain" : names[pass][1]];
     if (!pd.vertexFunction || !pd.fragmentFunction) {
         copy_shader_diag("missing required Metal shader entrypoint", diag, cap);
         return false;
@@ -4727,9 +5385,14 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char
     MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
     bool upload = pass == PIPE_UPLOAD_MASK || pass == PIPE_UPLOAD;
     color.pixelFormat = pass == PIPE_UPLOAD_MASK ? MTLPixelFormatR8Unorm : upload ? MTLPixelFormatBGRA8Unorm : wide ? UI_WIDE_FORMAT : UI_TARGET_FORMAT;
-    if (!upload) {
-        // Premultiplied source-over with the dual-source mask of QuadFOut: an eraser takes away and adds nothing.
-        bool dual = pass == PIPE_QUAD;
+    bool blur = pass == PIPE_BLUR_FIRST || pass == PIPE_BLUR || pass == PIPE_LOOK;
+    if (blur) color.pixelFormat = MTLPixelFormatRGB10A2Unorm;
+    bool film = pass == PIPE_FILM_FIRST || pass == PIPE_FILM || pass == PIPE_FILM_WIDE;
+    if (film) color.pixelFormat = MTLPixelFormatRGBA16Float;
+    if (!blur && !film && !upload) {
+        // Premultiplied source-over with the dual-source mask of QuadFOut: glass keeps a
+        // part of what is under it.
+        bool dual = pass == PIPE_QUAD || pass == PIPE_GLASS;
         MTLBlendFactor dst = dual ? MTLBlendFactorOneMinusSource1Alpha : MTLBlendFactorOneMinusSourceAlpha;
         color.blendingEnabled = YES;
         color.sourceRGBBlendFactor = MTLBlendFactorOne;
@@ -4737,6 +5400,12 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char
         color.destinationRGBBlendFactor = dst;
         color.destinationAlphaBlendFactor = dst;
     }
+    if (pass == PIPE_GLYPH_LESS || pass == PIPE_ICON_LESS) {
+        color.rgbBlendOperation = MTLBlendOperationReverseSubtract;
+        color.destinationRGBBlendFactor = MTLBlendFactorOne;
+    }
+    if (pass == PIPE_EDGE_LESS) color.rgbBlendOperation = MTLBlendOperationReverseSubtract;
+    if (pass == PIPE_LOOK) color.writeMask = MTLColorWriteMaskNone;
     NSError *err = nil;
     id<MTLRenderPipelineState> made = [p->library.device newRenderPipelineStateWithDescriptor:pd error:&err];
     if (wide) p->wide[pass] = made;
@@ -4746,9 +5415,10 @@ static bool build_pipeline(UiMetalPipelines *p, UiPipeline pass, bool wide, char
 }
 
 // No file or driver-cache prerequisite. A source edit made before regeneration, or
-// a device that rejects the offline library, compiles the source.
+// a device that rejects the offline library, takes the same MSL path as live reload.
 static bool open_ui_pipelines(UiMetal *m, char *diag, size_t cap) {
     UiMetalPipelines *p = &m->pipelines;
+#if TARGET_OS_OSX
     unsigned char digest[CC_SHA256_DIGEST_LENGTH];
     _Static_assert(sizeof(ui_metallib_source_hash) == sizeof(digest) + 1, "Metal source digest size");
     CC_SHA256(ui_shaders_msl, sizeof(ui_shaders_msl) - 1, digest);
@@ -4763,136 +5433,250 @@ static bool open_ui_pipelines(UiMetal *m, char *diag, size_t cap) {
             return true;
         }
     }
+#endif
     p->library = source_library(m->device, ui_shaders_msl, sizeof(ui_shaders_msl) - 1, diag, cap);
     return p->library && build_pipeline(p, PIPE_QUAD, false, diag, cap);
 }
 
+// Reload validates every stage, including effects the current window hasn't used.
+static bool build_ui_pipelines(id<MTLDevice> dev, const char *src, size_t len,
+                               UiMetalPipelines *out, char *diag, size_t cap) {
+    out->library = source_library(dev, src, len, diag, cap);
+    if (!out->library) return false;
+    for (UiPipeline i = 0; i < PIPE_COUNT; i++) {
+        if (!build_pipeline(out, i, false, diag, cap)) return false;
+    }
+    return true;
+}
+
 static bool pipelines_for(UiMetal *m, const bool needed[PIPE_COUNT], bool wide, UiMetalPipelines *out);
-static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture> tex);
+static void glass_release(UiMetal *m);
+static void glass_forget(UiMetal *m);
+static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture> tex, const FrameUniforms *u);
+static void glass_kinds(const UiMetal *m, const UiLastFrame *f, bool *glass, bool *bar, bool *material);
 static bool frame_pipelines(UiMetal *m, const UiLastFrame *f, bool wide, UiMetalPipelines *out) {
+    bool glass, bar, material;
+    glass_kinds(m, f, &glass, &bar, &material);
     const bool needed[PIPE_COUNT] = {
         [PIPE_QUAD] = true,
         [PIPE_TRI] = f->base_t_count || f->ov_t_count,
         [PIPE_GLYPH] = f->has_mono_glyphs,
         [PIPE_GLYPH_COLOR] = f->has_color_glyphs,
         [PIPE_ICON] = f->base_ic_count || f->ov_ic_count,
+        [PIPE_GLYPH_LESS] = f->has_less_ink,
+        [PIPE_ICON_LESS] = f->has_less_ink,
         [PIPE_STROKE] = f->base_s_count || f->ov_s_count,
         [PIPE_IMAGE] = f->base_i_count || f->ov_i_count,
+        [PIPE_BLUR_FIRST] = glass,
+        [PIPE_BLUR] = glass,
+        [PIPE_LOOK] = glass,
+        [PIPE_EDGE] = bar || material,
+        [PIPE_EDGE_LESS] = material,
+        [PIPE_FILM_FIRST] = bar || material,
+        [PIPE_FILM] = bar,
+        [PIPE_FILM_WIDE] = material,
+        [PIPE_GLASS] = glass,
     };
     return pipelines_for(m, needed, wide, out);
 }
 
-// The uploads have targets of their own, which are the same for every frame.
+// The blur and the uploads have targets of their own, which are the same for every frame.
 static bool draws_on_frame(UiPipeline i) {
-    return i != PIPE_UPLOAD_MASK && i != PIPE_UPLOAD;
+    return i != PIPE_BLUR_FIRST && i != PIPE_BLUR && i != PIPE_LOOK && i != PIPE_FILM_FIRST && i != PIPE_FILM && i != PIPE_FILM_WIDE
+        && i != PIPE_UPLOAD_MASK && i != PIPE_UPLOAD;
 }
 
 // `out->state` has the ones for the target that was asked for.
 static bool pipelines_for(UiMetal *m, const bool needed[PIPE_COUNT], bool wide, UiMetalPipelines *out) {
-    UiMetalPipelines *made = &m->pipelines;
+    pthread_mutex_lock(&m->pso_mu);
+    *out = m->pipelines;
+    uint64_t generation = m->shader_reload_gen;
+    pthread_mutex_unlock(&m->pso_mu);
+
+    bool added = false;
     for (UiPipeline i = 0; i < PIPE_COUNT; i++) {
         bool own = wide && draws_on_frame(i);
-        if (!needed[i] || (own ? made->wide[i] : made->state[i])) continue;
+        if (!needed[i] || (own ? out->wide[i] : out->state[i])) continue;
         char diag[512];
-        if (!build_pipeline(made, i, own, diag, sizeof(diag))) {
+        if (!build_pipeline(out, i, own, diag, sizeof(diag))) {
             fprintf(stderr, "ui metal PSO error: %s\n", diag);
             return false;
         }
+        added = true;
     }
-    *out = *made;
+    if (added) {
+        // The UI thread is the only lazy builder. A reload that finished while
+        // Metal compiled owns the next frame; never publish over that library.
+        pthread_mutex_lock(&m->pso_mu);
+        if (m->shader_reload_gen == generation) m->pipelines = *out;
+        pthread_mutex_unlock(&m->pso_mu);
+    }
     for (UiPipeline i = 0; wide && i < PIPE_COUNT; i++) if (draws_on_frame(i)) out->state[i] = out->wide[i];
     return true;
+}
+
+static void apply_compiled_ui_pipelines_locked(
+    UiMetal *m,
+    bool ok,
+    const UiMetalPipelines *cand,
+    uint32_t elapsed_ms,
+    const char *err_msg
+) {
+    if (ok && cand) {
+        m->pipelines = *cand;
+        atomic_store(&m->offscreen_fresh, false);
+        m->shader_reload_state = 2u;
+        m->shader_reload_ms = elapsed_ms;
+        snprintf(m->shader_reload_msg, sizeof(m->shader_reload_msg), "Shaders reloaded (%u ms)", elapsed_ms);
+    } else {
+        m->shader_reload_state = 3u;
+        m->shader_reload_ms = elapsed_ms;
+        strlcpy(m->shader_reload_msg, err_msg && err_msg[0] ? err_msg : "shader compile error", sizeof(m->shader_reload_msg));
+    }
+    m->shader_reload_gen++;
 }
 
 void ui_metal_set_clear(UiMetal *m, double r, double g, double b) {
     if (!m) return;
     m->clear = MTLClearColorMake(r, g, b, 1.0);
-    if (m->layer) m->layer.opaque = !m->layer_contents;
+    if (m->layer) m->layer.opaque = YES;
     atomic_store(&m->offscreen_fresh, false);
 }
 
+static void share_rest(UiMetal *m, uint32_t spare);
+
 uint32_t ui_metal_frame(const UiMetal *m) { return m ? m->frame_ix : 0u; }
 
-// Windowed callers must invoke on the main thread (matches AppKit/CoreAnimation layer ownership).
-void ui_metal_set_overlay_layer(UiMetal *m, void *ca_metal_layer_or_null) {
-    if (!m || m->headless) return;
-    CAMetalLayer *ov = ca_metal_layer_or_null ? (__bridge CAMetalLayer *)ca_metal_layer_or_null : nil;
-    CAMetalLayer *prev = m->overlay_layer;
-    if (ov == prev) return;
-    m->overlay_layer = ov;
-    layer_ring_reset(&m->overlay_ring);
-    // Mark a newly attached layer dirty because we cannot clear CAMetalLayer.contents on detach/attach;
-    // if the caller reuses a layer and the first frame has no painted overlay primitives, clear it once.
-    m->overlay_dirty = (ov != nil);
-    if (prev && m->overlay_allocated) {
-        // Shrink to a valid 1x1 size (CGSizeZero is ignored) so CoreAnimation
-        // discards the hidden overlay's cached full-window IOSurface drawables without blocking on
-        // nextDrawable. Any drawable already submitted stays retained by its command buffer.
-        // Avoid setting prev.contents = nil: on macOS that detaches CAMetalLayer's
-        // internal CAImageQueue so subsequent nextDrawable/present calls stop compositing.
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        prev.drawableSize = CGSizeMake(1.0, 1.0);
-        [CATransaction commit];
+void ui_metal_rest(UiMetal *m) {
+    if (!m) return;
+    if (m->share) share_rest(m, m->caret.timer ? 1u : 0u);
+    // A blinking caret redraws the frame, glass and all. A command buffer keeps what it still reads.
+    if (m->caret.timer) return;
+    glass_release(m);
+    if (!m->layer) return;
+    // The layer lets go of the drawables it doesn't show when their size changes, if only for a moment.
+    CGSize size = m->layer.drawableSize;
+    m->layer.drawableSize = CGSizeMake(1.0, 1.0);
+    m->layer.drawableSize = size;
+}
+
+bool ui_metal_register_material(
+    UiMetal *m, uint32_t slot,
+    const char *msl_src, size_t msl_len,
+    const char *fn_name, size_t fn_len,
+    char *err_buf, size_t err_cap
+) {
+    if (err_buf && err_cap > 0) err_buf[0] = '\0';
+    if (!m || !m->device || !m->pso_mu_init || slot == 0u || slot > UI_MAX_MATERIALS) {
+        copy_shader_diag("invalid material slot or renderer unavailable", err_buf, err_cap);
+        return false;
     }
-    m->overlay_allocated = false;
-    if (ov) {
-        ov.device = m->device;
-        ov.pixelFormat = UI_TARGET_FORMAT;
-        ov.framebufferOnly = YES;
-        ov.opaque = NO;
-        CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-        if (srgb) { ov.colorspace = srgb; CGColorSpaceRelease(srgb); }
-        ov.contentsScale = m->scale;
-        ov.drawableSize = m->layer ? m->layer.drawableSize : CGSizeMake(m->width_pt * m->scale, m->height_pt * m->scale);
-        // Valid values are 2 or 3 (1 throws NSInvalidArgumentException). Double buffering cuts
-        // one full-window drawable while the overlay layer is active above sibling views.
-        ov.maximumDrawableCount = 2;
+    if (!msl_src || msl_len == 0) {
+        pthread_mutex_lock(&m->pso_mu);
+        m->materials.state[slot - 1u] = nil;
+        m->materials.wide[slot - 1u] = nil;
+        bool any = false;
+        for (uint32_t i = 0; i < UI_MAX_MATERIALS; i++) {
+            if (m->materials.state[i]) { any = true; break; }
+        }
+        m->materials.any = any;
+        atomic_store(&m->offscreen_fresh, false);
+        pthread_mutex_unlock(&m->pso_mu);
+        return true;
+    }
+    if (msl_len > (8u << 20)) {
+        copy_shader_diag("material shader source exceeds 8 MiB limit", err_buf, err_cap);
+        return false;
+    }
+    if (!fn_name || fn_len == 0 || fn_len > 1024u) {
+        copy_shader_diag("invalid material fragment function name", err_buf, err_cap);
+        return false;
+    }
+    @autoreleasepool {
+        NSString *entry = [[NSString alloc] initWithBytes:fn_name length:fn_len encoding:NSUTF8StringEncoding];
+        if (!entry) {
+            copy_shader_diag("invalid UTF-8 material function name", err_buf, err_cap);
+            return false;
+        }
+        bool standalone = memmem(msl_src, msl_len, "struct QuadInst", 15) != NULL;
+        id<MTLLibrary> lib = nil;
+        if (standalone) {
+            lib = source_library(m->device, msl_src, msl_len, err_buf, err_cap);
+        } else {
+            size_t base_len = sizeof(ui_shaders_msl) - 1;
+            size_t total = base_len + 1 + msl_len;
+            char *joined = malloc(total);
+            if (!joined) {
+                copy_shader_diag("out of memory compiling material shader", err_buf, err_cap);
+                return false;
+            }
+            memcpy(joined, ui_shaders_msl, base_len);
+            joined[base_len] = '\n';
+            memcpy(joined + base_len + 1, msl_src, msl_len);
+            lib = source_library(m->device, joined, total, err_buf, err_cap);
+            free(joined);
+        }
+        if (!lib) return false;
+
+        id<MTLFunction> frag = [lib newFunctionWithName:entry];
+        if (!frag) {
+            copy_shader_diag("material fragment entrypoint not found", err_buf, err_cap);
+            return false;
+        }
+        id<MTLFunction> vert = [lib newFunctionWithName:@"quad_vs"];
+        if (!vert) {
+            pthread_mutex_lock(&m->pso_mu);
+            id<MTLLibrary> base_lib = m->pipelines.library;
+            pthread_mutex_unlock(&m->pso_mu);
+            if (base_lib) vert = [base_lib newFunctionWithName:@"quad_vs"];
+        }
+        if (!vert) {
+            copy_shader_diag("missing quad_vs vertex entrypoint for material", err_buf, err_cap);
+            return false;
+        }
+        MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
+        pd.vertexFunction = vert;
+        pd.fragmentFunction = frag;
+        MTLRenderPipelineColorAttachmentDescriptor *color = pd.colorAttachments[0];
+        color.pixelFormat = UI_TARGET_FORMAT;
+        color.blendingEnabled = YES;
+        color.sourceRGBBlendFactor = MTLBlendFactorOne;
+        color.sourceAlphaBlendFactor = MTLBlendFactorOne;
+        color.destinationRGBBlendFactor = MTLBlendFactorOneMinusSource1Alpha;
+        color.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSource1Alpha;
+        NSError *err = nil;
+        id<MTLRenderPipelineState> pso = [m->device newRenderPipelineStateWithDescriptor:pd error:&err];
+        color.pixelFormat = UI_WIDE_FORMAT;
+        id<MTLRenderPipelineState> wide = pso ? [m->device newRenderPipelineStateWithDescriptor:pd error:&err] : nil;
+        if (!wide) {
+            copy_shader_diag(err.localizedDescription.UTF8String, err_buf, err_cap);
+            return false;
+        }
+        pthread_mutex_lock(&m->pso_mu);
+        m->materials.state[slot - 1u] = pso;
+        m->materials.wide[slot - 1u] = wide;
+        m->materials.any = true;
+        atomic_store(&m->offscreen_fresh, false);
+        pthread_mutex_unlock(&m->pso_mu);
+        return true;
     }
 }
 
-void ui_metal_use_layer_contents(UiMetal *m) {
-    if (!m || m->headless || m->layer_contents) return;
-    m->layer_contents = true;
-    if (m->layer) m->layer.opaque = NO;
-}
-
-bool ui_metal_uses_layer_contents(const UiMetal *m) { return m && m->layer_contents; }
-
-uint32_t ui_metal_trim_layer_contents(UiMetal *m) {
-    if (!m) return 0u;
-    if (!m->layer_contents) return m->frame_ix;
-    layer_ring_trim(&m->ring, true);
-    layer_ring_trim(&m->overlay_ring, true);
-    return m->frame_ix;
-}
-
-void ui_metal_rest(UiMetal *m, uint32_t frame) {
-    if (!m || m->frame_ix != frame) return;
-    if (!m->layer_contents) {
-        if (!m->layer) return;
-        // The layer lets go of the drawables it doesn't show when their size changes, if only for a moment.
-        CGSize size = m->layer.drawableSize;
-        m->layer.drawableSize = CGSizeMake(1.0, 1.0);
-        m->layer.drawableSize = size;
-        return;
+static inline uint32_t quad_material_slot(uint32_t kind) {
+    if (kind > UI_QUAD_MATERIAL_BASE && kind <= UI_QUAD_MATERIAL_BASE + UI_MAX_MATERIALS) {
+        return kind - UI_QUAD_MATERIAL_BASE;
     }
-    layer_ring_trim(&m->ring, false);
-    layer_ring_trim(&m->overlay_ring, false);
-    layer_ring_trim(&m->caret.ring, false);
-    if (m->overlay_layer) layer_ring_crop(&m->overlay_ring, m->overlay_layer);
-}
-
-void ui_metal_hold_caret(UiMetal *m, bool held) {
-    if (m) caret_hold(&m->caret, held, m->caret_beat);
+    return 0u;
 }
 
 static void draw_quads_range(
     id<MTLRenderCommandEncoder> enc,
+    const QuadInst *quads,
     id<MTLBuffer> quad_buf,
     id<MTLBuffer> clip_buf,
     const FrameUniforms *u,
-    id<MTLRenderPipelineState> quad_pso,
+    id<MTLRenderPipelineState> default_pso,
+    const UiMaterialPipelines *mats,
     uint32_t start,
     uint32_t count
 ) {
@@ -4902,14 +5686,138 @@ static void draw_quads_range(
     [enc setFragmentBuffer:quad_buf offset:0 atIndex:0];
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBuffer:clip_buf offset:0 atIndex:2];
-    [enc setRenderPipelineState:quad_pso];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
+    if (!mats || !mats->any) {
+        [enc setRenderPipelineState:default_pso];
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
+        return;
+    }
+    id<MTLRenderPipelineState> bound = nil;
+    uint32_t run_start = start;
+    uint32_t limit = start + count;
+    while (run_start < limit) {
+        uint32_t s0 = quad_material_slot(quads[run_start].kind);
+        id<MTLRenderPipelineState> pso = (s0 > 0u && mats->state[s0 - 1u]) ? mats->state[s0 - 1u] : default_pso;
+        uint32_t run_end = run_start + 1u;
+        while (run_end < limit) {
+            uint32_t sn = quad_material_slot(quads[run_end].kind);
+            id<MTLRenderPipelineState> npso = (sn > 0u && mats->state[sn - 1u]) ? mats->state[sn - 1u] : default_pso;
+            if (npso != pso) break;
+            run_end++;
+        }
+        if (pso != bound) {
+            [enc setRenderPipelineState:pso];
+            bound = pso;
+        }
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:run_end - run_start baseInstance:run_start]; ui_probe_draw();
+        run_start = run_end;
+    }
+}
+bool ui_metal_reload_shaders_from_source(UiMetal *m, const char *msl_src, size_t len, char *err_buf, size_t err_cap) {
+    if (err_buf && err_cap > 0) err_buf[0] = '\0';
+    if (!m || !m->device || !m->pso_mu_init) {
+        copy_shader_diag("renderer unavailable", err_buf, err_cap);
+        return false;
+    }
+    pthread_mutex_lock(&m->pso_mu);
+    uint64_t my_seq = ++m->shader_reload_req_seq;
+    m->shader_reload_state = 1u;
+    pthread_mutex_unlock(&m->pso_mu);
+    char diag[512] = { 0 };
+    UiMetalPipelines cand = {0};
+    uint64_t t0 = now_ns(m);
+    bool ok = false;
+    @autoreleasepool {
+        ok = build_ui_pipelines(m->device, msl_src, len, &cand, diag, sizeof(diag));
+    }
+    uint32_t elapsed_ms = (uint32_t)((now_ns(m) - t0) / 1000000uLL);
+    if (!ok && err_buf && err_cap > 0) strlcpy(err_buf, diag, err_cap);
+    void (*cb)(void *) = NULL;
+    void *ctx = NULL;
+    pthread_mutex_lock(&m->pso_mu);
+    if (!atomic_load(&m->shader_shutdown) && my_seq == m->shader_reload_req_seq) {
+        apply_compiled_ui_pipelines_locked(m, ok, &cand, elapsed_ms, diag);
+        cb = m->shader_ready_cb;
+        ctx = m->shader_ready_ctx;
+    }
+    pthread_mutex_unlock(&m->pso_mu);
+    if (cb) cb(ctx);
+    return ok;
+}
+
+bool ui_metal_reload_shaders_async(UiMetal *m, const uint8_t *msl_src, uint64_t len) {
+    if (!m || !m->device || !m->pso_mu_init || !msl_src || len == 0 || len > (8u << 20)) return false;
+    if (atomic_load(&m->shader_shutdown)) return false;
+    NSData *payload = [NSData dataWithBytes:msl_src length:(NSUInteger)len];
+    if (!payload) return false;
+
+    pthread_mutex_lock(&m->pso_mu);
+    if (atomic_load(&m->shader_shutdown)) {
+        pthread_mutex_unlock(&m->pso_mu);
+        return false;
+    }
+    if (!m->shader_reload_q) {
+        dispatch_queue_attr_t qattr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0);
+        m->shader_reload_q = dispatch_queue_create("blood.ui.shader-reload", qattr);
+    }
+    dispatch_queue_t rq = m->shader_reload_q;
+    uint64_t my_seq = ++m->shader_reload_req_seq;
+    m->shader_reload_state = 1u;
+    pthread_mutex_unlock(&m->pso_mu);
+    if (!rq) return false;
+
+    id<MTLDevice> dev = m->device;
+    dispatch_async(rq, ^{
+        @autoreleasepool {
+            if (atomic_load(&m->shader_shutdown)) return;
+            pthread_mutex_lock(&m->pso_mu);
+            bool superseded = (my_seq < m->shader_reload_req_seq);
+            pthread_mutex_unlock(&m->pso_mu);
+            if (superseded) return;
+
+            char diag[512] = { 0 };
+            UiMetalPipelines cand = {0};
+            uint64_t t0 = now_ns(m);
+            bool ok = build_ui_pipelines(dev, (const char *)payload.bytes, payload.length, &cand, diag, sizeof(diag));
+            uint32_t elapsed_ms = (uint32_t)((now_ns(m) - t0) / 1000000uLL);
+
+            void (*cb)(void *) = NULL;
+            void *ctx = NULL;
+            pthread_mutex_lock(&m->pso_mu);
+            if (!atomic_load(&m->shader_shutdown) && my_seq == m->shader_reload_req_seq) {
+                apply_compiled_ui_pipelines_locked(m, ok, &cand, elapsed_ms, diag);
+                cb = m->shader_ready_cb;
+                ctx = m->shader_ready_ctx;
+            }
+            pthread_mutex_unlock(&m->pso_mu);
+            if (cb) cb(ctx);
+        }
+    });
+    return true;
+}
+
+uint64_t ui_metal_shader_reload_status(UiMetal *m, uint8_t *msg_out, uint64_t msg_cap) {
+    if (!m || !m->pso_mu_init) return 0;
+    pthread_mutex_lock(&m->pso_mu);
+    uint32_t gen = (uint32_t)(m->shader_reload_gen & 0xFFFFFFFFuLL);
+    uint64_t st  = (uint64_t)(m->shader_reload_state & 0xFu);
+    uint64_t ms  = (uint64_t)(m->shader_reload_ms > 0xFFFFu ? 0xFFFFu : m->shader_reload_ms);
+    size_t n = strlen(m->shader_reload_msg);
+    if (n > 0xFFFu) n = 0xFFFu;
+    if (msg_out && msg_cap > 0) {
+        if (n > (size_t)msg_cap) n = (size_t)msg_cap;
+        if (n > 0) memcpy(msg_out, m->shader_reload_msg, n);
+    } else {
+        n = 0;
+    }
+    pthread_mutex_unlock(&m->pso_mu);
+    return (uint64_t)gen | (st << 32) | (ms << 36) | ((uint64_t)n << 52);
 }
 
 // On an Apple Silicon Mac with one built-in GPU, enumeration avoids the cost
 // of default device selection. Keep the OS choice on multi-GPU machines,
-// and for headless or removable devices.
+// for headless/external devices, and on platforms without MTLCopyAllDevices.
 static id<MTLDevice> ui_default_device(void) {
+#if TARGET_OS_OSX && defined(__arm64__)
     @autoreleasepool {
         NSArray<id<MTLDevice>> *devices = MTLCopyAllDevices();
         if (devices.count == 1) {
@@ -4917,11 +5825,12 @@ static id<MTLDevice> ui_default_device(void) {
             if (!only.isHeadless && !only.isRemovable) return only;
         }
     }
+#endif
     return MTLCreateSystemDefaultDevice();
 }
 
 // Gives the next drawables of the layer the format for wide color, or the usual one. sRGB is tagged as such in both,
-// consistently with srgb_to_lin, the window's own background, and uploaded sRGB images, so WindowServer
+// consistently with srgb_to_lin, the window's own background, uploaded sRGB images and Linux wgpu, so WindowServer
 // performs the exact transform to the gamut of the display.
 static void layer_widen(CAMetalLayer *layer, bool wide) {
     MTLPixelFormat format = wide ? UI_WIDE_FORMAT : UI_TARGET_FORMAT;
@@ -4952,8 +5861,17 @@ UiMetal *ui_metal_create(void *ca_metal_layer_or_null, uint32_t width_pt, uint32
     atomic_init(&m->icon_atlas_full, false);
     atomic_init(&m->icon_shutdown, false);
     atomic_init(&m->has_icon_ready_cb, false);
+    atomic_init(&m->shader_shutdown, false);
     if (pthread_mutex_init(&m->icon_mu, NULL) != 0) { free(m); return NULL; }
+    if (pthread_mutex_init(&m->post_pass_mu, NULL) != 0) { pthread_mutex_destroy(&m->icon_mu); free(m); return NULL; }
+    if (pthread_mutex_init(&m->pso_mu, NULL) != 0) {
+        pthread_mutex_destroy(&m->post_pass_mu);
+        pthread_mutex_destroy(&m->icon_mu);
+        free(m);
+        return NULL;
+    }
     m->icon_mu_init = true;
+    m->pso_mu_init = true;
 
     m->device = ui_default_device();
     if (!m->device) { ui_metal_destroy(m); return NULL; }
@@ -4985,6 +5903,7 @@ UiMetal *ui_metal_create(void *ca_metal_layer_or_null, uint32_t width_pt, uint32
     } else if (ca_metal_layer_or_null) {
         m->layer = (__bridge CAMetalLayer *)ca_metal_layer_or_null;
         m->layer.device = m->device;
+        // Framebuffer-only until a frame first has glass, whose blur reads the drawable.
         m->layer.framebufferOnly = YES;
         m->layer.opaque = NO;
         layer_widen(m->layer, false);
@@ -5019,48 +5938,50 @@ void ui_metal_resize(UiMetal *m, uint32_t width_pt, uint32_t height_pt, float sc
     atomic_store(&m->offscreen_fresh, false);
     m->last_frame.valid = false;
     m->offscreen_tex = nil;
+    glass_release(m);
     if (!m->headless) {
         if (m->layer) {
             m->layer.contentsScale = m->scale;
             m->layer.drawableSize = CGSizeMake(width_pt * m->scale, height_pt * m->scale);
-        }
-        if (m->overlay_layer) {
-            m->overlay_layer.contentsScale = m->scale;
-            m->overlay_layer.drawableSize = CGSizeMake(width_pt * m->scale, height_pt * m->scale);
         }
     }
 }
 
 #include "pictures_mac.inc"
 #include "uploads_mac.inc"
-#include "overlay_mac.inc"
+#include "glass_mac.inc"
 
-// The texture image id `img` names: an uploaded image, or IMAGE_PICTURE and a picture.
+// The texture image id `img` names: an uploaded image, or IMAGE_EXTERNAL and a bound external slot.
 static id<MTLTexture> image_texture(UiMetal *m, uint32_t img, uint32_t *texels) {
     *texels = 0u;
-    if ((img & UI_IMAGE_PICTURE) != 0u) {
+    if ((img & (UI_IMAGE_EXTERNAL | UI_IMAGE_PICTURE)) == UI_IMAGE_PICTURE) {
         return picture_texture(m, img & ~UI_IMAGE_PICTURE, texels);
+    }
+    if ((img & UI_IMAGE_EXTERNAL) != 0u) {
+        uint32_t slot = img & ~UI_IMAGE_EXTERNAL;
+        if (slot < 1 || slot > UI_MAX_EXTERNAL) return nil;
+        *texels = m->ext_texels[slot - 1];
+        return m->externals[slot - 1];
     }
     return (img >= 1 && img <= MAX_IMAGES) ? m->images[img - 1] : nil;
 }
 
-// Whether the frame has colors that only a wide target can show, with what its images are now.
-static bool frame_is_wide(UiMetal *m, const UiLastFrame *f) {
-    // The surfaces of a window with native panes have 8 bits a color.
-    if (m->layer_contents) return false;
-    if (f->has_p3_icons) return true;
+// Whether the frame has colors that only a wide target can show, with what its images are now. The pipelines of a post
+// pass are made for the usual one.
+static bool frame_is_wide(UiMetal *m, const UiLastFrame *f, bool post_pass_on) {
+    if (post_pass_on || f->has_p3_icons) return !post_pass_on;
     const ImageInst *insts = m->slots[f->ri].images.items;
     uint32_t count = f->base_i_count + f->ov_i_count;
     for (uint32_t i = 0u; i < count; i++) {
         if (i > 0u && insts[i].image == insts[i - 1u].image) continue;
         uint32_t texels = 0u;
-        if (image_texture(m, insts[i].image, &texels) && (texels & TEXELS_P3) != 0u) return true;
+        if (image_texture(m, insts[i].image, &texels) && (texels & (TEXELS_P3 | TEXELS_TARGET)) != 0u) return true;
     }
     return false;
 }
 
 // Draws `count` image instances from `first` in `buf`, one draw per run of instances naming the
-// same image; an instance whose image is not uploaded draws nothing.
+// same image; an instance whose image is not uploaded, or whose external slot is unbound, draws nothing.
 static void draw_images(UiMetal *m, id<MTLRenderPipelineState> image_pso, id<MTLRenderCommandEncoder> enc, id<MTLBuffer> buf, const ImageInst *insts, uint32_t first, uint32_t count, id<MTLBuffer> clips_buf, const FrameUniforms *u) {
     if (count == 0) return;
     [enc setRenderPipelineState:image_pso];
@@ -5126,19 +6047,19 @@ uint64_t ui_metal_render(
     const uint8_t *text_bytes, uint64_t text_len,
     const StrokeInst *strokes, uint32_t stroke_count,
     const ImageInst *images, uint32_t image_count,
-    bool sync_transaction,
-    float sidebar_w_pt
+    bool sync_transaction
 ) {
     return ui_metal_render_frame(
         m, quads, quad_count, NULL, 0, NULL, 0, runs, run_count, text_bytes, text_len,
         strokes, stroke_count, images, image_count, NULL, 0,
-        sidebar_w_pt, sync_transaction ? UI_METAL_FRAME_SYNC : 0u
+        sync_transaction ? UI_METAL_FRAME_SYNC : 0u
     );
 }
 
 static void draw_icons_range(
     UiMetal *m,
     id<MTLRenderPipelineState> icon_pso,
+    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
@@ -5152,13 +6073,22 @@ static void draw_icons_range(
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentTexture:m->icon_atlas_tex atIndex:0];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:count baseInstance:start]; ui_probe_draw();
+    const GlyphInst *icons = m->slots[ri].icons.items;
+    bool bound = false;
+    for (uint32_t end = start + count, next; start < end; start = next) {
+        bool less = less_pso && takes_light(&icons[start], SYMBOL_VIBRANT);
+        for (next = start + 1u; next < end && less == (less_pso && takes_light(&icons[next], SYMBOL_VIBRANT));) next++;
+        if (less != bound) [enc setRenderPipelineState:less ? less_pso : icon_pso];
+        bound = less;
+        [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:6 instanceCount:next - start baseInstance:start]; ui_probe_draw();
+    }
 }
 
 static void draw_glyphs_range(
     UiMetal *m,
     id<MTLRenderPipelineState> glyph_pso,
     id<MTLRenderPipelineState> color_glyph_pso,
+    id<MTLRenderPipelineState> less_pso,
     id<MTLRenderCommandEncoder> enc,
     uint32_t ri,
     uint32_t start,
@@ -5170,15 +6100,18 @@ static void draw_glyphs_range(
     [enc setVertexBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBytes:u length:sizeof(*u) atIndex:1];
     [enc setFragmentBuffer:m->slots[ri].clips.buffer offset:0 atIndex:2];
-    draw_glyphs(m, glyph_pso, color_glyph_pso, enc, ri, start, count);
+    draw_glyphs(m, glyph_pso, color_glyph_pso, less_pso, enc, ri, start, count);
 }
 
-static void draw_layer(
+// Returns the encoder that the next layer goes on with, which is another one after glass, or nil.
+static id<MTLRenderCommandEncoder> draw_layer(
     UiMetal *m,
     id<MTLRenderCommandEncoder> enc,
+    const GlassPass *glass,
     uint32_t ri,
     const FrameUniforms *u,
     const UiMetalPipelines *psos,
+    const UiMaterialPipelines *mats,
     uint32_t q_start, uint32_t q_count,
     uint32_t t_start, uint32_t t_count,
     uint32_t i_start, uint32_t i_count,
@@ -5195,13 +6128,16 @@ static void draw_layer(
     const ImageInst *idst = slot->images.items;
     const StrokeInst *sdst = slot->strokes.items;
     if (max_band == 0u) {
-        draw_quads_range(enc, slot->quads.buffer, slot->clips.buffer, u, psos->state[PIPE_QUAD], q_start, q_count);
+        GlassUnder under = { q_start, t_start, i_start, s_start, ic_start, g_start };
+        enc = glass_draw(m, enc, glass, q_start, q_start + q_count, under);
+        if (!enc) return nil;
+        draw_quads_range(enc, qdst, slot->quads.buffer, slot->clips.buffer, u, psos->state[PIPE_QUAD], mats, q_start, q_count);
         draw_tris(m, psos->state[PIPE_TRI], enc, ri, t_start, t_count, u);
         draw_images(m, psos->state[PIPE_IMAGE], enc, slot->images.buffer, idst, i_start, i_count, slot->clips.buffer, u);
         draw_strokes(m, psos->state[PIPE_STROKE], enc, ri, s_start, s_count, u);
-        draw_icons_range(m, psos->state[PIPE_ICON], enc, ri, ic_start, ic_count, u);
-        draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], enc, ri, g_start, g_count, u);
-        return;
+        draw_icons_range(m, psos->state[PIPE_ICON], psos->state[PIPE_ICON_LESS], enc, ri, ic_start, ic_count, u);
+        draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], psos->state[PIPE_GLYPH_LESS], enc, ri, g_start, g_count, u);
+        return enc;
     }
     uint32_t qi = q_start, qe = q_start + q_count;
     uint32_t ti = t_start, te = t_start + t_count;
@@ -5211,7 +6147,10 @@ static void draw_layer(
         if (qi < qe) {
             uint32_t q_end = ui_quad_band_end(qdst, qi, qe, b);
             if (q_end > qi) {
-                draw_quads_range(enc, slot->quads.buffer, slot->clips.buffer, u, psos->state[PIPE_QUAD], qi, q_end - qi);
+                GlassUnder under = { qi, ti, ii, si, bands->icons.start[b], bands->glyphs.start[b] };
+                enc = glass_draw(m, enc, glass, qi, q_end, under);
+                if (!enc) return nil;
+                draw_quads_range(enc, qdst, slot->quads.buffer, slot->clips.buffer, u, psos->state[PIPE_QUAD], mats, qi, q_end - qi);
                 qi = q_end;
             }
         }
@@ -5237,18 +6176,25 @@ static void draw_layer(
             }
         }
         if (bands->icons.count[b] > 0u) {
-            draw_icons_range(m, psos->state[PIPE_ICON], enc, ri, bands->icons.start[b], bands->icons.count[b], u);
+            draw_icons_range(m, psos->state[PIPE_ICON], psos->state[PIPE_ICON_LESS], enc, ri, bands->icons.start[b], bands->icons.count[b], u);
         }
         if (bands->glyphs.count[b] > 0u) {
-            draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
+            draw_glyphs_range(m, psos->state[PIPE_GLYPH], psos->state[PIPE_GLYPH_COLOR], psos->state[PIPE_GLYPH_LESS], enc, ri, bands->glyphs.start[b], bands->glyphs.count[b], u);
         }
     }
+    return enc;
 }
 
-// Bind the active render-target pixel dimensions for frag_pt, since live CAMetalLayer
-// drawableSize can differ by 1-2 px from round(viewport_pt * scale) under sync_metal_scale.
-static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture> tex) {
+// Bind the active render-target pixel dimensions for frag_pt (fragment buffer 4) and the
+// per-axis glyph_vs projection extent (vertex buffer 4).
+static inline void bind_target_px(id<MTLRenderCommandEncoder> enc, id<MTLTexture> tex,
+                                  const FrameUniforms *u) {
     float px[2] = { (float)(tex ? tex.width : 1u), (float)(tex ? tex.height : 1u) };
+    float proj_px[2] = {
+        u ? glyph_proj_dim(px[0], u->viewport_pt[0], u->scale) : px[0],
+        u ? glyph_proj_dim(px[1], u->viewport_pt[1], u->scale) : px[1],
+    };
+    [enc setVertexBytes:proj_px length:sizeof(proj_px) atIndex:4];
     [enc setFragmentBytes:px length:sizeof(px) atIndex:4];
 }
 
@@ -5256,33 +6202,37 @@ static bool encode_passes(
     UiMetal *m,
     id<MTLCommandBuffer> cb,
     id<MTLTexture> target_tex,
-    id<MTLTexture> overlay_tex,
-    bool skip_overlay,
-    const UiLastFrame *f
+    const UiLastFrame *f,
+    bool post_pass_on
 ) {
     uint32_t ri = f->ri;
     if (!target_tex) return false;
     FrameUniforms u = f->uniforms;
 
     UiMetalPipelines psos = {0};
+    UiMaterialPipelines mats = {0};
     bool wide = target_tex.pixelFormat == UI_WIDE_FORMAT;
-    bool split_overlay = overlay_tex != nil;
     if (!frame_pipelines(m, f, wide, &psos)) return false;
+    if (m->pso_mu_init) {
+        pthread_mutex_lock(&m->pso_mu);
+        mats = m->materials;
+        pthread_mutex_unlock(&m->pso_mu);
+        if (wide) for (uint32_t i = 0; i < UI_MAX_MATERIALS; i++) mats.state[i] = mats.wide[i];
+    }
 
     MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
     rpd.colorAttachments[0].texture = target_tex;
     rpd.colorAttachments[0].loadAction = MTLLoadActionClear;
     rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-    // A sidebar's material lies under this. The view behind the layer has the color for the rest (set_content_color).
-    bool over_panes = m->layer_contents && target_tex != m->offscreen_tex;
-    rpd.colorAttachments[0].clearColor = over_panes ? MTLClearColorMake(0.0, 0.0, 0.0, 0.0) : m->clear;
+    rpd.colorAttachments[0].clearColor = m->clear;
 
     id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rpd];
     if (!enc) return false;
-    bind_target_px(enc, target_tex);
+    bind_target_px(enc, target_tex, &u);
+    GlassPass glass = { cb, target_tex, f, &psos, &u };
 
-    draw_layer(
-        m, enc, ri, &u, &psos,
+    enc = draw_layer(
+        m, enc, &glass, ri, &u, &psos, &mats,
         0u, f->base_q_end,
         0u, f->base_t_count,
         0u, f->base_i_count,
@@ -5291,32 +6241,34 @@ static bool encode_passes(
         0u, f->base_g_count,
         f->base_max_band, f->base_band_mask, &m->slots[ri].base_bands
     );
-    if (split_overlay) {
-        [enc endEncoding];
-        enc = nil;
-        MTLRenderPassDescriptor *orpd = [MTLRenderPassDescriptor renderPassDescriptor];
-        orpd.colorAttachments[0].texture = overlay_tex;
-        orpd.colorAttachments[0].loadAction = MTLLoadActionClear;
-        orpd.colorAttachments[0].storeAction = MTLStoreActionStore;
-        orpd.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-        enc = [cb renderCommandEncoderWithDescriptor:orpd];
-        if (!enc) return false;
-        bind_target_px(enc, overlay_tex);
-    }
-    if (!skip_overlay) {
-        draw_layer(
-            m, enc, ri, &u, &psos,
-            f->ov_q_start, f->ov_q_count,
-            f->base_t_count, f->ov_t_count,
-            f->base_i_count, f->ov_i_count,
-            f->ov_s_start, f->ov_s_count,
-            f->ov_ic_start, f->ov_ic_count,
-            f->ov_g_start, f->ov_g_count,
-            f->ov_max_band, f->ov_band_mask, &m->slots[ri].ov_bands
-        );
-    }
+    if (!enc) return false;
+    enc = draw_layer(
+        m, enc, &glass, ri, &u, &psos, &mats,
+        f->ov_q_start, f->ov_q_count,
+        f->base_t_count, f->ov_t_count,
+        f->base_i_count, f->ov_i_count,
+        f->ov_s_start, f->ov_s_count,
+        f->ov_ic_start, f->ov_ic_count,
+        f->ov_g_start, f->ov_g_count,
+        f->ov_max_band, f->ov_band_mask, &m->slots[ri].ov_bands
+    );
+    if (!enc) return false;
     [enc endEncoding];
 
+    pthread_mutex_lock(&m->post_pass_mu);
+    if (post_pass_on && m->post_pass_fn && target_tex) {
+        m->post_pass_fn(
+            m->post_pass_ctx,
+            (__bridge void *)m->device,
+            (__bridge void *)cb,
+            (__bridge void *)target_tex,
+            m->width_pt,
+            m->height_pt,
+            m->scale
+        );
+    }
+    pthread_mutex_unlock(&m->post_pass_mu);
+#if !TARGET_OS_IOS
     if (target_tex == m->offscreen_tex && !m->device.hasUnifiedMemory) {
         id<MTLBlitCommandEncoder> sblit = [cb blitCommandEncoder];
         if (sblit) {
@@ -5327,7 +6279,27 @@ static bool encode_passes(
             [sblit endEncoding];
         }
     }
+#endif
     return true;
+}
+
+static bool encode_frame_passes(UiMetal *m, id<MTLCommandBuffer> cb, id<MTLTexture> target, const UiLastFrame *f, bool post_pass_on) {
+    if (encode_passes(m, cb, target, f, post_pass_on)) return true;
+    // What it noted as blurred never will be.
+    glass_forget(m);
+    return false;
+}
+
+// Zero selects the latest submission. A reused slot is proof its previous
+// ticket finished: a group is never entered until the prior leave.
+uint64_t ui_metal_gpu_fence(UiMetal *m, uint64_t ticket) {
+    if (!m) return 0;
+    if (!ticket) ticket = m->gpu_serial;
+    for (uint32_t i = 0; i < RING_COUNT; i++) {
+        if (m->gpu_ticket[i] == ticket)
+            return dispatch_group_wait(m->gpu_done[i], DISPATCH_TIME_NOW) == 0 ? 0 : ticket;
+    }
+    return 0;
 }
 
 static inline uint64_t atlas_reset_remaining_ns(const UiMetal *m) {
@@ -5494,6 +6466,7 @@ static void recover_icon_grow_drain_timeout(UiMetal *m, uint32_t async_fail, boo
 // Only after taking an in-flight permit. A failed encode keeps the slot free;
 // pending blits still mark the atlas for reset before its next use.
 static uint64_t drop_frame(UiMetal *m) {
+    glass_forget(m);
     if (m->pictures_drew) pictures_forget(m, false);
     if (m->icon_atlas_prev) {
         m->last_frame.valid = false;
@@ -5519,10 +6492,7 @@ static uint32_t consume_async_failures(UiMetal *m) {
         m->last_frame.valid = false;
         atomic_store(&m->offscreen_fresh, false);
     }
-    if ((failed & UI_ASYNC_FAIL_OVERLAY_CLEAR) != 0u && m->overlay_layer) {
-        m->overlay_dirty = true;
-        m->overlay_shown = 0u;
-    }
+    if ((failed & UI_ASYNC_FAIL_GLASS) != 0u) glass_forget(m);
     if ((failed & UI_ASYNC_FAIL_PICTURES) != 0u) pictures_forget(m, true);
     if ((failed & UI_ASYNC_FAIL_ATLAS_CLEAR) != 0u) {
         atomic_fetch_or_explicit(&m->atlas_reset_bits, ATLAS_RESET_OTHER, memory_order_release);
@@ -5539,7 +6509,6 @@ static void reset_icon_atlas_idle(UiMetal *m) {
     memset(m->icon_map, 0, sizeof(m->icon_map));
     memset(m->icon_key_hashes, 0, sizeof(m->icon_key_hashes));
     m->icon_shelf_x = 2; m->icon_shelf_y = 2; m->icon_shelf_h = 0;
-    m->overlay_shown = 0u;
     clear_icon_atlas(m);
     m->icon_upload_n = 0;
     m->icon_stage_used = 0;
@@ -5563,6 +6532,11 @@ void ui_metal_test_reset_icon_atlas_idle(UiMetal *m) {
 }
 #endif
 
+static bool replay_frame(UiMetal *m);
+static bool frame_is_wide(UiMetal *m, const UiLastFrame *f, bool post_pass_on);
+#include "share_mac.inc"
+#include "caret_mac.inc"
+
 // The host only borrows the input slices. Every submitted instance belongs
 // to this frame's ring slot.
 uint64_t ui_metal_render_frame(
@@ -5575,7 +6549,6 @@ uint64_t ui_metal_render_frame(
     const StrokeInst *strokes, uint32_t stroke_count,
     const ImageInst *images, uint32_t image_count,
     const ClipRect *clips, uint32_t clip_count,
-    float sidebar_w_pt,
     uint32_t flags
 ) {
     bool sync_transaction = (flags & UI_METAL_FRAME_SYNC) != 0u;
@@ -5595,7 +6568,7 @@ uint64_t ui_metal_render_frame(
             t_tr0 = now_ns(m);
             memset(&m->trace.cur, 0, sizeof(m->trace.cur));
         }
-        // Recover from any failed async icon-atlas growth or overlay clear before taking a permit,
+        // Recover from any failed async icon-atlas growth before taking a permit,
         // so resetting an unpopulated atlas can drain all RING_COUNT permits without deadlocking.
         uint32_t async_fail = consume_async_failures(m);
         // Icons or glyphs staged by a frame that never committed name unwritten atlas texels: start over.
@@ -5677,14 +6650,13 @@ uint64_t ui_metal_render_frame(
         // fourth frame onto a slot the GPU was still reading.
         uint32_t ri = m->ring_ix;
         InstanceSlot *slot = &m->slots[ri];
-        bool sidebar = use_offscreen && isfinite(sidebar_w_pt) && sidebar_w_pt > 0.0f;
         uint32_t sn = strokes ? stroke_count : 0u;
         uint32_t fb_cn = clips ? MIN(clip_count, MAX_CLIPS) : 0u;
         // Each shaped run appends at most one clip. Even unclipped strokes
         // and triangles require a bound clip buffer for their fragment shader.
         uint64_t clip_slots = (uint64_t)fb_cn + icon_count + run_count;
-        if (!clip_slots && (quad_count || sidebar || image_count || tri_count || sn)) clip_slots = 1;
-        if (!reserve_instances(m, &slot->quads, (uint64_t)quad_count + sidebar, sizeof(QuadInst), 1024) ||
+        if (!clip_slots && (quad_count || image_count || tri_count || sn)) clip_slots = 1;
+        if (!reserve_instances(m, &slot->quads, quad_count, sizeof(QuadInst), 1024) ||
             !reserve_instances(m, &slot->tris, tri_count, sizeof(TriInst), 256) ||
             !reserve_instances(m, &slot->icons, icon_count, sizeof(GlyphInst), 64) ||
             !reserve_instances(m, &slot->clips, MIN(clip_slots, MAX_CLIPS), sizeof(ClipRect), 64) ||
@@ -5711,6 +6683,7 @@ uint64_t ui_metal_render_frame(
         m->glyph_stage_short = false;
         m->glyph_budget_short = false;
         m->frame_saw_color_glyph = false;
+        m->frame_saw_less_ink = false;
         m->frame_saw_p3 = false;
         m->glyph_raster_n = 0u;
         m->glyph_raster_ns = 0uLL;
@@ -5731,17 +6704,6 @@ uint64_t ui_metal_render_frame(
         StrokeInst *sdst = slot->strokes.items;
         ImageInst *idst = slot->images.items;
         uint32_t qn = 0;
-        if (sidebar) {
-            // In headless offscreen PNG mode, emulate dark frosted NSVisualEffectView behind sidebar.
-            QuadInst bg;
-            memset(&bg, 0, sizeof(bg));
-            bg.rect[0] = 0.0f; bg.rect[1] = 0.0f; bg.rect[2] = sidebar_w_pt; bg.rect[3] = (float)m->height_pt;
-            bg.fill[0] = (_Float16)srgb_to_lin(24);
-            bg.fill[1] = (_Float16)srgb_to_lin(24);
-            bg.fill[2] = (_Float16)srgb_to_lin(26);
-            bg.fill[3] = (_Float16)1.0f;
-            qdst[qn++] = bg;
-        }
         // Partition quads into band-ordered base window and modal overlay.
         uint32_t part_base_q = 0u, base_q_max_band = 0u, ov_q_count = 0u, ov_q_max_band = 0u;
         uint32_t base_q_mask[UI_BAND_MASK_WORDS];
@@ -5755,24 +6717,32 @@ uint64_t ui_metal_render_frame(
         uint32_t ov_q_start = base_q_end;
         qn = ov_q_start + ov_q_count;
 
-        // A window's caret has a layer of its own. In a picture it is an ordinary quad.
-        UiCaretPlan caret = { 0 };
+        uint32_t glass_n = 0u;
+        uint32_t glass_ix[MAX_GLASS];
+        for (uint32_t i = 0u; i < qn; i++) {
+            if (!is_glass_quad(&qdst[i])) continue;
+            if (glass_n < MAX_GLASS) glass_ix[glass_n++] = i;
+            else glass_flatten(&qdst[i]);
+        }
+        // The last caret is the one that has the keyboard. A window draws it as far as it is lit just now.
         uint32_t caret_ix = UINT32_MAX;
         QuadInst caret_quad = { 0 };
-        for (uint32_t i = qn; !use_offscreen && i > 0u; i--) {
+        for (uint32_t i = qn; i > 0u && caret_ix == UINT32_MAX; i--) {
             if ((qdst[i - 1u].flags & QUAD_CARET) == 0u) continue;
-            QuadInst *q = &qdst[i - 1u];
-            bool on_overlay = i - 1u >= ov_q_start;
-            uint32_t end = on_overlay || !m->overlay_layer ? qn : base_q_end;
-            bool covered = quads_meet(qdst, i, end, clips, q->rect);
-            m->layer_contents = true;
-            if (covered) break;
             caret_ix = i - 1u;
-            caret_quad = *q;
-            caret = caret_plan(q, clips, m->scale, on_overlay && m->overlay_layer);
-            q->fill = (blood_f16x4){ 0, 0, 0, 0 };
-            break;
+            caret_quad = qdst[caret_ix];
         }
+        if (!use_offscreen) {
+            float lit = caret_frame(m, caret_ix != UINT32_MAX ? (uint32_t)caret_quad.shadow[2] : 0u);
+            if (caret_ix != UINT32_MAX) qdst[caret_ix].fill = caret_quad.fill * (_Float16)lit;
+        }
+        // Glass or a custom post-pass may read the drawable back, so ensure a shader may read it. A
+        // hook set after this check waits for the next frame, whose drawable is readable.
+        pthread_mutex_lock(&m->post_pass_mu);
+        bool post_pass_on = m->post_pass_fn != NULL;
+        pthread_mutex_unlock(&m->post_pass_mu);
+        if ((glass_n > 0u || post_pass_on) && !use_offscreen && m->layer && m->layer.framebufferOnly) m->layer.framebufferOnly = NO;
+
         // The frame's own clips take slots 0..fb_cn, the ones StrokeInst/TriInst meta[0] name; the
         // clips shaped below for IconRuns and TextRuns follow them, so neither overwrites the other.
         if (fb_cn > 0u) memcpy(cdst, clips, (size_t)fb_cn * sizeof(ClipRect));
@@ -5824,15 +6794,22 @@ uint64_t ui_metal_render_frame(
         uint32_t base_ic_mask[UI_BAND_MASK_WORDS] = { 0 };
         uint32_t ov_ic_mask[UI_BAND_MASK_WORDS] = { 0 };
         uint32_t base_ic_max_band = 0u, ov_ic_max_band = 0u;
+#if !TARGET_OS_IOS
         bool has_icon_prewarm = false;
+#endif
         if (icon_count > 0u && icons && text_bytes && m->icon_atlas_tex) {
             for (uint32_t i = 0u; i < icon_count; i++) {
                 const IconRun *ir = &icons[i];
                 uint8_t base_kind = ir->kind & (uint8_t)UI_ICON_KIND_MASK;
                 if (base_kind == UI_ICON_PREWARM) {
+#if !TARGET_OS_IOS
                     has_icon_prewarm = true;
+#endif
                     continue;
                 }
+#if TARGET_OS_IOS
+                if (base_kind == UI_ICON_FILE) continue;
+#endif
                 if (ir->byte_len == 0u || ir->rgba[3] == 0u) continue;
                 uint32_t b = ui_icon_band(ir);
                 if ((ir->kind & UI_ICON_OVERLAY) != 0u) {
@@ -5903,9 +6880,11 @@ uint64_t ui_metal_render_frame(
                 shape_icons_to_insts(m, icons, icon_count, text_bytes, text_len, false, -1, icdst, &ic_n, cdst, &cn, fb_cn, &icon_uv_size);
             }
         } else {
+#if !TARGET_OS_IOS
             if (has_icon_prewarm) {
                 shape_icons_prewarm(m, icons, icon_count, text_bytes, text_len, icdst, ic_n, &icon_uv_size);
             }
+#endif
             for (uint32_t b = ui_band_mask_next(base_band_mask, 0u); b <= UI_MAX_DRAW_BAND; b = ui_band_mask_next(base_band_mask, b + 1u)) {
                 uint32_t s = ic_n;
                 if (ui_band_mask_has(base_ic_mask, b)) {
@@ -6034,21 +7013,20 @@ uint64_t ui_metal_render_frame(
             .ov_g_count = ov_g_count,
             .has_mono_glyphs = has_mono_glyphs,
             .has_color_glyphs = has_color_glyphs,
+            .has_less_ink = m->frame_saw_less_ink,
             .has_p3_icons = m->frame_saw_p3,
+            .glass_n = glass_n,
             .caret_ix = caret_ix,
             .caret_quad = caret_quad,
             .uniforms = { { (float)m->width_pt, (float)m->height_pt }, m->scale, m->frame_ix },
         };
         if (base_max_band > 0u) memcpy(lf.base_band_mask, base_band_mask, sizeof(lf.base_band_mask));
         if (ov_max_band > 0u) memcpy(lf.ov_band_mask, ov_band_mask, sizeof(lf.ov_band_mask));
-        lf.wide = frame_is_wide(m, &lf);
+        memcpy(lf.glass_ix, glass_ix, glass_n * sizeof(glass_ix[0]));
+        lf.wide = frame_is_wide(m, &lf, post_pass_on);
         id<CAMetalDrawable> drawable = nil;
-        id<CAMetalDrawable> ov_drawable = nil;
         id<MTLTexture> target_tex = nil;
-        id<MTLTexture> overlay_tex = nil;
-        bool skip_overlay_on_base = false;
-        uint64_t overlay_look = 0u;
-        bool has_overlay = (ov_q_count | ov_t_count | ov_ic_count | ov_g_count | ov_s_count | ov_i_count) != 0u;
+        uint32_t shared_ix = 0u;
         if (use_offscreen) {
 #ifdef UI_METAL_TEST
             m->last_frame.wide = lf.wide;
@@ -6058,45 +7036,23 @@ uint64_t ui_metal_render_frame(
                 return drop_frame(m);
             }
             target_tex = m->offscreen_tex;
+        } else if (m->share) {
+            target_tex = share_next(m, lf.wide, &shared_ix);
+            if (!target_tex) {
+                if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
+                return drop_frame(m);
+            }
         } else {
             m->layer.presentsWithTransaction = sync_transaction ? YES : NO;
             layer_widen(m->layer, lf.wide);
             probe_wait = ui_probe_wait_begin();
-            // The last drawable would show through the ring's layer, so the first ring frame clears it.
-            if (!m->layer_contents || m->layer_presented) drawable = [m->layer nextDrawable];
-            if (m->layer_contents) target_tex = layer_ring_next(&m->ring, m->device, m->layer);
+            drawable = [m->layer nextDrawable];
             ui_probe_wait_end(probe_wait);
-            if (m->layer_contents ? !target_tex : !drawable) {
-                // The panes have moved already, so what they carry has to follow as soon as a surface is free.
-                if (m->layer_contents) m->immediate_wake_needed = true;
+            if (!drawable) {
                 if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_sub0, 0uLL, TRACE_PH_DRAWABLE, gn, &tf);
                 return drop_frame(m);
             }
-            if (!m->layer_contents) target_tex = drawable.texture;
-            if (m->overlay_layer) {
-                // Acquire an overlay drawable only when visible overlay primitives exist or once
-                // to clear previously drawn content so stale pixels never freeze if clipped away.
-                // Never fall back to the base layer underneath sibling NSViews when nextDrawable returns nil.
-                if (m->layer_contents && has_overlay) overlay_look = overlay_key(m, &lf, cn);
-                bool stays = overlay_stays(m, overlay_look);
-                if (!stays && (has_overlay || m->overlay_dirty)) {
-                    m->overlay_layer.presentsWithTransaction = sync_transaction ? YES : NO;
-                    uint64_t t_ov0 = tracing ? now_ns(m) : 0uLL;
-                    probe_wait = ui_probe_wait_begin();
-                    if (m->layer_contents) overlay_tex = layer_ring_next(&m->overlay_ring, m->device, m->overlay_layer);
-                    else ov_drawable = [m->overlay_layer nextDrawable];
-                    ui_probe_wait_end(probe_wait);
-                    if (tracing) tf.ph[TRACE_PH_OV_DRAWABLE] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_ov0));
-                    if (ov_drawable) overlay_tex = ov_drawable.texture;
-                    if (overlay_tex) {
-                        m->overlay_allocated = true;
-                    } else {
-                        skip_overlay_on_base = true;
-                    }
-                } else {
-                    skip_overlay_on_base = true;
-                }
-            }
+            target_tex = drawable.texture;
         }
         if (tracing) {
             t_tr_dr = now_ns(m);
@@ -6112,14 +7068,6 @@ uint64_t ui_metal_render_frame(
             return drop_frame(m);
         }
         pictures_encode(m, cb);
-        if (drawable && m->layer_contents) {
-            MTLRenderPassDescriptor *old = [MTLRenderPassDescriptor renderPassDescriptor];
-            old.colorAttachments[0].texture = drawable.texture;
-            old.colorAttachments[0].loadAction = MTLLoadActionClear;
-            old.colorAttachments[0].storeAction = MTLStoreActionStore;
-            old.colorAttachments[0].clearColor = MTLClearColorMake(0.0, 0.0, 0.0, 0.0);
-            [[cb renderCommandEncoderWithDescriptor:old] endEncoding];
-        }
         if (!upload_encode(m, cb, ri)) {
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
@@ -6130,20 +7078,18 @@ uint64_t ui_metal_render_frame(
         m->glyph_stage_dst = NULL;
         m->encode_ri = ri;
         m->encode_pending = true;
-        if (!encode_passes(m, cb, target_tex, overlay_tex, skip_overlay_on_base, &lf)) {
+        if (!encode_frame_passes(m, cb, target_tex, &lf, post_pass_on)) {
             m->encode_pending = false;
             if (tracing) trace_finish_drop(m, use_offscreen, sync_transaction, t_tr0, t_tr_dr, 0uLL, TRACE_PH_ENCODE, gn, &tf);
             return drop_frame(m);
         }
-        UiMetalPipelines caret_psos = {0};
-        if (caret.on && (!frame_pipelines(m, &lf, false, &caret_psos)
-            || !caret_encode(&m->caret, &caret, cb, caret_psos.state[PIPE_QUAD], m->layer, m->scale))) caret.on = false;
         // Holding an inflight permit guarantees one unused group. Don't
         // assume callbacks arrive in ring order, even on a single queue.
         dispatch_group_t gpu_done = nil;
         for (uint32_t i = 0; i < RING_COUNT; i++) {
             if (dispatch_group_wait(m->gpu_done[i], DISPATCH_TIME_NOW) != 0) continue;
             gpu_done = m->gpu_done[i];
+            m->gpu_ticket[i] = ++m->gpu_serial;
             dispatch_group_enter(gpu_done);
             break;
         }
@@ -6169,9 +7115,11 @@ uint64_t ui_metal_render_frame(
         } else {
             release_idle_buffer(&m->glyph_stage[ri], slot_idle);
         }
+        if (glass_n > 0u) m->glass_idle_frames = 0u;
+        else if (m->glass[0].tex && ++m->glass_idle_frames > IDLE_RELEASE_FRAMES) glass_release(m);
         uint32_t cb_flags = 0u;
         if (m->icon_atlas_prev) cb_flags |= UI_ASYNC_FAIL_ICON_GROW;
-        if (overlay_tex) cb_flags |= UI_ASYNC_FAIL_OVERLAY_CLEAR;
+        if (glass_n) cb_flags |= UI_ASYNC_FAIL_GLASS;
         if (m->pictures_drew) cb_flags |= UI_ASYNC_FAIL_PICTURES;
         m->pictures_drew = false;
         if (atlas_cleared || color_atlas_cleared) {
@@ -6210,43 +7158,24 @@ uint64_t ui_metal_render_frame(
 
         if (!use_offscreen) {
             release_windowed_offscreen(m, false);
-            // The ring hands its texture to the layer itself, and nothing reports when that is shown.
-            ui_probe_frame(cb, m->layer_contents ? nil : drawable);
-            if (m->layer_contents) {
+            ui_probe_frame(cb, drawable);
+            if (m->share) {
+                share_present(m, cb, shared_ix);
                 [cb commit];
-                uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;
-                [cb waitUntilScheduled];
-                if (tracing) tf.ph[TRACE_PH_SCHED] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_sc0));
-                layer_ring_show(&m->ring, m->layer);
-                if (overlay_tex) layer_ring_show(&m->overlay_ring, m->overlay_layer);
-                CALayer *under = caret.overlay ? m->overlay_ring.layer : m->ring.layer;
-                m->caret_beat = caret.beat;
-                if (caret.on && under) caret_show(&m->caret, &caret, under, m->layer.contentsScale);
-                else caret_hide(&m->caret);
-                if (drawable) { [drawable present]; m->layer_presented = false; }
-                // A synced frame is flushed by the shell or by AppKit's resize.
-                if (!sync_transaction) [CATransaction flush];
             } else if (sync_transaction) {
                 [cb commit];
                 uint64_t t_sc0 = tracing ? now_ns(m) : 0uLL;
                 [cb waitUntilScheduled];
                 if (tracing) tf.ph[TRACE_PH_SCHED] = trace_ns_to_us(trace_ns_diff(now_ns(m), t_sc0));
                 [drawable present];
-                if (ov_drawable) [ov_drawable present];
             } else {
                 [cb presentDrawable:drawable];
-                if (ov_drawable) [cb presentDrawable:ov_drawable];
                 [cb commit];
             }
         } else {
             if (m->headless) ui_probe_frame(cb, nil);
             [cb commit];
         }
-        if (overlay_tex) {
-            m->overlay_dirty = has_overlay;
-            m->overlay_shown = overlay_look;
-        }
-        if (!use_offscreen && !m->layer_contents) m->layer_presented = true;
         m->ring_ix = (ri + 1) % RING_COUNT;
         uint64_t t_sub1 = now_ns(m);
         if (tracing) tf.ph[TRACE_PH_ENCODE] = trace_ns_to_us(trace_ns_diff(t_sub1, t_tr_dr));
@@ -6309,7 +7238,7 @@ uint64_t ui_metal_dropped_quads(UiMetal *m) { return m ? m->dropped_quads : 0; }
 // Let ImageIO choose its usual filters for images and shaded surfaces.
 static bool flat_ui_frame(const UiMetal *m) {
     const UiLastFrame *f = &m->last_frame;
-    if (!f->valid || f->base_i_count || f->ov_i_count || f->base_ic_count || f->ov_ic_count || f->has_color_glyphs) return false;
+    if (!f->valid || f->base_i_count || f->ov_i_count || f->base_ic_count || f->ov_ic_count || f->has_color_glyphs || f->glass_n) return false;
     const QuadInst *quads = m->slots[f->ri].quads.items;
     for (uint32_t i = 0; i < f->base_q_end + f->ov_q_count; i++) {
         if (quads[i].kind != 0 || quads[i].shadow[3] > 0) return false;
@@ -6357,7 +7286,9 @@ bool ui_metal_save_png(UiMetal *m, const char *path) {
             prov, NULL, false, kCGRenderingIntentDefault
         ) : NULL;
         CFStringRef png_uti = CFSTR("public.png");
-        png_uti = (__bridge CFStringRef)UTTypePNG.identifier;
+        if (@available(macOS 11.0, *)) {
+            png_uti = (__bridge CFStringRef)UTTypePNG.identifier;
+        }
         CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8 *)path, (CFIndex)strlen(path), false);
         CGImageDestinationRef dst = url ? CGImageDestinationCreateWithURL(url, png_uti, 1, NULL) : NULL;
         bool ok = false;
@@ -6408,13 +7339,16 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
     @autoreleasepool {
         if (m->last_frame.valid && ensure_offscreen_texture(m)) {
             id<MTLCommandBuffer> cb = [m->queue commandBuffer];
+            pthread_mutex_lock(&m->post_pass_mu);
+            bool post_on = m->post_pass_fn != NULL;
+            pthread_mutex_unlock(&m->post_pass_mu);
             m->encode_ri = RING_COUNT;
             m->replay_pending = true;
             if (m->last_frame.caret_ix != UINT32_MAX) {
                 QuadInst *quads = m->slots[m->last_frame.ri].quads.items;
                 quads[m->last_frame.caret_ix] = m->last_frame.caret_quad;
             }
-            if (cb && encode_passes(m, cb, m->offscreen_tex, nil, false, &m->last_frame)) {
+            if (cb && encode_frame_passes(m, cb, m->offscreen_tex, &m->last_frame, post_on)) {
                 // Hand one permit to cb's completion handler so if it times out, the ring slot stays
                 // accounted for until the GPU finishes; ui_metal_render_frame already advanced ring_ix.
                 dispatch_semaphore_t sem = m->inflight;
@@ -6443,6 +7377,7 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
                 }
                 if (!completed) {
                     clear_image_ring(m);
+                    glass_forget(m);
                 }
                 atomic_store(&m->offscreen_fresh, completed);
             }
@@ -6455,6 +7390,17 @@ static bool ensure_offscreen_rendered(UiMetal *m) {
     if (!fresh) release_windowed_offscreen(m, false);
     if (!m->headless && atlas_reset) wake_for_icon_atlas_reset(m);
     return fresh;
+}
+
+bool ui_metal_screenshot(UiMetal *m, const char *path) {
+    if (!m || !path || !path[0]) return false;
+    if (!ensure_offscreen_rendered(m)) {
+        release_windowed_offscreen(m, false);
+        return false;
+    }
+    bool ok = ui_metal_save_png(m, path);
+    release_windowed_offscreen(m, true);
+    return ok;
 }
 
 uint64_t ui_metal_read_pixels(UiMetal *m, uint8_t *dst, uint64_t dst_cap) {
@@ -6490,7 +7436,19 @@ uint64_t ui_metal_read_pixels(UiMetal *m, uint8_t *dst, uint64_t dst_cap) {
 
 void ui_metal_destroy(UiMetal *m) {
     if (!m) return;
+    ui_metal_set_post_pass(m, NULL, NULL);
+    caret_stop(&m->caret);
     atomic_store_explicit(&m->icon_shutdown, true, memory_order_release);
+    atomic_store(&m->shader_shutdown, true);
+    if (m->pso_mu_init) {
+        pthread_mutex_lock(&m->pso_mu);
+        m->shader_ready_cb = NULL;
+        m->shader_ready_ctx = NULL;
+        dispatch_queue_t rq = m->shader_reload_q;
+        m->shader_reload_q = nil;
+        pthread_mutex_unlock(&m->pso_mu);
+        if (rq) dispatch_sync(rq, ^{});
+    }
     dispatch_source_t wt = nil;
     dispatch_group_t wg = nil;
     dispatch_queue_t wq = nil;
@@ -6529,6 +7487,13 @@ void ui_metal_destroy(UiMetal *m) {
         trace_flush_bucket(m, 1u, false);
         trace_flush_bucket(m, m->headless ? 1u : 0u, true);
     }
+    // Every permit is back, so no frame is on the GPU and no completion handler can take the
+    // post-pass lock: only now is destroying it safe.
+    pthread_mutex_destroy(&m->post_pass_mu);
+    if (m->pso_mu_init) {
+        pthread_mutex_destroy(&m->pso_mu);
+        m->pso_mu_init = false;
+    }
     if (m->icon_mu_init) {
         pthread_mutex_lock(&m->icon_mu);
         for (uint32_t i = 0; i < m->ready_count; i++) {
@@ -6550,6 +7515,8 @@ void ui_metal_destroy(UiMetal *m) {
     for (uint32_t i = 0; i < FACE_SLOTS; i++) {
         if (m->faces[i].desc) CFRelease(m->faces[i].desc);
         m->faces[i].desc = NULL;
+        if (m->faces[i].features) CFRelease(m->faces[i].features);
+        m->faces[i].features = NULL;
     }
     for (uint32_t i = 0; i < MAX_IMAGES; i++) m->images[i] = nil;
     clear_image_ring(m);
@@ -6563,12 +7530,11 @@ void ui_metal_destroy(UiMetal *m) {
     }
     m->async_state = nil;
     m->pipelines = (UiMetalPipelines){0};
-    layer_ring_reset(&m->caret.ring);
-    layer_ring_reset(&m->ring);
-    layer_ring_reset(&m->overlay_ring);
-    m->overlay_layer = nil;
-    m->overlay_dirty = false;
-    m->overlay_allocated = false;
+    for (uint32_t i = 0; i < UI_MAX_MATERIALS; i++) m->materials.state[i] = nil;
+    m->materials.any = false;
+    glass_release(m);
+    share_destroy(m);
+    for (uint32_t i = 0; i < UI_MAX_EXTERNAL; i++) m->externals[i] = nil;
     m->layer = nil;
     m->offscreen_tex = nil;
     m->atlas_tex = nil;

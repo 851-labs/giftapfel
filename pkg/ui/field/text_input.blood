@@ -13,6 +13,8 @@ namespace ui.engine
     spots_from: u32
     spots_to: u32
     active: u32 = ui.IME_ON
+    /// `View.text_copies` was called.
+    copies: bool = false
 }
 
 /// A letter on screen: its place in the text in UTF-16 units, and where its left edge and its line
@@ -44,25 +46,6 @@ fn is_text_input<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> bool {
 @budget(max_heap_allocs: 0)
 fn text_input_stays<Msg>(w: ui.Scene<Msg>, id: ui.Id) -> bool { focused_text_input(w) is .Some(_) && current_field(w, id) is .None }
 
-/// Whether the pointer is over text that can be edited, or still selecting there.
-@budget(max_heap_allocs: 0)
-fn over_text_input<Msg>(w: ui.Scene<Msg>) -> bool {
-    if w.eph.field_view is .Some(v) && v.press is .Some(_) { return true }
-    if !w.eph.hover.is_none() && w.eph.press.is_none() {
-        for f in w.slab.v.fields { if f.id == w.eph.hover { return !f.read_only } }
-    }
-    if w.slab.v.decl.inputs.len() == 0u64 { return false }
-    let key: u64 = match w.eph.input_grip {
-        .Some(g) => g.owner.key
-        .None => match w.eph.input_hover { .Some(t) => t.owner.key, .None => 0u64 }
-    }
-    if key == 0u64 { return false }
-    for t in w.slab.v.decl.inputs {
-        if t.node.to_u64() < w.slab.v.decl.len() && w.slab.v.decl.id[t.node.to_u64()].bits == key { return true }
-    }
-    false
-}
-
 /// The text the focused editor says is selected.
 fn text_input_selection<Msg>(w: ui.Scene<Msg>) -> Option<str> {
     let .Some(t) = focused_text_input(w) else { return .None }
@@ -77,6 +60,10 @@ fn text_input_selection<Msg>(w: ui.Scene<Msg>) -> Option<str> {
 fn text_input_locked<Msg>(w: ui.Scene<Msg>) -> bool {
     focused_text_input(w) is .Some(t) && (t.active & ui.IME_READ_ONLY) != 0u32
 }
+
+/// Whether the editor with the keyboard puts what is selected on the clipboard itself.
+@budget(max_heap_allocs: 0)
+fn text_input_copies<Msg>(w: ui.Scene<Msg>) -> bool { focused_text_input(w) is .Some(t) && t.copies }
 
 /// Tells the input method where the focused editor's caret is.
 @budget(max_heap_allocs: 0)
@@ -119,6 +106,7 @@ fn text_input_key<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, repea
         return if gate is .Local { .None } else { .Some(.PasteItems { items: move items }) }
     }
     if gate is .Rejected || chord == 'x' && text_input_locked(w) { return .None }
+    if text_input_copies(w) { return .Some(.Key { key, repeat }) }
     if gate is .Wrote { return .Some(.Key { key, repeat }) }
     let .Some(text) = text_input_selection(w) else { return .None }
     w.clipboard = move text
@@ -128,12 +116,17 @@ fn text_input_key<Msg>(mut w: ui.Scene<Msg>, key: ui.KeyIn, mods: ui.Mods, repea
 
 namespace ui
 
+/// As the `epoch` of `View.text_input`: while this editor has the keyboard, macOS keeps what is typed
+/// from every other app, as for a password.
+pub const SECRET_INPUT: u32 = 0xFFFF_FFFFu32
+
 /// Tells the system about the text editor just closed: its caret `at` in the node's own points,
 /// its selection in UTF-16 units and as text. Call beside `View.on_input`, which then gets marked
 /// text as `Composing`, and Command-V as `Paste`. Change `epoch` to drop the input method's
 /// marked text after the app has taken it.
 pub fn View.text_input<Msg>(mut v: ui.View<Msg>, at: ui.Rect, sel_lo: u32, sel_hi: u32, selected: [u8], epoch: u32) {
     if v.last_closed == ui.NO_NODE || v.last_closed.to_u64() < v.msg_floor || v.last_closed.to_u64() >= v.decl.len() { return }
+    v.memo_poisoned = true
     let text_at = v.decl.bytes.len().to_u32()
     v.decl.bytes.push_bytes(selected)
     v.decl.inputs.push(ui.engine.TextInputAt { node: v.last_closed, at, sel_lo, sel_hi, epoch, text_at, text_len: selected.len.to_u32(), spots_from: v.decl.text_spots.len().to_u32(), spots_to: v.decl.text_spots.len().to_u32() })
@@ -153,6 +146,24 @@ pub fn View.text_read_only<Msg>(mut v: ui.View<Msg>) {
     let n = v.decl.inputs.len()
     if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
     v.decl.inputs[n - 1u64].active = ui.IME_ON | ui.IME_READ_ONLY
+}
+
+/// Letters are commands in the editor just given to `View.text_input`, and not text. They come past the input method,
+/// and an accent that would wait for its letter comes at once. Call it after `View.text_history` and
+/// `View.text_read_only`.
+pub fn View.text_commands<Msg>(mut v: ui.View<Msg>) {
+    let n = v.decl.inputs.len()
+    if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
+    v.decl.inputs[n - 1u64].active = v.decl.inputs[n - 1u64].active | ui.IME_COMMANDS
+}
+
+/// The editor just given to `View.text_input` gives no selected text there. It gets Copy and Cut as keys when nothing
+/// is on the clipboard yet, and answers with `Cmds.copy_text` or `Cmds.cut_text`. For an editor where the selection can be megabytes,
+/// which every frame would copy otherwise.
+pub fn View.text_copies<Msg>(mut v: ui.View<Msg>) {
+    let n = v.decl.inputs.len()
+    if n == 0u64 || v.decl.inputs[n - 1u64].node != v.last_closed { return }
+    v.decl.inputs[n - 1u64].copies = true
 }
 
 /// Adds a letter that is in sight to the editor just given to `View.text_input`, in the order of

@@ -19,14 +19,6 @@ pub struct SurfacePlacement {
     clip: ui.Rect
     visible: bool
     overlay: bool
-    /// Opacity through all ancestors, and the style's `color`, which native glass takes as its tint.
-    alpha: f32 = 1.0
-    tint: ui.Color = ui.Color.clear()
-    /// What a native control shows, in `Decl.bytes` (`native.blood`). None for a ghost, which keeps what it had.
-    words_at: u32 = 0
-    words_len: u32 = 0
-    /// Whether the node or something around it is disabled. Only native controls ask.
-    disabled: bool = false
 }
 
 /// One local-space `TriInst` attached to `node` in `Decl.tris`, with an optional local `clip`
@@ -59,8 +51,6 @@ priv fn same_placement(a: ui.engine.SurfacePlacement, b: ui.engine.SurfacePlacem
         && rect_close(a.rect, b.rect)
         && radii_close(a.radii, b.radii)
         && rect_close(a.clip, b.clip)
-        && f32_close(a.alpha, b.alpha)
-        && a.tint == b.tint
 }
 
 /// True when any `SurfacePlacement` appeared, disappeared, changed visibility/layer, or moved by
@@ -95,32 +85,12 @@ pub fn surfaces_differ(prev: [ui.engine.SurfacePlacement], curr: [ui.engine.Surf
 pub fn collect_surfaces(decl: ui.engine.Decl, mut shown: ui.engine.Shown) {
     let n = shown.presented.len()
     for sa in decl.surfaces {
-        let i = sa.node.to_u64()
-        if i >= n { continue }
-        let (at, long): (u32, u32) = if i < decl.text_at.len() { (decl.text_at[i], decl.text_len[i]) } else { (0, 0) }
-        push_surface(i, sa.slot_id, at, long, is_control(sa.slot_id) && is_barred(decl, i), mut shown)
-    }
-    // A native pane that left with `fade_exit` stays until its ghost has faded.
-    for i in shown.exiting_from.to_u64()..n {
-        let .Surface { slot } = shown.kind[i] else { continue }
-        let back = for sa in decl.surfaces { if sa.slot_id == slot { break true } } else { false }
-        if !back { push_surface(i, slot, 0, 0, false, mut shown) }
+        if sa.node.to_u64() < n { push_surface(sa.node.to_u64(), sa.slot_id, mut shown) }
     }
 }
 
-/// Whether node `i` lies in a disabled subtree.
 @budget(max_heap_allocs: 0)
-priv fn is_barred(decl: ui.engine.Decl, i: u64) -> bool {
-    for m in decl.marks {
-        let at = m.node.to_u64()
-        if at > i { return false }
-        if (m.flags & ui.DISABLED) != 0 && i < decl.end[at].to_u64() { return true }
-    }
-    false
-}
-
-@budget(max_heap_allocs: 0)
-priv fn push_surface(i: u64, slot_id: u32, words_at: u32, words_len: u32, disabled: bool, mut shown: ui.engine.Shown) {
+priv fn push_surface(i: u64, slot_id: u32, mut shown: ui.engine.Shown) {
     let rect = if finite_rect(shown.presented[i]) { shown.presented[i] } else { ui.Rect.zero() }
     let st = shown.style[i]
     let clip = safe_clip(shown.clip[i])
@@ -137,11 +107,6 @@ priv fn push_surface(i: u64, slot_id: u32, words_at: u32, words_len: u32, disabl
         clip
         visible
         overlay: st.overlay
-        alpha
-        tint: st.color ?? ui.Color.clear()
-        words_at
-        words_len
-        disabled
     })
 }
 
@@ -197,15 +162,9 @@ priv fn emit_tri_at(decl: ui.engine.Decl, ta: ui.engine.TriAt, mut cache: TriCli
         } else {
             (shown.clip[node], base_r)
         }
-        let (eff, eff_r) = if ui.engine.is_no_clip(ta.clip) {
-            (node_clip, node_r)
-        } else {
-            ui.engine.clip_rounded_to(
-                node_clip, node_r,
-                ta.clip.scaled_xy(shown.scale_at(node), shown.scale_y_at(node)).offset(at.x, at.y),
-                ui.engine.ClipCorners {},
-            )
-        }
+        let (eff, eff_r) = clip_local_scaled(
+            node_clip, node_r, ta.clip, at, shown.scale_at(node), shown.scale_at(node),
+        )
         cache.valid = true
         cache.has_slot = false
         cache.node = ta.node
@@ -214,7 +173,7 @@ priv fn emit_tri_at(decl: ui.engine.Decl, ta: ui.engine.TriAt, mut cache: TriCli
         cache.eff_r = eff_r
         cache.clip_ix = ui.engine.NO_CLIP
     }
-    let tri = ui.canvas.tri_scaled(ta.tri, shown.scale_at(node), shown.scale_y_at(node))
+    let tri = scale_tri(ta.tri, shown.scale_at(node), shown.scale_y_at(node))
     if !ui.canvas.tri_in_clip(tri, at.x, at.y, cache.eff) { return }
     let clip_ix: u32 = if cache.has_slot {
         cache.clip_ix
@@ -370,7 +329,7 @@ namespace ui
 /// when interleaving after earlier sibling nodes.
 pub fn View.tri<Msg>(mut v: ui.View<Msg>, tri: ui.engine.TriInst) {
     let .Some(node) = ui.engine.enclosing_node(v) else { return }
-    v.edited()
+    v.memo_edit(node.to_u64())
     v.decl.tris.push(ui.engine.TriAt { node, tri, clip: ui.Rect.zero() })
 }
 
@@ -381,7 +340,7 @@ pub fn View.tri<Msg>(mut v: ui.View<Msg>, tri: ui.engine.TriInst) {
 pub fn View.tris<Msg>(mut v: ui.View<Msg>, tris: [ui.engine.TriInst]) {
     if tris.len == 0u64 { return }
     let .Some(node) = ui.engine.enclosing_node(v) else { return }
-    v.edited()
+    v.memo_edit(node.to_u64())
     for i in 0..tris.len {
         v.decl.tris.push(ui.engine.TriAt { node, tri: tris[i], clip: ui.Rect.zero() })
     }
@@ -397,5 +356,5 @@ pub fn View.describe_dialog<Msg>(mut v: ui.View<Msg>) {
         value_at: 0u32
         value_len: 0u32
     })
-    v.edited()
+    v.memo_edit(node.to_u64())
 }

@@ -1,4 +1,4 @@
-/// `View.scope_id`, `View.rect`, and what a scene says of its nodes.
+/// Unit tests for `View.scope_id`, `View.rect`, and pill exemptions in `lint_layout`.
 namespace ui.scope_rect_tests
 
 @budget(max_heap_allocs: 0)
@@ -19,6 +19,14 @@ priv fn warm_rect_and_scope(mut v: ui.View<u64>, fill: ui.Color) -> ui.Id {
     scoped
 }
 
+priv fn count_rule_at(fs: Vec<ui.LayoutFinding>, want: ui.LayoutRule, node: u32) -> u64 {
+    let n: u64 = 0u64
+    for f in fs {
+        if f.rule == want && f.node == node { n += 1u64 }
+    }
+    n
+}
+
 @derive(Copy)
 priv struct RectSceneApp {}
 
@@ -36,6 +44,67 @@ priv fn rect_scene_app_draw(_s: RectSceneApp, mut v: ui.View<u64>) {
         let hairline_st = v.style(ui.Style { bg: .Some(th.border) })
         v.rect("hairline", ui.Box { style: hairline_st, w: .Fill, h: .Fixed(1.0) })
     })
+}
+
+@derive(Copy)
+priv struct DecoPillApp {}
+
+priv fn deco_pill_app_draw(_s: DecoPillApp, mut v: ui.View<u64>) {
+    let th = ui.Theme.dark()
+    let skew_pad = ui.Insets { left: 22.0, top: 4.0, right: 4.0, bottom: 4.0 }
+    let pill_st = v.style(ui.Style { bg: .Some(th.surface), corners: .Capsule, pad: skew_pad })
+    let root_st = v.style(ui.Style { pad: ui.Insets.all(12.0) })
+    v.col("root", ui.Box { style: root_st, w: .Fill, h: .Fill, gap: 8.0 }, |mut v| {
+        v.row("direct_deco_row", ui.Box { style: pill_st, w: .Hug, h: .Fixed(26.0) }, |mut v| {
+            v.decorative()
+            v.text("lbl", "SKEW", ui.StyleId.none())
+        })
+        v.button_box("direct_deco_btn", "SKEW", .Fixed(100.0), .Fixed(26.0), pill_st, 1u64)
+        v.decorative()
+        v.col("deco_wrap", ui.Box { w: .Hug, h: .Hug }, |mut v| {
+            v.decorative()
+            v.row("ancestor_deco_row", ui.Box { style: pill_st, w: .Hug, h: .Fixed(26.0) }, |mut v| {
+                v.text("lbl", "SKEW", ui.StyleId.none())
+            })
+        })
+        v.row("live_row", ui.Box { style: pill_st, w: .Hug, h: .Fixed(26.0) }, |mut v| {
+            v.text("lbl", "SKEW", ui.StyleId.none())
+        })
+        v.button_box("live_btn", "SKEW", .Fixed(100.0), .Fixed(26.0), pill_st, 2u64)
+    })
+}
+
+@derive(Copy)
+priv struct LeftRowPillApp { priv width: f32, priv left_pad: f32, priv right_pad: f32 }
+
+priv fn left_row_pill_app_draw(s: LeftRowPillApp, mut v: ui.View<u64>) {
+    let pill_st = v.style(ui.Style {
+        bg: .Some(ui.Theme.dark().surface)
+        corners: .Capsule
+        pad: ui.Insets { left: s.left_pad, top: 4.0, right: s.right_pad, bottom: 4.0 }
+        text_align: .Some(.Left)
+    })
+    v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 8.0 }) { mut v =>
+        v.button_box("button", "Sidebar navigation section", .Fixed(s.width), .Fixed(28.0), pill_st, 1)
+        v.row("container", ui.Box { style: pill_st, w: .Fixed(s.width), h: .Fixed(28.0) }) { mut v =>
+            v.text("label", "Sidebar navigation section", ui.StyleId.none())
+        }
+    }
+}
+
+priv fn left_row_pill_rule_counts(width: f32, left_pad: f32, right_pad: f32) -> (u64, u64) {
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.new<u64>(320.0, 160.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(LeftRowPillApp { width, left_pad, right_pad }, mut sh, ui.OutlineText {}, left_row_pill_app_draw)
+    let root = ui.key("root")
+    let button = w.slab.v.decl.find(root.child("button")) ?? ui.NO_NODE
+    let container = w.slab.v.decl.find(root.child("container")) ?? ui.NO_NODE
+    assert button != ui.NO_NODE && container != ui.NO_NODE
+    assert w.slab.shown.presented[button.to_u64()].w == width
+    assert w.slab.shown.presented[container.to_u64()].w == width
+    let findings = ui.lint_layout(w, ui.LayoutLintConfig {})
+    (count_rule_at(findings, .PillPadAsymmetry, button), count_rule_at(findings, .PillPadAsymmetry, container))
 }
 
 test "View.scope_id tracks root, containers, and virtual scopes without side effects" {
@@ -158,7 +227,7 @@ test "View.rect emits an empty styled leaf matching open_col/end and accepts tra
     assert v.decl.marks[0].node == 2u32 && v.decl.marks[0].decorative
 }
 
-test "View.rect steps cleanly through Scene and stays zero-alloc warm" {
+test "View.rect steps cleanly through Scene, lints clean, and stays zero-alloc warm" {
     let sh = ui.FakeShell {}
     let w = ui.Scene.new<u64>(240.0, 120.0)
     w.prefer(.Instant)
@@ -169,6 +238,8 @@ test "View.rect steps cleanly through Scene and stays zero-alloc warm" {
     assert swatch < w.slab.shown.presented.len() && hairline < w.slab.shown.presented.len()
     assert w.slab.shown.presented[swatch].w == 12.0 && w.slab.shown.presented[swatch].h == 12.0
     assert w.slab.shown.presented[hairline].h == 1.0 && w.slab.shown.presented[hairline].w > 200.0
+    let findings = ui.lint_layout(w, ui.LayoutLintConfig {})
+    assert findings.len() == 0u64
 
     let fill = ui.Theme.dark().accent
     let v = ui.View.empty<u64>(240.0, 120.0)
@@ -176,6 +247,34 @@ test "View.rect steps cleanly through Scene and stays zero-alloc warm" {
     let before = std.perf.heap_allocs()
     assert warm_rect_and_scope(mut v, fill) == ui.key("root")
     assert std.perf.heap_allocs() == before
+}
+
+test "lint_layout exempts decorative pills directly and by ancestor while flagging unmarked pills" {
+    let sh = ui.FakeShell {}
+    let w = ui.Scene.new<u64>(320.0, 240.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(DecoPillApp {}, mut sh, ui.OutlineText {}, deco_pill_app_draw)
+    let root = ui.key("root")
+    let direct_row = w.slab.v.decl.find(root.child("direct_deco_row")) ?? ui.NO_NODE
+    let direct_btn = w.slab.v.decl.find(root.child("direct_deco_btn")) ?? ui.NO_NODE
+    let anc_row = w.slab.v.decl.find(root.child("deco_wrap").child("ancestor_deco_row")) ?? ui.NO_NODE
+    let live_row = w.slab.v.decl.find(root.child("live_row")) ?? ui.NO_NODE
+    let live_btn = w.slab.v.decl.find(root.child("live_btn")) ?? ui.NO_NODE
+    assert direct_row != ui.NO_NODE && direct_btn != ui.NO_NODE && anc_row != ui.NO_NODE
+    assert live_row != ui.NO_NODE && live_btn != ui.NO_NODE
+
+    let findings = ui.lint_layout(w, ui.LayoutLintConfig {})
+    assert count_rule_at(findings, .PillPadAsymmetry, direct_row) == 0u64
+    assert count_rule_at(findings, .PillPadAsymmetry, direct_btn) == 0u64
+    assert count_rule_at(findings, .PillPadAsymmetry, anc_row) == 0u64
+    assert count_rule_at(findings, .PillPadAsymmetry, live_row) == 1u64
+    assert count_rule_at(findings, .PillPadAsymmetry, live_btn) == 1u64
+}
+
+test "lint_layout accepts left-aligned pill rows at the minimum width" {
+    assert left_row_pill_rule_counts(180.0, 10.0, 30.0) == (0, 0)
+    assert left_row_pill_rule_counts(179.0, 10.0, 30.0) == (1, 1)
+    assert left_row_pill_rule_counts(180.0, 10.0, 1.0) == (1, 1)
 }
 
 @derive(Copy)

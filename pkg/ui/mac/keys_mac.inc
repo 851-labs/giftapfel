@@ -34,6 +34,31 @@ static uint32_t chord_key(NSEvent *e) {
     return ch >= 'A' && ch <= 'Z' ? ch + 32u : ch;
 }
 
+// The letter a key types past input methods. An accent that waits for its letter stands for itself.
+static uint32_t plain_letter(NSEvent *e) {
+    uint32_t ch = first_scalar(e.characters);
+    if (ch != 0u) return ch;
+    TISInputSourceRef source = TISCopyCurrentKeyboardLayoutInputSource();
+    if (!source) return 0u;
+    CFDataRef layout = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData);
+    if (layout) {
+        NSEventModifierFlags flags = e.modifierFlags;
+        UInt32 dead = 0, state = 0;
+        if ((flags & NSEventModifierFlagShift) != 0) state |= shiftKey >> 8;
+        if ((flags & NSEventModifierFlagOption) != 0) state |= optionKey >> 8;
+        if ((flags & NSEventModifierFlagCapsLock) != 0) state |= alphaLock >> 8;
+        UniChar out[8];
+        UniCharCount n = 0;
+        (void)UCKeyTranslate((const UCKeyboardLayout *)CFDataGetBytePtr(layout), e.keyCode, kUCKeyActionDown, state,
+                             LMGetKbdType(), kUCKeyTranslateNoDeadKeysMask, &dead, 8, &n, out);
+        ch = first_scalar([NSString stringWithCharacters:out length:n]);
+    }
+    CFRelease(source);
+    return ch;
+}
+
+static bool event_is_close_key(NSEvent *e) { return chord_key(e) == 'w'; }
+
 // Keys a menu item or the system can have as a shortcut. The arrows, Home and their neighbors count as function
 // keys to AppKit, but on their own they move around in the app.
 static bool may_be_shortcut(NSEvent *e) {
@@ -61,8 +86,11 @@ static bool is_editing_chord(NSEvent *e) {
 // Offers a key to the menu bar and to the system's own shortcuts, such as Cmd+` for the next window. AppKit does
 // that on the way to the first responder, and a key nobody took arrives at our view. With other views in the
 // window only the menu bar is asked, or a web page below an overlay could take the key.
-static bool menu_takes_key(NSEvent *e, bool alone) {
+// `skip_close_key` is for a Cmd chord to a tabbed window that is not the key one: closing would take the wrong one.
+static bool menu_takes_key(NSEvent *e, bool skip_close_key, bool alone) {
     if (is_editing_chord(e)) return false;
+    bool command = (e.modifierFlags & NSEventModifierFlagCommand) != 0;
+    if (skip_close_key && command && event_is_close_key(e)) return false;
     if (!alone || ![e.window.firstResponder isKindOfClass:UiMetalView.class]) {
         return [NSApp.mainMenu performKeyEquivalent:e];
     }

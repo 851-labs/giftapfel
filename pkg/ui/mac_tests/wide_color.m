@@ -2,7 +2,7 @@
 #include "metal_mac.m"
 #include "harness.h"
 
-enum { W = 64u, H = 32u, PICTURE = 7u };
+enum { W = 64u, H = 32u, PICTURE = 7u, SLOT = 1u };
 typedef struct { float c[4]; } Texel;
 
 static NSString *g_folder;
@@ -48,7 +48,7 @@ static void draw(UiMetal *m, uint32_t image, NSString *path, const char *icon) {
     }
     ImageInst inst = { .rect = { 0, 0, 32, 32 }, .uv = { 0, 0, 1, 1 }, .tint = { 1, 1, 1, 1 }, .image = image };
     CHECK(ui_metal_render_frame(m, &page, 1u, NULL, 0u, runs, n, NULL, 0u, (const uint8_t *)text, len, NULL, 0u,
-                                &inst, image ? 1u : 0u, NULL, 0u, 0.0f, 0u) != 0u);
+                                &inst, image ? 1u : 0u, NULL, 0u, 0u) != 0u);
 }
 
 static Texel wide_at(UiMetal *m, uint32_t x, uint32_t y) {
@@ -77,16 +77,29 @@ static const uint32_t greens[16] = { 0x00FF00, 0x00FF00, 0x00FF00, 0x00FF00, 0x0
 static const float square[] = { 0,0, 16,0, 16,16, 0,16 };
 static const UiOutline outlines[] = {
     { "test.glow", { 0, 0, 16, 16 }, 0, false, "MLLLZ", square, NULL, (const uint8_t[]){ 100 }, (const uint32_t[]){ 0 },
-      (const UiOutlineFade[]){ { 0 } }, (const UiOutlineMesh[]){ { 0, 4, greens }, { 0 } } },
+      (const UiOutlineFade[]){ { 0 } }, (const UiOutlineMesh[]){ { 0, 4, greens }, { 0 } }, 0 },
     { "test.flat", { 0, 0, 16, 16 }, 0, false, "MLLLZ", square, NULL, (const uint8_t[]){ 100 }, (const uint32_t[]){ 0x00FF00 },
-      NULL, NULL },
+      NULL, NULL, 0 },
 };
+UI_OUTLINES(outlines);
+
+// A surface as an app in a pane lends it, with one color everywhere.
+static IOSurfaceRef lent(const _Float16 px[4]) {
+    IOSurfaceRef s = IOSurfaceCreate((__bridge CFDictionaryRef)@{ (id)kIOSurfaceWidth: @32, (id)kIOSurfaceHeight: @32,
+        (id)kIOSurfaceBytesPerElement: @8, (id)kIOSurfaceBytesPerRow: @(IOSurfaceAlignProperty(kIOSurfaceBytesPerRow, 256u)),
+        (id)kIOSurfacePixelFormat: @((uint32_t)kCVPixelFormatType_64RGBAHalf) });
+    IOSurfaceLock(s, 0, NULL);
+    for (size_t y = 0; y < 32u; y++) for (size_t x = 0; x < 32u; x++) {
+        memcpy((uint8_t *)IOSurfaceGetBaseAddress(s) + y * IOSurfaceGetBytesPerRow(s) + x * 8u, px, 8u);
+    }
+    IOSurfaceUnlock(s, 0, NULL);
+    return s;
+}
 
 int main(void) {
     @autoreleasepool {
         g_folder = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         CHECK([NSFileManager.defaultManager createDirectoryAtPath:g_folder withIntermediateDirectories:YES attributes:nil error:NULL]);
-        ui_add_outlines(outlines, 2);
         NSString *red = file(@"red.png", kCGColorSpaceDisplayP3, 1, 0, 0, 1), *plain = file(@"plain.png", kCGColorSpaceSRGB, 1, 0, 0, 1);
         NSString *half = file(@"half.png", kCGColorSpaceDisplayP3, 1, 0, 0, 0.5f);
         Texel p3_red = by_colorsync(1, 0, 0), p3_green = by_colorsync(0, 1, 0);
@@ -116,6 +129,18 @@ int main(void) {
         CHECK(at[0] == 0u && at[1] == 0u && at[2] == 255u && at[3] == 255u);
         CHECK(icon[0] == 0u && icon[1] == 255u && icon[2] == 0u);
 
+        // The frame of an app in a pane goes on as it is, and what is no number doesn't spread.
+        IOSurfaceRef pane = lent((_Float16[]){ (_Float16)p3_red.c[0], (_Float16)p3_red.c[1], (_Float16)p3_red.c[2], 1 });
+        CHECK(ui_metal_show_surface(m, SLOT, pane));
+        draw(m, UI_IMAGE_EXTERNAL | SLOT, nil, NULL);
+        SHOWS(wide_at(m, 16u, 16u), p3_red.c[0], p3_red.c[1], p3_red.c[2]);
+        IOSurfaceRef rogue = lent((_Float16[]){ (_Float16)NAN, (_Float16)INFINITY, 0, 1 });
+        CHECK(ui_metal_show_surface(m, SLOT, rogue));
+        draw(m, UI_IMAGE_EXTERNAL | SLOT, nil, NULL);
+        SHOWS(wide_at(m, 16u, 16u), 0.0f, 2.0f, 0.0f);
+        CHECK(ui_metal_clear_external(m, SLOT));
+        CFRelease(rogue);
+
         // A capture is sRGB, and gets the nearest color that it has.
         m->test_wide_offscreen = false;
         draw(m, 0u, red, NULL);
@@ -130,6 +155,11 @@ int main(void) {
         CHECK(layer.pixelFormat == UI_WIDE_FORMAT && CFEqual(CGColorSpaceGetName(layer.colorspace), kCGColorSpaceExtendedSRGB));
         draw(w, 0u, NULL, "test.flat");
         CHECK(layer.pixelFormat == UI_TARGET_FORMAT && CFEqual(CGColorSpaceGetName(layer.colorspace), kCGColorSpaceSRGB));
+        // So it does when the app in a pane begins to show such colors, though only that app drew.
+        draw(w, UI_IMAGE_EXTERNAL | SLOT, nil, NULL);
+        CHECK(layer.pixelFormat == UI_TARGET_FORMAT);
+        CHECK(ui_metal_show_surface(w, SLOT, pane) && ui_metal_draw_again(w) && layer.pixelFormat == UI_WIDE_FORMAT);
+        CFRelease(pane);
         ui_metal_destroy(w);
         ui_metal_destroy(m);
         CHECK([NSFileManager.defaultManager removeItemAtPath:g_folder error:NULL]);

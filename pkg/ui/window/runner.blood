@@ -20,6 +20,8 @@ pub struct WindowSpec {
     kind: str
     /// It can't be minimized or become a tab, like Settings.
     auxiliary: bool = false
+    /// Command chords that it answers itself, although the menu bar has items with the same keys.
+    own_keys: Vec<ui.KeyChord> = []
     faces: Vec<ui.WindowFace> = []
 }
 
@@ -67,6 +69,11 @@ pub fn Shell.raised<WinId, Msg>(mut sh: Shell<WinId, Msg>, count: u64) {
 pub fn Shell.shows<WinId, Msg>(mut sh: Shell<WinId, Msg>, revision: u64) {
     let n = sh.wanted.len()
     if n > 0 { sh.wanted[n - 1].revision = .Some(revision) }
+}
+
+/// All windows asked for so far have this look instead of their own.
+pub fn Shell.dress_all<WinId, Msg>(mut sh: Shell<WinId, Msg>, look: ui.Appearance) {
+    for i in 0..sh.wanted.len() { sh.wanted[i].spec.look = look }
 }
 
 /// ⌘Q, the Dock and logging out send `msg` instead of ending the app, to the window in front. The app answers with
@@ -231,6 +238,7 @@ priv fn Runner.open_window<WinId: std.Copy, Msg: std.Clone>(
     if r.headless is .None && sh.is_open() {
         let _ = sh.set_appearance(spec.look)
         size = sh.settle_place(spec.kind, spec.size, spec.least)
+        let _ = sh.set_own_keys(spec.own_keys)
     }
     let w = Open<WinId, Msg> {
         id, sh: move sh, scene: ui.Scene.new<Msg>(size.w, size.h), title: title.clone(), look: spec.look
@@ -393,9 +401,9 @@ pub fn Runner.next<WinId: std.Eq + std.Copy + std.Storable, S: std.Storable, Msg
                 .On { msg } => {
                     let sink = ui.dispatch_prepare(mut r.open[i].scene)
                     let sink2 = on(mut state, move msg, move sink)
-                    ui.dispatch_commit(mut r.open[i].scene, move sink2)
+                    ui.dispatch_enqueue(mut r.open[i].scene, move sink2)
                     r.open[i].heard += 1
-                    pump = .Draw
+                    pump = drv.after_on(mut r.open[i].scene)
                 }
             }
         }

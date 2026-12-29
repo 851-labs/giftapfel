@@ -33,6 +33,7 @@ int main(void) {
         CHECK(after(^{ set_caret(30.0f, 0u, 1u); }) == 1, "%d", g_told);  // As when the text scrolls.
         CHECK(after(move) >= 1);
         CHECK(after(resize) >= 1);
+        CHECK(after(^{ CHECK(blood_ui_set_ui_scale(g_host, 1200u) == 1u); }) >= 1);
         CHECK(after(^{ set_caret(0.0f, 0u, 0u); }) == 0);
         blood_ui_close(g_host);
         puts("ok");

@@ -1,4 +1,4 @@
-// The frame's clip table, for mac/metal_mac.m.
+// The frame's clip table, the same on both GPU hosts (mac/metal_mac.m, linux/wgpu_linux.c).
 // FrameBuffers.clips (blood_ui_present_frame's clips) fill clip-buffer slots 0..fb_cn, and each
 // StrokeInst.meta[0] / TriInst.meta[0] names one of them or UI_NO_CLIP. The host appends the clips
 // it shapes TextRuns and IconRuns with from fb_cn on, so neither overwrites the other.
@@ -11,39 +11,89 @@
 #include <string.h>
 #include "mac/ui_types.h"
 
+#ifndef UI_NO_CLIP
 #define UI_NO_CLIP 0xFFFFFFFFu
+#endif
 // StrokeInst.meta[2] bit: the stroke draws on the modal overlay layer (ui.canvas.STROKE_OVERLAY).
 #define UI_STROKE_OVERLAY 4u
 // QuadInst.flags / ImageInst.flags bit 2: modal overlay layer (matches ui.engine.QUAD_OVERLAY).
+#ifndef UI_FLAG_OVERLAY
 #define UI_FLAG_OVERLAY 4u
+#endif
 // QuadInst.flags / ImageInst.flags bit 5: bits 16..31 select FrameBuffers.clips[slot].
+#ifndef UI_FLAG_CLIP_INDEX
 #define UI_FLAG_CLIP_INDEX 32u
+#endif
 // Bits 8..15: ascending 8-bit draw band (0..=255), honored independently on base and overlay layers
 // and ignored by all GPU shaders (matches *_DRAW_BAND_* / MAX_DRAW_BAND in pkg/ui/gpu/abi.blood).
+#ifndef UI_FLAG_DRAW_BAND_SHIFT
 #define UI_FLAG_DRAW_BAND_SHIFT 8u
+#endif
+#ifndef UI_FLAG_DRAW_BAND_MASK
 #define UI_FLAG_DRAW_BAND_MASK 0xFF00u
+#endif
+#ifndef UI_MAX_DRAW_BAND
 #define UI_MAX_DRAW_BAND 255u
+#endif
 // TriInst.meta[1] and StrokeInst.meta[2] bits 8..15: ascending 8-bit draw band (0..=255).
+#ifndef UI_TRI_BAND_SHIFT
 #define UI_TRI_BAND_SHIFT 8u
+#endif
+#ifndef UI_TRI_BAND_MASK
 #define UI_TRI_BAND_MASK 0xFF00u
+#endif
+#ifndef UI_STROKE_BAND_SHIFT
 #define UI_STROKE_BAND_SHIFT 8u
+#endif
+#ifndef UI_STROKE_BAND_MASK
 #define UI_STROKE_BAND_MASK 0xFF00u
+#endif
+// Legacy overlay-band macro names kept for existing callers and parity checks.
+#ifndef UI_FLAG_OVERLAY_BAND_SHIFT
+#define UI_FLAG_OVERLAY_BAND_SHIFT 8u
+#endif
+#ifndef UI_FLAG_OVERLAY_BAND_MASK
+#define UI_FLAG_OVERLAY_BAND_MASK 0xFF00u
+#endif
+#ifndef UI_MAX_OVERLAY_BAND
+#define UI_MAX_OVERLAY_BAND 255u
+#endif
 // TextRun.align bit 2: optically center single-line text on cap height (matches ui.RUN_TRIM_CAP).
+#ifndef UI_RUN_TRIM_CAP
 #define UI_RUN_TRIM_CAP 0x04u
+#endif
 // TextRun.align bit 3: the low byte of clip lane 1 is the band; upper bits carry text style. Paired
 // with UI_RUN_CLIP_INDEX; lane 0 holds a slot in 0..fb_cn or UI_NO_CLIP when unclipped.
+#ifndef UI_RUN_BANDED
 #define UI_RUN_BANDED 0x08u
+#endif
 // TextRun.align / IconRun.kind bit 6: lane 0 of clip holds a bit-copied uint32_t slot in 0..fb_cn.
+#ifndef UI_RUN_CLIP_INDEX
 #define UI_RUN_CLIP_INDEX 0x40u
+#endif
+#ifndef UI_ICON_CLIP_INDEX
 #define UI_ICON_CLIP_INDEX 0x40u
+#endif
 // IconRun kind/weight masks and split 8-bit draw band (low nibble in kind[2..5], high in weight[4..7]).
+#ifndef UI_ICON_KIND_MASK
 #define UI_ICON_KIND_MASK 0x03u
+#endif
+#ifndef UI_ICON_BAND_LO_SHIFT
 #define UI_ICON_BAND_LO_SHIFT 2u
+#endif
+#ifndef UI_ICON_BAND_LO_MASK
 #define UI_ICON_BAND_LO_MASK 0x3Cu
+#endif
+#ifndef UI_ICON_WEIGHT_MASK
 #define UI_ICON_WEIGHT_MASK 0x07u
+#endif
+#ifndef UI_ICON_BAND_HI_MASK
 #define UI_ICON_BAND_HI_MASK 0xF0u
+#endif
 // 256-bit occupancy mask covering draw bands 0..=255.
+#ifndef UI_BAND_MASK_WORDS
 #define UI_BAND_MASK_WORDS 8u
+#endif
 
 // The clip-table ceiling, the same fact as `MAX_CLIPS` in pkg/ui/gpu/abi.blood and the three hosts
 // (a `_Static_assert` in each host keeps them equal). A frame may carry this many distinct clips;
@@ -88,6 +138,70 @@ static inline float ui_run_scale_y(const TextRun *tr, float scale_x) {
     float scale_y;
     memcpy(&scale_y, (const uint8_t *)&tr->clip + 3 * sizeof(float), sizeof(scale_y));
     return isfinite(scale_y) && scale_y > 0.0f ? scale_y : scale_x;
+}
+
+// Decodes Font.run_style's baseline pitch (1/16 pt, bits 19..30) and untrimmed flag (bit 31)
+// from indexed, banded TextRun clip lane 1 (matches pkg/ui/slab/slab.blood and host/text.blood).
+static inline float ui_run_line_pitch(const TextRun *tr, bool *out_untrimmed) {
+    if (out_untrimmed) *out_untrimmed = false;
+    if (!tr || (tr->align & (UI_RUN_BANDED | UI_RUN_CLIP_INDEX)) !=
+        (UI_RUN_BANDED | UI_RUN_CLIP_INDEX)) {
+        return 0.0f;
+    }
+    uint32_t lane1 = 0u;
+    memcpy(&lane1, (const uint8_t *)&tr->clip + sizeof(uint32_t), sizeof(lane1));
+    uint32_t pitch_16 = (lane1 >> 19u) & 0xFFFu;
+    if (pitch_16 == 0u) return 0.0f;
+    if (out_untrimmed) *out_untrimmed = (lane1 & 0x80000000u) != 0u;
+    return (float)pitch_16 / 16.0f;
+}
+
+// Matches ui.line_inset in pkg/ui/slab/slab.blood: extra leading follows the ascent ratio;
+// contracting a line reverses the split.
+static inline float ui_line_inset(float pitch, float natural, float baseline) {
+    if (!(natural > 0.0f) || !isfinite(natural) || !isfinite(pitch) || !isfinite(baseline)) {
+        return 0.0f;
+    }
+    float ratio = baseline / natural;
+    float extra = pitch - natural;
+    return extra * (extra >= 0.0f ? ratio : (1.0f - ratio));
+}
+
+// Unions the run's screen-space vertical box [*box_y, *box_y + *box_h] with a natural-space span
+// [ly0, ly1] (scaled by zoom_y, shifted by shift_y), writes back the finite positive unclipped
+// union, intersects with the parent clip, and reports whether the resulting height exceeds 0.5 pt.
+static inline bool ui_apply_run_vspan(
+    float *box_y, float *box_h, double ly0, double ly1, bool have_span,
+    float zoom_y, float shift_y, bool has_clip, float parent_y, float parent_h,
+    float *out_cy, float *out_ch
+) {
+    double uy0 = (double)*box_y;
+    double uy1 = uy0 + (double)*box_h;
+    if (have_span) {
+        double sy0 = ly0 * (double)zoom_y + (double)shift_y;
+        double sy1 = ly1 * (double)zoom_y + (double)shift_y;
+        if (isfinite(sy0) && isfinite(sy1) && sy1 >= sy0) {
+            uy0 = fmin(uy0, sy0);
+            uy1 = fmax(uy1, sy1);
+            float ny = (float)uy0, nh = (float)(uy1 - uy0);
+            if (isfinite(ny) && isfinite(nh) && nh > 0.0f) {
+                *box_y = ny;
+                *box_h = nh;
+            }
+        }
+    }
+    if (has_clip) {
+        double py0 = (double)parent_y;
+        double py1 = fmin(py0 + (double)parent_h, (double)(parent_y + parent_h));
+        uy0 = fmax(uy0, py0);
+        uy1 = fmin(uy1, py1);
+    }
+    float cy = (float)uy0;
+    float ch = (float)fmax(0.0, uy1 - (double)cy);
+    if (has_clip && ch > 0.0f && cy + ch > parent_y + parent_h) ch = nextafterf(ch, 0.0f);
+    *out_cy = cy;
+    *out_ch = ch;
+    return isfinite(cy) && isfinite(ch) && ch > 0.5f;
 }
 
 // Shape in natural coordinates, then scale the glyph instances. Clip boxes stay in screen space.

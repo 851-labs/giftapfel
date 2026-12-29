@@ -52,6 +52,8 @@ test "last-node mutators are no-ops at the start of an empty View.scope" {
             v.decorative()
             v.describe_switch(true)
             v.describe(ui.CHECKED, "leak")
+            let leak_bytes: [u8] = "leak"
+            v.describe_bytes(ui.SELECTED, leak_bytes)
             v.describe_u64(ui.DISABLED, 42u64)
             v.describe_dialog()
             assert v.decl.marks.len() == marks0

@@ -110,6 +110,11 @@ static NSMutableDictionary<NSNumber *, NSMutableArray<NSNumber *> *> *g_lent_end
 
 static void end_lent(uint32_t takes) {
     UiDragSource *source = drag_source();
+    if (source.host & PANE_HANDLE) {
+        pane_lent_end(source.host, source.number, takes);
+        source.files = nil;
+        return;
+    }
     if (!source.files) return;
     source.files = nil;
     if (!g_lent_ends) g_lent_ends = [NSMutableDictionary dictionary];
@@ -149,9 +154,10 @@ uint64_t blood_ui_lend_files(uint64_t host, uint64_t movable, const uint8_t *byt
     if (![NSThread isMainThread] || !bytes) return 0;
     @autoreleasepool {
         BORROW_SHELL(s, host);
+        if (s && s->in_pane) return guest_lend_files(s, host, movable != 0uLL, bytes, len);
         bool privately = s && s->headless && g_private_board;
         if (!s || (!privately && (s->headless || !s->window || !s->metal_view || (NSEvent.pressedMouseButtons & 1u) == 0 || menu_is_tracking()))) return 0;
-        CGFloat scale = 0;
+        CGFloat zoom = s->ui_scale > 0.0f ? (CGFloat)s->ui_scale : 1.0, scale = 0;
         CGImageRef shown = privately ? NULL : new_shown(s, &scale);
         NSRect seen = s->metal_view ? s->metal_view.bounds : NSZeroRect;
         NSMutableArray<NSString *> *files = [NSMutableArray array];
@@ -170,7 +176,7 @@ uint64_t blood_ui_lend_files(uint64_t host, uint64_t movable, const uint8_t *byt
             [writers addObject:writer];
             if (privately) continue;
             NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
-            NSRect frame = NSMakeRect(x, y, MAX(w, 1.0), MAX(h, 1.0));
+            NSRect frame = NSMakeRect(x * zoom, y * zoom, MAX(w * zoom, 1.0), MAX(h * zoom, 1.0));
             bool draws = NSIntersectsRect(frame, seen) && pictures++ < LENT_PICTURES;
             [item setDraggingFrame:frame contents:draws ? lent_picture(s, picture, shown, scale, frame) : nil];
             [items addObject:item];

@@ -25,6 +25,9 @@ pub struct Preedit {
     len: u32
     cursor_start: u32
     cursor_end: u32
+    doc_rev: u64 = 0
+    start: u64 = 0
+    end: u64 = 0
 }
 
 /// How far the scroll view `id` has moved its content up (`y`) and left (`x`).
@@ -42,6 +45,8 @@ pub struct DragGrip {
     start_y: f32
     /// The farthest the pointer has been from the start.
     strayed: f32 = 0.0
+    /// What `View.drag_from` said when the drag began.
+    from: f32 = 0.0
 }
 
 /// Whether something sliding under the pointer's last place would be under a pointer at all.
@@ -135,6 +140,8 @@ pub struct Ephemera {
     held_field_tap: Option<ui.authority.Pick> = .None
     drag: Option<ui.engine.DragGrip> = .None
     input_grip: Option<ui.engine.InputGrip> = .None
+    /// A press whose control gave it away with `Cmds.revoke` while the button is down.
+    loose_press: Option<ui.Button> = .None
     input_hover: Option<ui.engine.InputTarget> = .None
     input_ancestors: Vec<ui.engine.InputTarget> = []
     input_focused: Option<ui.engine.InputTarget> = .None
@@ -145,6 +152,8 @@ pub struct Ephemera {
     /// and reattached key cannot inherit focus while it is offscreen.
     focus_owner: Option<ui.authority.Owner> = .None
     pointer_focus: bool = false
+    /// When the pointer went down last.
+    press_since: u64 = 0
     /// The control a key pressed, and when it lets go.
     tap: ui.Id = ui.Id.none()
     tap_until: u64 = 0
@@ -152,6 +161,8 @@ pub struct Ephemera {
     voice: ui.Id
     pointer_x: f32
     pointer_y: f32
+    /// The cursor that a press with the left button keeps, see `routing/cursor.blood`.
+    held_cursor: Option<ui.engine.CursorFrom> = .None
     /// Where the pointer went down last, and where the control under it was then.
     down_x: f32
     down_y: f32
@@ -168,6 +179,7 @@ pub struct Ephemera {
     preedit: Option<ui.engine.Preedit>
     preedit_bytes: Vec<u8>
     /// Bound at composition start; later frames can clip the pane out.
+    preedit_document: Option<ui.authority.Owner> = .None
     cancel_ime: bool = false
     /// The selections of the last fields that lost the keyboard, the newest first.
     left: [Option<Selection>; 4] = [.None, .None, .None, .None]
@@ -236,7 +248,7 @@ pub fn Ephemera.new() -> ui.engine.Ephemera {
 @budget(max_heap_allocs: 0)
 fn Ephemera.follow_pointer(mut e: ui.engine.Ephemera, ev: ui.Input, serial: u64) -> bool {
     match ev {
-        // The host reports a pointer that left as a move to a negative place.
+        // The macOS, Android and web hosts report a pointer that left as a move to a negative place.
         .Move { x, y } => if !(e.pointer is .Touches { serial: _ }) && std.f32.is_finite(x) && std.f32.is_finite(y) {
             e.pointer = if x >= 0.0 && y >= 0.0 { .Hovers } else { .Away }
         }
@@ -310,6 +322,21 @@ fn Ephemera.tracks_input(e: Ephemera, target: InputTarget) -> bool {
     e.input_hover == .Some(target) || e.input_ancestors.contains(target)
 }
 
+/// Clears transient `View.on_input` capture, hover, focus-tracking, multi-click, and `held_field_tap` state.
+@budget(max_heap_allocs: 0)
+pub fn Ephemera.clear_input_state(mut e: ui.engine.Ephemera) {
+    e.input_grip = .None
+    e.input_hover = .None
+    e.input_ancestors.clear()
+    e.input_focused = .None
+    e.input_focused_rect = ui.Rect.zero()
+    e.input_clicks.reset()
+    if e.held_field_tap is .Some(_) {
+        e.held_field_tap = .None
+        if e.pointer is .Touches { .. } { e.pointer = .Away }
+    }
+}
+
 @budget(max_heap_allocs: 0)
 pub fn Ephemera.focus_to(mut e: ui.engine.Ephemera, id: ui.Id) -> bool {
     let moved = e.focus != id || e.pointer_focus
@@ -360,6 +387,7 @@ pub fn Ephemera.select(mut e: ui.engine.Ephemera, field: ui.Id, anchor: u32, hea
 pub fn Ephemera.clear_preedit(mut e: ui.engine.Ephemera) -> bool {
     let had = e.preedit is .Some(_)
     e.preedit = Option<ui.engine.Preedit>.None
+    e.preedit_document = .None
     e.preedit_bytes.clear()
     had
 }
@@ -376,24 +404,39 @@ pub fn Ephemera.take_commit_preedit(mut e: ui.engine.Ephemera, field: ui.Id) -> 
 /// `cursor_start..cursor_end` (UTF-8 byte offsets, normalized and clamped to `utf8.len`).
 /// An empty slice clears the preedit. Returns true when anything changed.
 pub fn Ephemera.set_preedit(mut e: ui.engine.Ephemera, field: ui.Id, utf8: [u8], cursor_start: u32, cursor_end: u32) -> bool {
+    set_marked(mut e, field, utf8, cursor_start, cursor_end, 0, 0, 0)
+}
+
+fn set_marked(mut e: Ephemera, field: ui.Id, utf8: [u8], cursor_start: u32, cursor_end: u32,
+    doc_rev: u64, start: u64, end: u64) -> bool {
     if utf8.len == 0u64 { return e.clear_preedit() }
     let len: u32 = if utf8.len > 4294967295u64 { 4294967295u32 } else { utf8.len.to_u32() }
     let s0 = if cursor_start > len { len } else { cursor_start }
     let e0 = if cursor_end > len { len } else { cursor_end }
     let cs = if s0 <= e0 { s0 } else { e0 }
     let ce = if s0 <= e0 { e0 } else { s0 }
-    let next = ui.engine.Preedit { field, len, cursor_start: cs, cursor_end: ce }
+    let next = ui.engine.Preedit { field, len, cursor_start: cs, cursor_end: ce, doc_rev, start, end }
     if e.preedit is .Some(value) && value == next && std.bytes.eq(e.preedit_bytes.view_of(), utf8) {
         return false
     }
     e.preedit_bytes.clear()
-    if len.to_u64() == utf8.len {
-        e.preedit_bytes.push_bytes(utf8)
-    } else {
-        for i in 0..len.to_u64() { e.preedit_bytes.push(utf8[i]) }
-    }
+    e.preedit_bytes.push_bytes(utf8[0u64..len.to_u64()])
+    e.preedit_document = .None
     e.preedit = Option<ui.engine.Preedit>.Some { value: next }
     true
+}
+
+/// Update composition only against the same committed revision and grapheme
+/// boundaries as the owning pane. Ranges here are bytes, not IME cursor offsets.
+pub fn Ephemera.begin_preedit(mut e: Ephemera, field: ui.Id, doc: ui.doc.Document,
+    selection: ui.doc.Selection, utf8: [u8], cursor_start: u32, cursor_end: u32) -> bool {
+    if field.is_none() || e.focus != field { return false }
+    let start = std.num.min<u64>(selection.anchor, selection.caret)
+    let end = std.num.max<u64>(selection.anchor, selection.caret)
+    if start != ui.doc.boundary(doc.text(), start, .Before) || end != ui.doc.boundary(doc.text(), end, .After) {
+        return false
+    }
+    set_marked(mut e, field, utf8, cursor_start, cursor_end, doc.rev(), start, end)
 }
 
 /// Clear both the marked bytes and their range before a host sees the next
@@ -405,6 +448,35 @@ pub fn Ephemera.cancel_preedit(mut e: Ephemera) -> bool {
     true
 }
 
+/// An edit through another pane is in the old coordinates. A deletion through
+/// an insertion point, or an insertion inside the marked span, conflicts too.
+/// A missed revision or a splice that merges a boundary is unsafe to index.
+@budget(max_heap_allocs: 0)
+pub fn Ephemera.reconcile_preedit(mut e: Ephemera, field: ui.Id, doc: ui.doc.Document,
+    delta: ui.doc.EditDelta) -> bool {
+    let .Some(mark) = e.preedit else { return false }
+    if mark.field != field || delta.rev <= mark.doc_rev { return false }
+    if mark.doc_rev != delta.rev - 1 || delta.rev != doc.rev() || mark.start > mark.end {
+        return e.cancel_preedit()
+    }
+    if delta.at > doc.len() || delta.inserted_len > doc.len() - delta.at
+        || delta.deleted_len > std.u64.MAX - delta.at { return e.cancel_preedit() }
+    let extent = delta.at + delta.deleted_len
+    let point = mark.start == mark.end
+    let deletes = delta.at < mark.end && extent > mark.start
+    let crosses = point && delta.at <= mark.start && (extent > mark.start || delta.at == mark.start)
+    if deletes || crosses { return e.cancel_preedit() }
+    let before = delta.at < mark.start || delta.at == mark.start && delta.deleted_len == 0
+    let old = ui.doc.Selection { anchor: mark.start, caret: mark.end }
+    let shifted = if before { ui.doc.remap_selection(old, delta) } else { old }
+    if ui.doc.boundary(doc.text(), shifted.anchor, .Before) != shifted.anchor
+        || ui.doc.boundary(doc.text(), shifted.caret, .After) != shifted.caret {
+        return e.cancel_preedit()
+    }
+    e.preedit = .Some(Preedit { doc_rev: delta.rev, start: shifted.anchor, end: shifted.caret, ..mark })
+    false
+}
+
 /// UTF-8 view of the active IME preedit text (empty when none is active).
 @budget(max_heap_allocs: 0)
 pub fn Ephemera.preedit_text(e: ui.engine.Ephemera) -> [u8] { e.preedit_bytes.view_of() }
@@ -412,6 +484,7 @@ pub fn Ephemera.preedit_text(e: ui.engine.Ephemera) -> [u8] { e.preedit_bytes.vi
 /// The scroll entry of `id`, or `e.scroll.len()` for a view never scrolled.
 @budget(max_heap_allocs: 0)
 priv fn scroll_slot(e: ui.engine.Ephemera, id: ui.Id) -> u64 {
+    if id.is_none() { return e.scroll.len() }
     loop (i: u64 = 0) {
         if i >= e.scroll.len() { break i } else if e.scroll[i].id == id { break i } else { continue(i + 1) }
     }
@@ -544,18 +617,4 @@ pub fn Ephemera.fit_scrolls(mut e: ui.engine.Ephemera, decl: ui.engine.Decl, lai
         }
     }
     changed
-}
-
-namespace ui
-
-/// Fills `out` with what `id` is in, from the inside out. It reuses `out`, so a frame allocates nothing.
-fn fill_trail(d: ui.engine.Decl, id: ui.Id, mut out: Vec<ui.Id>) {
-    out.clear()
-    if id.is_none() { return }
-    let .Some(node) = d.find(id) else { return }
-    loop (p: u32 = d.parent[node.to_u64()]) {
-        if p == ui.NO_NODE { break }
-        out.push(d.id[p.to_u64()])
-        continue(d.parent[p.to_u64()])
-    }
 }

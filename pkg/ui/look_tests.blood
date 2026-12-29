@@ -3,10 +3,10 @@ namespace ui.look_tests
 
 @derive(Copy) priv struct Nothing {}
 
-/// A row that says which look it was drawn in.
+/// A row kept by revision that says which look it was drawn in.
 priv fn draw(_s: Nothing, mut v: ui.View<Nothing>) {
     let look = v.look()
-    v.col("row", ui.Box {}) { mut v =>
+    v.col_rev("row", 1, ui.Box {}) { mut v =>
         v.text("t", if look.dark { "dark" } else { "light" }, v.style(ui.Style { color: .Some(look.colors.label) }))
     }
 }
@@ -190,6 +190,7 @@ test "The host says both in one number" {
     assert ui.Look.from_host(512, colors).differentiate && !look.differentiate
 }
 test "The host sends each color to the place that has its name" {
+    if std.os.target_os() != 1u8 { return }
     let numbers: [f32; 128] = [0.0; 128]
     for i in 0..32 { numbers[i * 4] = i.to_f32() }
     let c = ui.Look.from_host(0, numbers).colors

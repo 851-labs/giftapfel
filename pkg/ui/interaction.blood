@@ -26,7 +26,7 @@ pub fn mods_to_bits(m: ui.Mods) -> u16 {
 }
 
 /// Converts a `ui.KeyIn` and `ui.Mods` into a `KeyChord`, returning `.None` for out-of-range
-/// function keys and text commands.
+/// function keys or system-wide `Hotkey` IDs (which do not map to a key code).
 @budget(max_heap_allocs: 0)
 pub fn KeyChord.from_key_in(key: ui.KeyIn, mods: ui.Mods) -> Option<ui.KeyChord> {
     let mb = ui.mods_to_bits(mods)
@@ -51,7 +51,7 @@ pub fn KeyChord.from_key_in(key: ui.KeyIn, mods: ui.Mods) -> Option<ui.KeyChord>
             ui.tokens.KEY_F1 + (n - 1u8).to_u32()
         }
         ui.KeyIn.Char { ch } => ch
-        ui.KeyIn.Command { .. } => return .None
+        ui.KeyIn.Hotkey { .. } | ui.KeyIn.Command { .. } => return .None
     }
     .Some(ui.KeyChord { key_code: code, mods: mb })
 }

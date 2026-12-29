@@ -1,4 +1,6 @@
-/// Themes, key codes, bidi classes and points in 1/64, without any C.
+/// Zero-C, zero-FFI shared UI tokens, key vocabulary, cell-lane layout constants, whole-cell
+/// `Area`, and grapheme-aware text wrapping/truncation shared by `pkg/ui`, `pkg/terminal`, and
+/// `pkg/tui` (`namespace ui.tokens`).
 Package {
     name: "ui.tokens"
     caps: []

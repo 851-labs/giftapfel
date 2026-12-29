@@ -5,6 +5,7 @@
 #import <ImageIO/ImageIO.h>
 #include <sys/stat.h>
 #include "ui_pictures.h"
+#include "pane_blob_mac.h"
 
 // The numbers of `drop.blood`.
 enum { UI_PARCEL_IMAGE = 0u, UI_PARCEL_TEXT = 1u, UI_PARCEL_FOLDER = 2u, UI_PARCEL_OTHER = 3u, UI_PARCEL_WORDS = 4u };
@@ -40,7 +41,7 @@ static NSPasteboard *g_private_board;
 // the real one.
 static NSPasteboard *clipboard_board(const MacShell *s) {
     if (g_private_board) return g_private_board;
-    return s->window && !s->headless ? NSPasteboard.generalPasteboard : nil;
+    return (s->window && !s->headless) || (s->in_pane && guest_has_board()) ? NSPasteboard.generalPasteboard : nil;
 }
 
 // For tests: from now on everything uses a board of its own, which holds `bytes` as `type`. Without a type
@@ -49,6 +50,7 @@ uint64_t blood_ui_private_board(const uint8_t *type, uint64_t type_len, const ui
     if (type_len == 0uLL) {
         [g_private_board releaseGlobally];
         g_private_board = nil;
+        unsetenv("GIFTAPFEL_PANE_BOARD");
         return 1;
     }
     NSString *name = [[NSString alloc] initWithBytes:type length:type_len encoding:NSUTF8StringEncoding];
@@ -56,6 +58,8 @@ uint64_t blood_ui_private_board(const uint8_t *type, uint64_t type_len, const ui
     // Not pasteboardWithUniqueName: its names are clock ticks, and two tests that start together got the same board.
     if (!g_private_board) {
         g_private_board = [NSPasteboard pasteboardWithName:[@"blood-ui-test-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+        // Apps in the panes of this one share it.
+        setenv("GIFTAPFEL_PANE_BOARD", g_private_board.name.UTF8String, 1);
     }
     if (more == 0uLL) [g_private_board clearContents];
     NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
@@ -93,7 +97,7 @@ static bool paint_held(CGContextRef c, const char *name, uint32_t w, uint32_t h)
     return painted;
 }
 
-__attribute__((constructor)) static void offer_held(void) { ui_picture_painter("held:", paint_held); }
+UI_PICTURE_PAINTER(held_painter, "held:", paint_held);
 
 // 0 if there is no room for it.
 static uint64_t hold_data(NSData *data) {
@@ -324,6 +328,25 @@ uint64_t blood_ui_parcels(uint64_t host, uint64_t from, uint8_t *out, uint64_t c
     }
 }
 
+// What the files at `paths` are, each after its length. Without `out` it looks at them and only returns the size.
+uint64_t blood_ui_look_at(const uint8_t *paths, uint64_t len, uint8_t *out, uint64_t cap) {
+    static NSData *looked;
+    @autoreleasepool {
+        if (cap == 0uLL) {
+            NSMutableData *all = [NSMutableData data];
+            Wire wire = { .at = paths, .end = paths + len };
+            for (uint32_t i = 0; i < PARCELS_MAX && wire.at < wire.end; i++) {
+                NSString *path = wire_text(&wire, 4);
+                if (wire.bad) break;
+                if (!path.absolutePath) continue;
+                put_parcel(all, look_at_file([NSURL fileURLWithPath:path], true), [@"file:" stringByAppendingString:path], path.lastPathComponent);
+            }
+            looked = all;
+        } else if (out && cap >= looked.length) memcpy(out, looked.bytes, looked.length);
+        return looked.length;
+    }
+}
+
 // ---- A drag over a window
 
 @class UiCarried, UiDragSource;
@@ -334,6 +357,15 @@ static NSArray<NSString *> *lent_files(id source);
 static NSData *paths_on(id source, NSPasteboard *board);
 static NSArray<NSFilePromiseReceiver *> *all_promises_on(NSPasteboard *board);
 static bool await_files(uint64_t host, NSArray<NSFilePromiseReceiver *> *promises);
+
+// pane_drops_mac.inc
+static bool pane_drag_over(uint64_t shell, NSPasteboard *board, id source, uint32_t how, NSInteger number, int32_t x, int32_t y);
+static void pane_drag_left(uint64_t shell);
+static bool pane_drag_lands(uint64_t shell, NSPasteboard *board, id source, bool *landed);
+static bool pane_arrival(uint64_t pane, uint32_t phase, uint32_t number);
+static void pane_lent_end(uint64_t pane, uint64_t number, uint32_t takes);
+static bool guest_lend_one(uint64_t host, UiCarried *what, NSRect at, CGFloat radius);
+static uint64_t guest_lend_files(MacShell *s, uint64_t host, bool movable, const uint8_t *bytes, uint64_t len);
 
 // One pointer, so one drag. `takes` is what the app said about the place the pointer was at last, a UI_TAKES,
 // and `how` has UI_DROP_OWN and UI_DROP_COPY.
@@ -361,11 +393,14 @@ static uint32_t drop_takes(void) {
 // The drag is at `at`, in points from the top left of the window. Returns how the app takes it there. The
 // app answers after this, so AppKit hears of it when it asks again, a few times a second even at rest.
 static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, uint32_t how, NSInteger number, NSPoint at) {
+    double scale = 1.0;
     {
         BORROW_SHELL(s, host);
         if (!s) return UI_TAKES_NOT;
+        if (s->ui_scale > 0.0f) scale = 1.0 / (double)s->ui_scale;
     }
-    int32_t x = (int32_t)lround(at.x * 16.0), y = (int32_t)lround(at.y * 16.0);
+    int32_t x = (int32_t)lround(at.x * scale * 16.0), y = (int32_t)lround(at.y * scale * 16.0);
+    if (pane_drag_over(host, board, source, how, number, x, y)) return drop_takes();
     bool same = g_drop.over && g_drop.host == host && g_drop.number == number;
     how |= drag_origin(source, host) | (same && g_drop.promised ? UI_DROP_PROMISED : 0u);
     if (same && g_drop.x == x && g_drop.y == y && g_drop.how == how) return drop_takes();
@@ -386,6 +421,7 @@ static uint32_t drop_over(uint64_t host, NSPasteboard *board, id source, uint32_
 }
 
 static void drop_left(uint64_t host) {
+    pane_drag_left(host);
     if (!g_drop.over || g_drop.host != host) return;
     g_drop.over = false;
     g_drop.takes = UI_TAKES_NOT;
@@ -453,6 +489,7 @@ static NSData *received_parcel(NSURL *url, uint32_t kind, bool written) {
 }
 
 static void push_arrival(uint64_t host, uint32_t phase, uint32_t number) {
+    if (pane_arrival(host, phase, number)) return;
     BORROW_SHELL(s, host);
     if (s) inbox_push(s, (HostEvent){ .kind = UI_EV_DROP, .mods = phase, .a = (int32_t)number, .t_ns = shell_now_ns(s) });
 }
@@ -541,6 +578,8 @@ uint64_t blood_ui_arrive_private(uint64_t wait_ms) {
 }
 
 static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
+    bool landed = false;
+    if (pane_drag_lands(host, board, source, &landed)) return landed;
     if (!g_drop.over || g_drop.host != host || !drop_takes()) { drop_left(host); return false; }
     bool paths = (g_drop.takes & UI_TAKES_PATHS) != 0;
     g_drop.over = false;
@@ -560,6 +599,8 @@ static bool drop_lands(uint64_t host, NSPasteboard *board, id source) {
 uint64_t blood_ui_answer_drop(uint64_t host, uint64_t takes) {
     if (!g_drop.over || g_drop.host != host) return 0;
     g_drop.takes = (takes & ~(uint64_t)UI_TAKES_PATHS) <= UI_TAKES_LINK ? (uint32_t)takes : UI_TAKES_NOT;
+    BORROW_SHELL(s, host);
+    if (s && s->in_pane) (void)guest_say((PaneSays){ .kind = PANE_TAKES, .a = g_drop.takes, .b = g_drop.number }, NULL, 0);
     return 1;
 }
 
@@ -603,22 +644,27 @@ static void take_drops(NSView *view) {
     [view registerForDraggedTypes:[types arrayByAddingObjectsFromArray:NSImage.imageTypes]];
 }
 
-// The view of the content and the one above the native panes both take drags. The panes have no types
-// registered, so AppKit passes over them.
-#define TAKES_DROPS(View) \
-@implementation View (Drops) \
-- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); } \
-- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); } \
-- (void)draggingExited:(id<NSDraggingInfo>)drag { (void)drag; drop_left(self.shellHandle); } \
-- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag { return drop_lands(self.shellHandle, drag.draggingPasteboard, drag.draggingSource); } \
+@implementation UiMetalView (Drops)
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)drag { return drop_operation(self, self.shellHandle, drag); }
+- (void)draggingExited:(id<NSDraggingInfo>)drag { (void)drag; drop_left(self.shellHandle); }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)drag { return drop_lands(self.shellHandle, drag.draggingPasteboard, drag.draggingSource); }
 @end
-TAKES_DROPS(UiMetalView)
-TAKES_DROPS(UiOverlayMetalView)
 
 // ---- Files and pictures for other apps
 
 // The longest side of a picture that is painted for another app.
 #define CARRIED_SIDE 8192u
+
+// The name of an image as a file has it, without its ending.
+static NSString *image_stem(NSString *title, NSString *otherwise) {
+    if (!title) return otherwise;
+    NSString *name = [title stringByReplacingOccurrencesOfString:@"/" withString:@"-"];
+    name = [[name stringByReplacingOccurrencesOfString:@":" withString:@"-"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    if ([[UTType typeWithFilenameExtension:name.pathExtension] conformsToType:UTTypeImage]) name = name.stringByDeletingPathExtension;
+    while ([name hasPrefix:@"."]) name = [name substringFromIndex:1];
+    return name.length ? name : otherwise;
+}
 
 // One file, picture or text on its way out. It keeps the bytes of a held one, which may be released before they are asked for.
 @interface UiCarried : NSObject <NSPasteboardItemDataProvider, NSFilePromiseProviderDelegate>
@@ -670,11 +716,7 @@ TAKES_DROPS(UiOverlayMetalView)
 - (NSString *)filePromiseProvider:(NSFilePromiseProvider *)provider fileNameForType:(NSString *)type {
     (void)provider;
     (void)type;
-    NSString *name = [self.name stringByReplacingOccurrencesOfString:@"/" withString:@"-"];
-    name = [[name stringByReplacingOccurrencesOfString:@":" withString:@"-"] stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if ([[UTType typeWithFilenameExtension:name.pathExtension] conformsToType:UTTypeImage]) name = name.stringByDeletingPathExtension;
-    while ([name hasPrefix:@"."]) name = [name substringFromIndex:1];
-    return [name.length ? name : @"Image" stringByAppendingPathExtension:@"png"];
+    return [image_stem(self.name, @"Image") stringByAppendingPathExtension:@"png"];
 }
 - (void)filePromiseProvider:(NSFilePromiseProvider *)provider writePromiseToURL:(NSURL *)url completionHandler:(void (^)(NSError *))done {
     (void)provider;
@@ -814,6 +856,7 @@ static bool copy_carried(NSPasteboard *board, UiCarried *what) {
 - (void)draggingSession:(NSDraggingSession *)session willBeginAtPoint:(NSPoint)at {
     (void)session;
     (void)at;
+    g_cursor_dragged_out = true;
     share_loop();
 }
 - (void)draggingSession:(NSDraggingSession *)session endedAtPoint:(NSPoint)at operation:(NSDragOperation)operation {
@@ -822,6 +865,8 @@ static bool copy_carried(NSPasteboard *board, UiCarried *what) {
     end_lent((operation & NSDragOperationDelete) ? UI_LENT_DELETE : (operation & (NSDragOperationMove | NSDragOperationGeneric)) ? UI_TAKES_MOVE
         : (operation & NSDragOperationLink) ? UI_TAKES_LINK : (operation & NSDragOperationCopy) ? UI_TAKES_COPY : UI_TAKES_NOT);
     unshare_loop();
+    g_cursor_dragged_out = false;
+    cursor_apply_soon();
     push_pointer(self.host);
     // A promise may still be written: its provider holds what it needs.
     self.carried = nil;
@@ -909,22 +954,24 @@ static bool lend_privately(uint64_t host, UiCarried *what) {
 
 static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radius) {
     BORROW_SHELL(s, host);
+    if (s && s->in_pane) return guest_lend_one(host, what, at, radius);
     if (s && s->headless && g_private_board) return lend_privately(host, what);
     // Without a pressed button there is nothing to hold on to, and a menu has the pointer for itself.
     if (!s || s->headless || !s->window || !s->metal_view || (NSEvent.pressedMouseButtons & 1u) == 0 || menu_is_tracking()) return false;
     NSView *view = s->metal_view;
     id<NSPasteboardWriting> writer = writer_of(what);
     if (!writer) return false;
+    CGFloat scale = s->ui_scale > 0.0f ? (CGFloat)s->ui_scale : 1.0;
     // Selected text is lifted line by line, as far as it shows.
     NSRect whole = what.words ? NSZeroRect : at;
     for (NSValue *line in what.lines) whole = NSUnionRect(whole, NSIntersectionRect(NSOffsetRect(line.rectValue, at.origin.x, at.origin.y), at));
     if (NSIsEmptyRect(whole)) return false;
-    NSRect frame = whole;
+    NSRect frame = NSMakeRect(whole.origin.x * scale, whole.origin.y * scale, whole.size.width * scale, whole.size.height * scale);
     NSRect box = { NSZeroPoint, frame.size };
-    NSBezierPath *shape = what.words ? [NSBezierPath bezierPath] : [NSBezierPath bezierPathWithRoundedRect:box xRadius:radius yRadius:radius];
+    NSBezierPath *shape = what.words ? [NSBezierPath bezierPath] : [NSBezierPath bezierPathWithRoundedRect:box xRadius:radius * scale yRadius:radius * scale];
     for (NSValue *line in what.lines) {
         NSRect r = NSOffsetRect(line.rectValue, at.origin.x - whole.origin.x, at.origin.y - whole.origin.y);
-        [shape appendBezierPathWithRect:NSMakeRect(r.origin.x, r.origin.y, r.size.width, r.size.height)];
+        [shape appendBezierPathWithRect:NSMakeRect(r.origin.x * scale, r.origin.y * scale, r.size.width * scale, r.size.height * scale)];
     }
     NSDraggingItem *item = [[NSDraggingItem alloc] initWithPasteboardWriter:writer];
     [item setDraggingFrame:frame contents:picture_of(s, frame, shape)];
@@ -941,6 +988,28 @@ static bool drag_carried(uint64_t host, UiCarried *what, NSRect at, CGFloat radi
 
 // Copies the parcel in `wire` (see carried_from), or with a `radius` of 0 or more starts
 // to drag it from the rect, in points. The Mac beeps if it can't be copied.
+// Writes a picture that has no file as a PNG, in a folder that only this person can open.
+uint64_t blood_ui_save_parcel(uint64_t id, const uint8_t *path, uint64_t len) {
+    @autoreleasepool {
+        UiCarried *what = [[UiCarried alloc] init];
+        what.data = held_data(id);
+        NSString *to = [[NSString alloc] initWithBytes:path length:len encoding:NSUTF8StringEncoding];
+        if (!what.data || !to.absolutePath) return 0;
+        CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)what.data, NULL);
+        Parcel p = { 0 };
+        bool measured = measure_image(source, &p);
+        if (source) CFRelease(source);
+        if (!measured) return 0;
+        what.width = p.width;
+        what.height = p.height;
+        NSData *png = [what png];
+        NSDictionary *own = @{ NSFilePosixPermissions : @0700 };
+        NSFileManager *files = NSFileManager.defaultManager;
+        if (!png || ![files createDirectoryAtPath:to.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:own error:NULL]) return 0;
+        return [png writeToFile:to options:NSDataWritingAtomic error:NULL];
+    }
+}
+
 uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h, float radius, const uint8_t *bytes, uint64_t len) {
     if (![NSThread isMainThread]) return 0;
     @autoreleasepool {
@@ -956,3 +1025,4 @@ uint64_t blood_ui_send_parcel(uint64_t host, float x, float y, float w, float h,
 }
 
 #include "file_drags_mac.inc"
+#include "pane_drops_mac.inc"

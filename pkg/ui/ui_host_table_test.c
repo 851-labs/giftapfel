@@ -4,10 +4,15 @@
 // unlocked wake/teardown callbacks, cross-table isolation, deterministic cross-thread drains
 // (normal, deferred remote-first, deferred closer-first, and remote-first close race), bogus
 // cross-thread end_borrow isolation, and inline-borrower overflow (> UI_HOST_INLINE_BORROWERS).
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <pthread.h>
 #include <sched.h>
 #include <time.h>
 #include <unistd.h>
+#endif
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,6 +31,34 @@ enum {
     WATCHDOG_SEC    = 20,
 };
 
+#ifdef _WIN32
+static void yield_cpu(void) { SwitchToThread(); }
+static void sleep_brief(void) { Sleep(1u); }
+static uint64_t now_ms(void) { return (uint64_t)GetTickCount64(); }
+typedef HANDLE TestThread;
+static bool thread_spawn(TestThread *out, DWORD (WINAPI *fn)(LPVOID), void *arg) {
+    *out = CreateThread(NULL, 0, fn, arg, 0, NULL);
+    return *out != NULL;
+}
+static void thread_join(TestThread th) {
+    (void)WaitForSingleObject(th, INFINITE);
+    (void)CloseHandle(th);
+}
+static DWORD WINAPI watchdog_thread(LPVOID arg) {
+    (void)arg;
+    Sleep((DWORD)WATCHDOG_SEC * 1000u);
+    fprintf(stderr, "ui_host_table_test: watchdog timeout\n");
+    fflush(stderr);
+    _Exit(124);
+}
+static void install_watchdog(void) {
+    HANDLE wh = CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
+    if (wh) (void)CloseHandle(wh);
+}
+#define THREAD_RET DWORD WINAPI
+#define THREAD_ARG LPVOID
+#define THREAD_OK  0u
+#else
 static void yield_cpu(void) { (void)sched_yield(); }
 static void sleep_brief(void) {
     struct timespec ts = { .tv_sec = 0, .tv_nsec = 100000 };
@@ -49,6 +82,7 @@ static void install_watchdog(void) {
 #define THREAD_RET void *
 #define THREAD_ARG void *
 #define THREAD_OK  NULL
+#endif
 
 static bool wait_until_ge(atomic_int *flag, int target) {
     uint64_t start = now_ms();

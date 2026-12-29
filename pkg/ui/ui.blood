@@ -1,5 +1,5 @@
-/// Core UI geometry and hierarchical identity shared by `ui` and its tools:
-/// `Rect`, `NO_NODE`, `NO_KEY`, `ROOT_KEY`, and order-sensitive hierarchical `Id` keys
+/// Core UI geometry and hierarchical identity shared by `ui`, `pkg/terminal`, and UI tools:
+/// `Rect`, `Axis`, `NO_NODE`, `NO_KEY`, `ROOT_KEY`, and order-sensitive hierarchical `Id` keys
 /// (`rotl64(parent, 13) ^ avalanche(tag, local)`, where `gcd(13, 64) == 1` makes paths
 /// order-sensitive and non-cancelling).
 namespace ui
@@ -95,6 +95,64 @@ pub fn Rect.inset(r: Rect, pad: f32) -> Rect {
     r.inset_xy(pad, pad)
 }
 
+/// Copy of `r` with width set to `w` (clamped at 0).
+pub fn Rect.with_w(r: Rect, w: f32) -> Rect {
+    Rect { x: r.x, y: r.y, w: nonneg_f32(w), h: r.h }
+}
+
+/// Copy of `r` with height set to `h` (clamped at 0).
+pub fn Rect.with_h(r: Rect, h: f32) -> Rect {
+    Rect { x: r.x, y: r.y, w: r.w, h: nonneg_f32(h) }
+}
+
+priv fn split_span(total: f32, want: f32, gap: f32) -> (f32, f32, f32) {
+    let span: f32 = nonneg_f32(total)
+    let head_raw: f32 = nonneg_f32(want)
+    let head: f32 = if head_raw > span { span } else { head_raw }
+    let used_raw: f32 = head + nonneg_f32(gap)
+    let used: f32 = if used_raw > span { span } else { used_raw }
+    (head, used, span - used)
+}
+
+/// Carves a leading strip of width `w` followed by `gap` from `r`, returning `(left, rest)`.
+pub fn Rect.split_left(r: Rect, w: f32, gap: f32) -> (Rect, Rect) {
+    let (lw, used, rest) = split_span(r.w, w, gap)
+    (Rect { w: lw, ..r }, Rect { x: r.x + used, w: rest, ..r })
+}
+
+/// Carves a top strip of height `h` followed by `gap` from `r`, returning `(top, rest)`.
+pub fn Rect.split_top(r: Rect, h: f32, gap: f32) -> (Rect, Rect) {
+    let (th, used, rest) = split_span(r.h, h, gap)
+    (Rect { h: th, ..r }, Rect { y: r.y + used, h: rest, ..r })
+}
+
+/// Axis-aligned intersection of `a` and `b`, clamping width and height at `0.0` when disjoint.
+priv fn rect_intersect(a: Rect, b: Rect) -> Rect {
+    let x0 = std.num.max<f32>(a.x, b.x)
+    let y0 = std.num.max<f32>(a.y, b.y)
+    let x1 = std.num.min<f32>(a.right(), b.right())
+    let y1 = std.num.min<f32>(a.bottom(), b.bottom())
+    Rect.new(x0, y0, std.num.max<f32>(x1 - x0, 0.0), std.num.max<f32>(y1 - y0, 0.0))
+}
+
+/// Nearest whole coordinate, with half units rounded away from zero: the one rule that puts an
+/// edge on a whole unit, for a box mid-move and for layout. The half is added in `f64`: in `f32`
+/// the sum is itself rounded, so 0.49999997 came out 1.
+pub fn snapped_edge(v: f32) -> i64 {
+    if !(v == v) { return 0 }
+    let d: f64 = if v < 0.0 { v.to_f64() - 0.5 } else { v.to_f64() + 0.5 }
+    if d <= -9.223372036854774e18 { -9223372036854774784 }
+    else if d >= 9.223372036854774e18 { 9223372036854774784 }
+    else { d.to_i64() }
+}
+
+/// Main axis for containers and linted layouts.
+@derive(Eq, Ord, Hash, Show, Copy)
+pub enum Axis {
+    Row,
+    Col,
+}
+
 /// Stable hierarchical identity of a node or stateful child, independent of `DefHash`.
 @derive(Ord, Hash, std.Default, Show, Copy)
 pub struct Id {
@@ -112,10 +170,8 @@ priv fn rotl64(x: u64, k: u64) -> u64 {
 }
 
 priv fn avalanche(tag: u64, h: u64) -> u64 {
-    let z0: u64 = (h ^ tag.wrapping_mul(11400714819323198485)).wrapping_add(11400714819323198485)
-    let z1: u64 = (z0 ^ z0 >> 30).wrapping_mul(13787848793156543929)
-    let z2: u64 = (z1 ^ z1 >> 27).wrapping_mul(10723151780598845931)
-    z2 ^ z2 >> 31
+    let g: u64 = std.rand.SPLITMIX_GAMMA
+    std.rand.splitmix_mix((h ^ tag.wrapping_mul(g)).wrapping_add(g))
 }
 
 priv fn step_key(parent: Id, local_hash: u64) -> Id {
@@ -202,8 +258,4 @@ pub fn key(name: str) -> Id {
 @inline(always)
 pub fn utf8_is_lead(b: u8) -> bool {
     (b & 0xC0u8) != 0x80u8
-}
-
-fn Rect.scaled_xy(r: ui.Rect, kx: f32, ky: f32) -> ui.Rect {
-    ui.Rect.new(r.x * kx, r.y * ky, r.w * kx, r.h * ky)
 }

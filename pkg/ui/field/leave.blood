@@ -18,7 +18,7 @@ enum AfterMarked {
 priv fn marked_text<Msg>(w: ui.Scene<Msg>) -> Option<(str, FieldBinding)> {
     let p = w.eph.preedit?
     let f = focused_single_field(w)?
-    if p.field != f.id { return .None }
+    if p.field != f.id || !(f.input_owner is .Scene) { return .None }
     .Some((std.text.from_utf8_lossy(w.eph.preedit_text()), f))
 }
 
@@ -42,7 +42,7 @@ priv fn composed_spot<Msg>(w: ui.Scene<Msg>, f: FieldBinding, x: f32) -> Option<
     let count = shown.field_stops.len().to_u32()
     if !field_stops_valid(shown.field_stops.view_of(), 0u32, count) { return .None }
     let st = shown.style[i]
-    let tr = button_text_rect(shown.presented[i], st.pad)
+    let tr = button_text_rect_in(shown.presented[i], st.pad, w.slab.laid.is_cell_medium())
     let line_w = field_stops_width(shown.field_stops.view_of(), 0u32, count)
     let cursor: u64 = 0u64
     let (dx, min_w) = field_slide_info(shown, i, mut cursor)

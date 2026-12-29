@@ -47,13 +47,8 @@ int main(void) {
         count_calls(@selector(performWindowDragWithEvent:), &g_drags);
         count_calls(@selector(performZoom:), &g_zooms);
         count_calls(@selector(performMiniaturize:), &g_zooms);
-        // WindowServer would move the window before the app hears of the press. What lies under Metal can't take one.
-        bool metal = false;
-        for (NSView *v in g_window.contentView.subviews) {
-            if ([v isKindOfClass:NSClassFromString(@"UiMetalView")]) metal = true;
-            CHECK(!metal || !v.mouseDownCanMoveWindow, "%s", v.className.UTF8String);
-        }
-        CHECK(metal);
+        NSView *content = g_window.contentView.subviews.firstObject;
+        CHECK(!content.mouseDownCanMoveWindow, "WindowServer would move the window before the app hears of the press");
         for (CGFloat y = 8.0; y < 52.0; y += 14.0) {
             drag(y, false);
             CHECK(g_drags == 0, "%g: a tab moved the window", y);
@@ -73,9 +68,7 @@ int main(void) {
         post(NSEventTypeLeftMouseDown, 200.0, 20.0, 2);
         post(NSEventTypeLeftMouseUp, 200.0, 20.0, 2);
         take(GOT_DOWN);
-        CHECK(blood_ui_move_window(g_host) == 1u && g_zooms == 0);
-        take(GOT_DOWN);  // It zooms with the next poll.
-        CHECK(g_zooms == zooms && g_drags == 0, "%d", g_zooms);
+        CHECK(blood_ui_move_window(g_host) == 1u && g_zooms == zooms && g_drags == 0, "%d", g_zooms);
         blood_ui_close(g_host);
         puts("ok");
     }

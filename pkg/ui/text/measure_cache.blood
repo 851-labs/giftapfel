@@ -3,7 +3,7 @@
 /// against the live host between draw passes before presentation.
 namespace ui.engine
 
-/// Maximum distinct `(size_pt, slot, text)` entries retained in a `TextMeasureCache`.
+/// Maximum distinct `(size_pt, slot, features, text)` entries retained in a `TextMeasureCache`.
 const MAX_MEASURE_ENTRIES: u64 = 8192u64
 /// Maximum total UTF-8 bytes stored across all retained `TextMeasureCache` entries.
 const MAX_MEASURE_BYTES: u64 = 262144u64
@@ -24,22 +24,22 @@ priv const DEFAULT_MEASURE_FALLBACK: f32 = 7.8
 /// Internal to `pkg/ui` (bare visibility because `priv` is `(package, namespace)`-scoped while callers in `pkg/ui` span `ui` and test namespaces).
 /// Abstraction over `WindowHost.measure_text` so `TextMeasureCache` resolution can be tested
 /// deterministically alongside the live `WindowHost` layer (matching `HostTextOps`).
-/// `face` is a `ui.FACE_*` slot.
+/// `face` packs the low-byte `ui.FACE_*` slot with `Font.feature_bits` in `face >> 8`.
 service MeasureTextHost {
     fn measure(handle: u64, text: [u8], size_pt: f32, face: u32) -> f32
     /// The x of every grapheme stop `at` in `text`. Returns `at.len()`, or zero when it cannot.
     fn offsets(handle: u64, text: Vec<u8>, size_pt: f32, face: u32, at: Vec<u64>, mut out: Vec<f32>) -> u64
 }
 
-/// Calls `ui.WindowHost.measure_text` with an empty family slice so the host resolves the
-/// `ui.FACE_*` slot.
+/// Calls `ui.WindowHost.measure_text` with an empty family slice so the host resolves the packed
+/// `face` key (low-byte `ui.FACE_*` slot plus `Font.feature_bits` shifted by 8).
 priv fn measure_host_text(handle: u64, text: [u8], size_pt: f32, face: u32) -> f32 needs { ui.WindowHost } {
     let empty: [u8] = text[0u64..0u64]
     ui.WindowHost.measure_text(handle, text, size_pt, face.to_u64(), empty)
 }
 
 /// Internal to `pkg/ui` (bare visibility because `priv` is `(package, namespace)`-scoped): live `MeasureTextHost` backed directly by `ui.WindowHost.measure_text`
-/// with an empty family slice so the host resolves the slot.
+/// with an empty family slice so the host resolves the packed `face` key (slot and feature bits).
 layer LiveMeasureTextHost: MeasureTextHost needs { ui.WindowHost } {
     fn measure(handle: u64, text: [u8], size_pt: f32, face: u32) -> f32 {
         measure_host_text(handle, text, size_pt, face)
@@ -248,8 +248,8 @@ priv fn reset_pending_buffers(mut c: TextMeasureCache) {
 }
 
 /// Discards any unresolved pending measurement keys, bumping `drop_rev` (and `seq`) only when
-/// at least one queued entry is dropped without resolving so a draw with a `measure_miss`
-/// re-runs on the next draw instead of staying stranded on fallback width.
+/// at least one queued entry is dropped without resolving so memos captured with `measure_miss`
+/// re-run on the next draw instead of staying stranded on fallback width.
 @inline(always)
 @budget(max_heap_allocs: 0)
 fn TextMeasureCache.clear_pending(mut c: TextMeasureCache) {
@@ -319,7 +319,8 @@ fn TextMeasureCache.advance_frame(mut c: TextMeasureCache) {
     }
 }
 
-/// Looks up `(size_pt, slot, text)` in `c`. On a warm hit, returns `(width, false)` with zero
+/// Looks up `(size_pt, slot, features, text)` in `c`, packing `slot | (features << 8)` as the
+/// `face` key. On a warm hit, returns `(width, false)` with zero
 /// heap allocations. On a live-host miss within bounds, queues the key (deduplicated) and returns
 /// `(fallback, true)`. Assumes `text.len() > 0`, `size_pt > 0.0`, and `sc > 0.0`.
 fn TextMeasureCache.lookup_or_queue(
@@ -328,8 +329,9 @@ fn TextMeasureCache.lookup_or_queue(
     size_pt: f32,
     sc: f32,
     slot: u8,
+    features: u32 = 0u32,
 ) -> (f32, bool) {
-    let face = slot.to_u32()
+    let face = slot.to_u32() | (features << 8u32)
     let n = text.len()
     if c.handle == 0u64 || n > MAX_MEASURE_SINGLE_STR {
         return (host_fallback_width(c.fallback_adv, sc, text, face), false)
@@ -456,7 +458,7 @@ fn TextMeasureCache.resolve_pending(mut c: TextMeasureCache) -> u64 needs { Meas
 namespace ui
 
 /// Internal to `pkg/ui`: synchronizes the active `TextMeasureCache` with `HostText.headless()`
-/// before a non-host `Scene.step` or `step_with`.
+/// before a non-host `Scene.step` / `step_with` / `step_outline_with`.
 @budget(max_heap_allocs: 0)
 fn prepare_headless_measure<Msg>(mut w: ui.Scene<Msg>) {
     let text = ui.engine.HostText.headless()
@@ -493,6 +495,14 @@ fn prepare_host_measure<Msg>(mut w: ui.Scene<Msg>, text: ui.engine.HostText) nee
         }
         if w.slab.v.measure_stale() { w.note_measure_stale() }
     }
+}
+
+/// Before hit testing between frames, make the latest text widths available to
+/// `w.slab.v.measure_text` and `measure_bytes`. A staged draw may own the cache.
+/// Unseen text still uses the fallback until the next host step.
+@budget(max_heap_allocs: 0)
+pub fn Scene.keep_text_widths<Msg>(mut w: ui.Scene<Msg>) {
+    w.slab.v.take_measure(mut w.draft)
 }
 
 /// Internal to `pkg/ui`: `prepare_host_measure` wired to `LiveMeasureTextHost`.

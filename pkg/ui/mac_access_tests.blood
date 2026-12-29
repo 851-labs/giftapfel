@@ -10,7 +10,7 @@ priv fn run(argv: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { 
 /// What the probe says when it is built with `define`.
 priv fn heard(bin: str, define: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
     let built = run([
-        "xcrun", "clang", "-std=c23", "-fobjc-arc", "-mmacosx-version-min=26.0", "-Wall", "-Wextra", "-Werror",
+        "xcrun", "clang", "-std=c23", "-fobjc-arc", "-mmacosx-version-min=15.0", "-Wall", "-Wextra", "-Werror",
         "-Ipkg/ui/mac", "-Ipkg/ui", define.clone(), "pkg/ui/mac/access_probe_mac.m", "-framework", "Cocoa",
         "-o", bin.clone()
     ])?
@@ -22,6 +22,7 @@ priv fn heard(bin: str, define: str) -> str needs { std.sys.Process } fails { st
 
 /// NSTableView has a cell in each row and one column. The place is in the row and the cell, the words in the cell.
 test "a list with numbered rows is the table that NSTableView shows VoiceOver" {
+    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -47,17 +48,23 @@ test "a list with numbered rows is the table that NSTableView shows VoiceOver" {
     }
 }
 
-test "a heading has its own kind and its level" {
+test "a heading has its own kind and its level on every macOS" {
+    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access_heading")?
         defer std.r#test.TempDir.close_quiet(move td)
+        // Before macOS 26 the level is the value, as in WebKit.
+        let old = heard(td.join("old")?, "-DUI_A11Y_TEST_OLD_HEADINGS")?
+        assert old.contains("7: AXHeading kind=heading label=Changes value=2\n")
+        assert old.contains("8: AXHeading kind=heading label=Today index=0\n")
         let now = heard(td.join("now")?, "-DUI_A11Y_TEST")?
         assert now.contains("7: AXHeading kind=heading label=Changes level=2\n")
-        assert now.contains("8: AXHeading kind=heading label=Today index=0\n")
+            || now.contains("7: AXHeading kind=heading label=Changes value=2\n")
     }
 }
 
 test "only what opens says whether it is open, and says when that changes" {
+    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access_open")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -69,6 +76,7 @@ test "only what opens says whether it is open, and says when that changes" {
 }
 
 test "a search, a secret and a plain field are told apart, and keep their names" {
+    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access_field")?
         defer std.r#test.TempDir.close_quiet(move td)
@@ -81,6 +89,7 @@ test "a search, a secret and a plain field are told apart, and keep their names"
 }
 
 test "each kind has only the actions and states that are its own" {
+    if std.os.target_os() != 1u8 { return }
     provide { std.sys.FsSys, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess } {
         let td = std.r#test.TempDir.with_prefix("ui_mac_access_actions")?
         defer std.r#test.TempDir.close_quiet(move td)

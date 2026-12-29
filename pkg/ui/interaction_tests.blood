@@ -24,4 +24,5 @@ test "KeyChord equality, hashing, and KeyIn conversions match modifier bits" {
     assert ui.KeyChord.from_key_in(.Space, ui.Mods {}) == .Some(want_space)
     assert ui.KeyChord.from_key_in(.F { n: 0u8 }, ui.Mods {}) is .None
     assert ui.KeyChord.from_key_in(.F { n: 36u8 }, ui.Mods {}) is .None
+    assert ui.KeyChord.from_key_in(.Hotkey { id: 1u32 }, ui.Mods {}) is .None
 }

@@ -73,12 +73,14 @@ static void print_element(NSAccessibilityElement *el) {
     say(line, @"value", el.accessibilityValue);
     say(line, @"placeholder", el.accessibilityPlaceholderValue);
     say(line, @"help", el.accessibilityHelp);
+    if (@available(macOS 26.0, *)) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    if ([el.accessibilityAttributeNames containsObject:NSAccessibilityHeadingLevelAttribute]) {
-        say(line, @"level", [el accessibilityAttributeValue:NSAccessibilityHeadingLevelAttribute]);
-    }
+        if ([el.accessibilityAttributeNames containsObject:NSAccessibilityHeadingLevelAttribute]) {
+            say(line, @"level", [el accessibilityAttributeValue:NSAccessibilityHeadingLevelAttribute]);
+        }
 #pragma clang diagnostic pop
+    }
     if ([el isAccessibilitySelectorAllowed:@selector(isAccessibilityExpanded)]) say(line, @"open", @(el.isAccessibilityExpanded));
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityIndex)]) say(line, @"index", @(el.accessibilityIndex));
     if ([el isAccessibilitySelectorAllowed:@selector(accessibilityRowCount)]) say(line, @"rows", @(el.accessibilityRowCount));

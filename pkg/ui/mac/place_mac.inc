@@ -30,7 +30,7 @@ static NSRect place_on_displays(NSRect saved, const NSRect *visible, size_t coun
 uint64_t blood_ui_remember_place(uint64_t host, const uint8_t *name, uint64_t len) {
     BORROW_SHELL(s, host);
     // A replay always opens in the same place and leaves the person's alone.
-    if (!s || s->headless || !s->window || !name || len == 0 || getenv("GIFTAPFEL_BACKGROUND")) return 0;
+    if (!s || s->headless || !s->window || s->is_panel || !name || len == 0 || getenv("GIFTAPFEL_BACKGROUND")) return 0;
     @autoreleasepool {
         NSString *kind = [[NSString alloc] initWithBytes:name length:(NSUInteger)len encoding:NSUTF8StringEncoding];
         if (!kind) return 0;
@@ -48,7 +48,8 @@ uint64_t blood_ui_remember_place(uint64_t host, const uint8_t *name, uint64_t le
         for (NSScreen *screen in NSScreen.screens) if (count < 16u) visible[count++] = screen.visibleFrame;
         want = place_on_displays(want, visible, count);
         [win setFrame:want display:NO];
-        uint32_t w = (uint32_t)lround(want.size.width), h = (uint32_t)lround(want.size.height);
+        float sc = s->ui_scale > 0.0f ? s->ui_scale : 1.0f;
+        uint32_t w = (uint32_t)lround(want.size.width / sc), h = (uint32_t)lround(want.size.height / sc);
         blood_ui_set_logical_size(host, w, h);
         return (uint64_t)w << 32 | h;
     }

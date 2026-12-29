@@ -1,9 +1,18 @@
 # ui.authority
 
-Decides whether a control that an input hit may still act: it was on the screen, it is enabled, and it is the same one as when the press began. No C, no clock, no side effects.
+Pure, zero-FFI kernel for synchronous control lifetimes, displayed input routes, and request admission (`namespace ui.authority`; `caps: []`). Keeps resident input addresses independent of declaration order and code images across windows and frames.
 
-- `contract.blood`: the types
-- `authority.blood`: the owners of controls and the requests in flight
-- `picking.blood`: which region a point is in
+## Key files
 
-Test it with `./b test pkg/ui/authority`.
+- `package.blood` — package manifest
+- `contract.blood` — public contract types (`ControlRegistry`, `DisplayedLatch`, `Owner`, `Target`, `Right`, `Ticket`, `RouteTable`)
+- `authority.blood` — `Registry` and `Pipeline` state backing owner lifetimes and request tickets
+- `picking.blood` — region picking (`pick_region`, `pick_region_below`), control/field lookup, and `check_right`
+- `authority_tests.blood` — unit tests
+
+## Check & test
+
+```sh
+blood check pkg/ui/authority/
+blood test pkg/ui/authority/
+```

@@ -118,13 +118,13 @@ priv fn blank_shape(hash: u64, size_bits: u32, face: u32, frame: u32, text: [u8]
     while q < text.len {
         let (cp, step) = ui.utf8_scalar(text, q, text.len)
         if cp >= 0x590u32 {
-            let class = ui.tokens.bidi_class(cp)
+            let class = ui.bidi_class(cp)
             if class == ui.tokens.BIDI_R || class == ui.tokens.BIDI_AL {
                 mixed = true
                 if !strong { rtl = true; strong = true }
             } else if class == ui.tokens.BIDI_AN { mixed = true }
             else if class == ui.tokens.BIDI_L { strong = true }
-        } else if !strong && ui.tokens.bidi_class(cp) == ui.tokens.BIDI_L { strong = true }
+        } else if !strong && ui.bidi_class(cp) == ui.tokens.BIDI_L { strong = true }
         q += if step > 0u64 { step } else { 1u64 }
     }
     let own: Vec<u8> = Vec.with_capacity<u8>(text.len)

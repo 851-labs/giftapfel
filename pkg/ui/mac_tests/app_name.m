@@ -20,12 +20,12 @@ int main(void) {
         CHECK([title(@selector(hide:)) isEqualToString:with_name(@"Hide", process)], "%s", title(@selector(hide:)).UTF8String);
         CHECK([title(NSSelectorFromString(@"cmdQuit:")) isEqualToString:with_name(@"Quit", process)]);
 
-        // A menu bar of the app's own: a menu named "Miso" with Hide and Quit.
-        static const uint8_t bar[] = { 2, 3, 4, 0, 'M', 'i', 's', 'o', 0, 0, 6, 7, 6, 10, 4 };
+        // A menu bar of the app's own: a menu named "Orchard" with Hide and Quit.
+        static const uint8_t bar[] = { 2, 3, 7, 0, 'O', 'r', 'c', 'h', 'a', 'r', 'd', 0, 0, 6, 7, 6, 10, 4 };
         CHECK(blood_ui_ask(g_host, ASK_BAR, 1u, bar, sizeof bar) == 1u);
         take(0u);
-        CHECK([title(@selector(hide:)) isEqualToString:@"Hide Miso"], "%s", title(@selector(hide:)).UTF8String);
-        CHECK([title(NSSelectorFromString(@"cmdQuit:")) isEqualToString:@"Quit Miso"]);
+        CHECK([title(@selector(hide:)) isEqualToString:@"Hide Orchard"], "%s", title(@selector(hide:)).UTF8String);
+        CHECK([title(NSSelectorFromString(@"cmdQuit:")) isEqualToString:@"Quit Orchard"]);
         blood_ui_close(g_host);
         puts("ok");
     }

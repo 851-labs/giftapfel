@@ -1,4 +1,4 @@
-/// Focused tests for `Window.present_offscreen` and `Window.font_metrics` (plus `metrics_reply`
+/// Focused tests for `Window.present_offscreen` and `Window.font_metrics` (plus `txa_host_reply`
 /// validation): closed/headless behavior, parity with `Window.flush_offscreen` across frame kinds
 /// and `active` flags (without setting `PRESENT_SYNC_TX` or clearing pending onscreen submits),
 /// zero-allocation `font_metrics` decoding, and live headless host checks when available.
@@ -7,10 +7,11 @@ namespace ui.engine
 priv fn synthetic_window(handle: u64) -> ui.Window {
     let sh = ui.Window.headless(ui.tokens.Theme.Dark)
     sh.core.handle = handle
+    sh.core.gpu.plan.device_gen = handle
     sh
 }
 
-test "metrics_reply accepts only four valid finite slots without heap allocation" {
+test "txa_host_reply accepts only four valid finite slots without heap allocation" {
     let good: [f32; 4] = [12.5, 3.5, 2.0, 9.0]
     let tight: [f32; 4] = [10.0, 0.0, 0.0, 0.0]
     let short_slots: [f32; 3] = [12.5, 3.5, 2.0]
@@ -27,21 +28,21 @@ test "metrics_reply accepts only four valid finite slots without heap allocation
     let ninf_descent: [f32; 4] = [12.0, 0.0 - inf_val, 0.0, 9.0]
 
     let a0 = std.perf.heap_allocs()
-    assert metrics_reply(4u64, good) == Option.Some(ui.FontMetrics { ascent: 12.5, descent: 3.5, leading: 2.0, cap_height: 9.0 })
-    assert metrics_reply(4u64, tight) == Option.Some(ui.FontMetrics { ascent: 10.0, descent: 0.0, leading: 0.0, cap_height: 0.0 })
-    assert metrics_reply(0u64, good) is Option.None
-    assert metrics_reply(3u64, good) is Option.None
-    assert metrics_reply(5u64, good) is Option.None
-    assert metrics_reply(4u64, short_slots) is Option.None
-    assert metrics_reply(4u64, zero_ascent) is Option.None
-    assert metrics_reply(4u64, neg_ascent) is Option.None
-    assert metrics_reply(4u64, neg_descent) is Option.None
-    assert metrics_reply(4u64, neg_leading) is Option.None
-    assert metrics_reply(4u64, neg_cap) is Option.None
-    assert metrics_reply(4u64, nan_ascent) is Option.None
-    assert metrics_reply(4u64, nan_leading) is Option.None
-    assert metrics_reply(4u64, inf_cap) is Option.None
-    assert metrics_reply(4u64, ninf_descent) is Option.None
+    assert txa_host_reply(4u64, good) == Option.Some(ui.FontMetrics { ascent: 12.5, descent: 3.5, leading: 2.0, cap_height: 9.0 })
+    assert txa_host_reply(4u64, tight) == Option.Some(ui.FontMetrics { ascent: 10.0, descent: 0.0, leading: 0.0, cap_height: 0.0 })
+    assert txa_host_reply(0u64, good) is Option.None
+    assert txa_host_reply(3u64, good) is Option.None
+    assert txa_host_reply(5u64, good) is Option.None
+    assert txa_host_reply(4u64, short_slots) is Option.None
+    assert txa_host_reply(4u64, zero_ascent) is Option.None
+    assert txa_host_reply(4u64, neg_ascent) is Option.None
+    assert txa_host_reply(4u64, neg_descent) is Option.None
+    assert txa_host_reply(4u64, neg_leading) is Option.None
+    assert txa_host_reply(4u64, neg_cap) is Option.None
+    assert txa_host_reply(4u64, nan_ascent) is Option.None
+    assert txa_host_reply(4u64, nan_leading) is Option.None
+    assert txa_host_reply(4u64, inf_cap) is Option.None
+    assert txa_host_reply(4u64, ninf_descent) is Option.None
     assert std.perf.heap_allocs() == a0
 }
 
@@ -187,13 +188,15 @@ test "Window.present_offscreen on a headless window returns 0 and preserves pend
 test "Window.present_offscreen matches Window.flush_offscreen across frame kinds and active flags" {
     provide { ui.WindowHost } {
         let ran = false
-        let a = ui.Window.open(320.0, 200.0, "present-off-a", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
-        let b = ui.Window.open(320.0, 200.0, "present-off-b", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
-        defer a.close()
-        defer b.close()
-        if a.is_open() && b.is_open() {
-            assert_offscreen_parity(mut a, mut b, false)
-            ran = true
+        if !ui.host_capabilities().is_empty() {
+            let a = ui.Window.open(320.0, 200.0, "present-off-a", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+            let b = ui.Window.open(320.0, 200.0, "present-off-b", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+            defer a.close()
+            defer b.close()
+            if a.is_open() && b.is_open() {
+                assert_offscreen_parity(mut a, mut b, false)
+                ran = true
+            }
         }
         if !ran {
             // Stub or unavailable native host: exercise full flush_with_flags with deterministic 0 return.
@@ -228,30 +231,32 @@ test "Window.font_metrics returns None for closed, invalid-size, and declining h
         assert std.perf.heap_allocs() == a0
 
         // On platforms with a live headless host, match WindowHost.font_metrics directly.
-        let sh = ui.Window.open(160.0, 120.0, "font-metrics", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
-        defer sh.close()
-        if sh.is_open() {
-            let raw: [f32; 4] = [0.0; 4]
-            let got = ui.WindowHost.font_metrics(sh.host_handle(), 13.0, ui.FACE_REGULAR.to_u64(), mut raw)
-            let a1 = std.perf.heap_allocs()
-            let res = sh.font_metrics(13.0, ui.FACE_REGULAR)
-            for sz in bad_sizes {
-                assert sh.font_metrics(sz, ui.FACE_REGULAR) is Option.None
-            }
-            assert std.perf.heap_allocs() == a1
-            if got == ui.FONT_METRICS_LEN {
-                let expected = ui.FontMetrics {
-                    ascent: raw[0u64],
-                    descent: raw[1u64],
-                    leading: raw[2u64],
-                    cap_height: raw[3u64],
+        if !ui.host_capabilities().is_empty() {
+            let sh = ui.Window.open(160.0, 120.0, "font-metrics", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
+            defer sh.close()
+            if sh.is_open() {
+                let raw: [f32; 4] = [0.0; 4]
+                let got = ui.WindowHost.font_metrics(sh.host_handle(), 13.0, ui.FACE_REGULAR.to_u64(), mut raw)
+                let a1 = std.perf.heap_allocs()
+                let res = sh.font_metrics(13.0, ui.FACE_REGULAR)
+                for sz in bad_sizes {
+                    assert sh.font_metrics(sz, ui.FACE_REGULAR) is Option.None
                 }
-                assert res == Option.Some(expected) && expected.valid()
-            } else {
-                assert res is Option.None
+                assert std.perf.heap_allocs() == a1
+                if got == ui.FONT_METRICS_LEN {
+                    let expected = ui.FontMetrics {
+                        ascent: raw[0u64],
+                        descent: raw[1u64],
+                        leading: raw[2u64],
+                        cap_height: raw[3u64],
+                    }
+                    assert res == Option.Some(expected) && expected.valid()
+                } else {
+                    assert res is Option.None
+                }
+                sh.close()
+                assert sh.font_metrics(13.0, ui.FACE_REGULAR) is Option.None
             }
-            sh.close()
-            assert sh.font_metrics(13.0, ui.FACE_REGULAR) is Option.None
         }
     }
 }

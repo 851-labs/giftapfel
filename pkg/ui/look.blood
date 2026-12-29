@@ -70,7 +70,7 @@ pub struct DressInks {
     pane: Option<ui.Color> = .None
 }
 
-/// The same for both appearances, and how wide the focus ring is: 3 points at most.
+/// The same for both appearances, and how wide the focus ring is: 3 points at most. See `Scene.set_dress`.
 @derive(Copy, Eq)
 pub struct Dress {
     /// A number for the theme. With another one everything is drawn anew.
@@ -107,7 +107,7 @@ pub struct Look {
     /// How soon a second press has to come to make a double click.
     double_click_ns: u64 = ui.DOUBLE_CLICK_NS
     colors: ui.SystemColors
-    /// What the app's theme changes. The host doesn't know of it.
+    /// What the app's theme changes. The host doesn't know of it, and `Scene.set_dress` sets it.
     dress: ui.Dress = ui.Dress {}
 }
 
@@ -210,6 +210,10 @@ pub fn View.look<Msg>(v: ui.View<Msg>) -> ui.Look { v.look }
 pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
     if look == w.slab.v.look && look == w.draft.look && w.slab.v.decl.ink is .Some(_) { return }
     if look.reduce_motion != w.slab.v.look.reduce_motion { w.prefer(if look.reduce_motion { .Reduced } else { .Full }) }
+    if look.dark != w.slab.v.look.dark {
+        w.slab.v.springs.ask_again()
+        w.draft.springs.ask_again()
+    }
     w.slab.v.look = look
     w.draft.look = look
     w.eph.input_clicks.within_ns = look.double_click_ns
@@ -217,7 +221,17 @@ pub fn Scene.set_look<Msg>(mut w: ui.Scene<Msg>, look: ui.Look) {
     let ink = ui.engine.LookInk.of(look)
     w.slab.v.decl.ink = .Some(ink)
     w.draft.decl.ink = .Some(ink)
+    // A row reused by revision holds the old colors.
+    w.slab.v.drop_memos()
+    w.draft.drop_memos()
     w.invalidate()
+}
+
+/// Gives the scene the colors of an app's theme for what the engine draws by itself. They stay when the Mac's look
+/// changes. Everything is drawn anew.
+pub fn Scene.set_dress<Msg>(mut w: ui.Scene<Msg>, dress: ui.Dress) {
+    let look = ui.Look { dress, ..w.slab.v.look }
+    w.set_look(look)
 }
 
 namespace ui.engine

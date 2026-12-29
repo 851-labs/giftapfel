@@ -4,8 +4,36 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifndef blood_f32x4_defined
+#define blood_f32x4_defined
+#if defined(__clang__)
 typedef float blood_f32x4 __attribute__((ext_vector_type(4)));
+#elif defined(__GNUC__)
+typedef float blood_f32x4 __attribute__((vector_size(16)));
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+#include <arm_neon.h>
+typedef __n128 blood_f32x4;
+#else
+#error "blood_f32x4 requires Clang, GCC, or MSVC ARM64 vector ABI support"
+#endif
+#endif
+#ifndef blood_f16x4_defined
+#define blood_f16x4_defined
+#if defined(__clang__) && defined(__FLT16_MANT_DIG__)
 typedef _Float16 blood_f16x4 __attribute__((ext_vector_type(4)));
+#elif defined(__clang__)
+typedef uint16_t blood_f16x4 __attribute__((ext_vector_type(4)));
+#elif defined(__GNUC__) && defined(__FLT16_MANT_DIG__)
+typedef _Float16 blood_f16x4 __attribute__((vector_size(8)));
+#elif defined(__GNUC__)
+typedef uint16_t blood_f16x4 __attribute__((vector_size(8)));
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+#include <arm_neon.h>
+typedef __n64 blood_f16x4;
+#else
+#error "blood_f16x4 requires Clang, GCC, or MSVC ARM64 vector ABI support"
+#endif
+#endif
 typedef struct QuadInst {
     blood_f32x4 rect;
     blood_f32x4 clip;
@@ -29,8 +57,33 @@ _Static_assert(offsetof(QuadInst, fill) == 56, "QuadInst.fill: offset");
 _Static_assert(offsetof(QuadInst, second_ink) == 64, "QuadInst.second_ink: offset");
 _Static_assert(offsetof(QuadInst, shadow) == 72, "QuadInst.shadow: offset");
 
+#ifndef blood_f32x2_defined
+#define blood_f32x2_defined
+#if defined(__clang__)
 typedef float blood_f32x2 __attribute__((ext_vector_type(2)));
+#elif defined(__GNUC__)
+typedef float blood_f32x2 __attribute__((vector_size(8)));
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+#include <arm_neon.h>
+typedef __n64 blood_f32x2;
+#else
+#error "blood_f32x2 requires Clang, GCC, or MSVC ARM64 vector ABI support"
+#endif
+#endif
+#ifndef blood_f16x2_defined
+#define blood_f16x2_defined
+#if defined(__clang__) && defined(__FLT16_MANT_DIG__)
 typedef _Float16 blood_f16x2 __attribute__((ext_vector_type(2)));
+#elif defined(__clang__)
+typedef uint16_t blood_f16x2 __attribute__((ext_vector_type(2)));
+#elif defined(__GNUC__) && defined(__FLT16_MANT_DIG__)
+typedef _Float16 blood_f16x2 __attribute__((vector_size(4)));
+#elif defined(__GNUC__)
+typedef uint16_t blood_f16x2 __attribute__((vector_size(4)));
+#else
+#error "blood_f16x2 requires Clang or GCC vector ABI support"
+#endif
+#endif
 typedef struct GlyphInst {
     blood_f32x2 pos;
     blood_f16x4 color;
@@ -48,7 +101,19 @@ _Static_assert(offsetof(GlyphInst, uv_pos) == 20, "GlyphInst.uv_pos: offset");
 _Static_assert(offsetof(GlyphInst, uv_size) == 24, "GlyphInst.uv_size: offset");
 _Static_assert(offsetof(GlyphInst, clip_ix) == 28, "GlyphInst.clip_ix: offset");
 
+#ifndef blood_u32x4_defined
+#define blood_u32x4_defined
+#if defined(__clang__)
 typedef uint32_t blood_u32x4 __attribute__((ext_vector_type(4)));
+#elif defined(__GNUC__)
+typedef uint32_t blood_u32x4 __attribute__((vector_size(16)));
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+#include <arm_neon.h>
+typedef __n128 blood_u32x4;
+#else
+#error "blood_u32x4 requires Clang, GCC, or MSVC ARM64 vector ABI support"
+#endif
+#endif
 typedef struct StrokeInst {
     blood_f32x4 ctrl;
     blood_f32x4 end_w;
@@ -184,5 +249,15 @@ _Static_assert(_Alignof(ClipRect) == 16, "ClipRect: align");
 _Static_assert(offsetof(ClipRect, rect) == 0, "ClipRect.rect: offset");
 _Static_assert(offsetof(ClipRect, radii) == 16, "ClipRect.radii: offset");
 _Static_assert(offsetof(ClipRect, bend) == 32, "ClipRect.bend: offset");
+
+typedef uint32_t ExternalSource;
+enum { ExternalSource_MetalTexture = 0, ExternalSource_PixelBuffer = 1, ExternalSource_Surface = 2 };
+_Static_assert(sizeof(ExternalSource) == 4, "ExternalSource: size");
+_Static_assert(_Alignof(ExternalSource) == 4, "ExternalSource: align");
+
+typedef uint32_t PixelOrder;
+enum { PixelOrder_Rgba8 = 0, PixelOrder_Bgra8 = 1 };
+_Static_assert(sizeof(PixelOrder) == 4, "PixelOrder: size");
+_Static_assert(_Alignof(PixelOrder) == 4, "PixelOrder: align");
 
 #endif

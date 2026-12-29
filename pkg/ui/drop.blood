@@ -92,8 +92,14 @@ pub fn View.on_drop<Msg>(mut v: ui.View<Msg>, send: |move ui.DropEvent| -> ui.Re
 
 /// Whether node `id` would take the drag that is over the window, so it can light up.
 pub fn View.drop_over<Msg>(mut v: ui.View<Msg>, id: ui.Id) -> bool {
+    // It changes without a message, so a memo must not keep the answer.
+    v.memo_poisoned = true
     !id.is_none() && v.drop_owner == id
 }
+
+/// Puts `p` on the clipboard: its file if it has one, and its picture as a PNG. Its `source` can be any
+/// `ui.Picture`. The Mac beeps when it is gone.
+pub fn Cmds.copy_parcel<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel) { c.send_parcel(p, .Copy) }
 
 /// Drags `p` out of the window, for the message of a `View.on_drag` whose pointer has strayed. The node `at`
 /// follows the pointer, its corners `radius` round. No node around `at` takes it back. A picture without a file becomes one where it is dropped.
@@ -113,6 +119,15 @@ pub fn Cmds.drag_text<Msg>(mut c: ui.Cmds<Msg>, text: str, at: ui.Id, lines: [ui
 priv fn Cmds.send_parcel<Msg>(mut c: ui.Cmds<Msg>, p: ui.Parcel, kind: ui.AskKind) {
     let wire = ui.engine.parcel_wire(p)
     c.asks.push(ui.HostAsk { kind, wire: move wire, choices: ui.engine.Choices {} })
+}
+
+/// Writes the picture of a held parcel to the file `path` as a PNG, before anything that the person does next. The
+/// folder is made if it isn't there, for this person alone. Nothing happens to a parcel that is a file.
+pub fn Cmds.save_parcel<Msg>(mut c: ui.Cmds<Msg>, source: str, path: str) {
+    let .Some(id) = ui.engine.held_id(source) else { return }
+    let wire = std.bytes.Bytes.new()
+    wire.push_str(path)
+    c.asks.push(ui.HostAsk { kind: .Save(id), wire: move wire, choices: ui.engine.Choices {} })
 }
 
 /// Forgets the pixels of a parcel that nothing shows any more. One that is a file stays where it is.
@@ -170,6 +185,9 @@ pub const TAKES_MOVE: u64 = 2u64
 pub const TAKES_LINK: u64 = 3u64
 /// Added when it wants every path, and no file read.
 const TAKES_PATHS: u64 = 16u64
+/// Only of a drag that ended: the Trash in the Dock took the files, and leaves the work to the app.
+pub const LENT_DELETE: u64 = 4u64
+
 /// Where `WindowHost.parcels` reads.
 const PARCELS_CLIPBOARD: u64 = 1u64
 const PARCELS_OVER: u64 = 2u64
@@ -332,7 +350,7 @@ fn mark_drop_last<Msg>(mut v: ui.View<Msg>) -> bool {
     if ix < v.msg_floor || ix >= v.decl.len() || v.decl.id[ix].is_none() { return false }
     let mark = Mark { node: v.last_closed, takes_drop: true, flags: 0u8, value_at: 0u32, value_len: 0u32 }
     insert_mark_sorted(mut v.decl, mark)
-    v.edited()
+    v.memo_edit(ix)
     true
 }
 
@@ -417,7 +435,7 @@ priv fn drop_field<Msg>(w: ui.Scene<Msg>, x: f32, y: f32, below: u32, other: Opt
     let best: Option<FieldBinding> = .None
     for f in w.slab.v.fields {
         if f.node >= below || (other is .Some(o) && f.node <= o.node) { continue }
-        if f.read_only { continue }
+        if !(f.kind is .SingleLine) || f.read_only || !(f.input_owner is .Scene) { continue }
         let .Some(r) = w.rect_of(f.id) else { continue }
         if !clip_to(w.slab.shown.clip[f.node.to_u64()], r).contains(x, y) || w.routing.displayed.is_occluded(f.id) { continue }
         best = .Some(f)
