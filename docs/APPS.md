@@ -20,10 +20,10 @@ Metal draws everything in a window, and all of it is called from Blood. The engi
 | Menus | `kit.drawn_menu`, with a `kit.MenuState` in the app’s state |
 | Alerts, popovers | `kit.dialog` with a `kit.Modal`, `kit.popper` |
 | Text cut to its room, with an ellipsis | `kit.shorten` |
-| A sidebar’s content that fades out under a search field | `giftapfel.content_edge` |
+| A page that blurs away under a toolbar or a search field | `kit.scroll.over_pane`, or `soft` in a `kit.scroll.Spec` |
 | Glass and materials anywhere | `v.glass`, `v.material`, `v.material_within` |
 | SF Symbols | `kit.Symbol`, where `.Custom` takes any name |
-| A conversation that stays at its end, and the bubble of a message | `kit.transcript.State`, `kit.transcript.Bubble` |
+| A conversation: messages, answers that come word by word, selection across them | `transcript.State`, with `sync` for its rows and `draw` |
 | Markdown, and an answer that comes word by word | `kit.markdown.State.new`, `State.answer_of`, `State.write` |
 
 The root of an app is one stack: the window, then its menus and alerts, which lie over it.

@@ -27,7 +27,8 @@ An example’s app is called after this repository, such as “Giftapfel Finder�
 | `pkg/ui` | The engine: layout, text, input, motion, accessibility and the Metal renderer, with the shaders for glass and materials. It is a changed copy of Blood’s own `ui`, by way of [Miso](https://github.com/851-labs/miso) |
 | `pkg/giftapfel` | The window of an app: its sidebar, inspector and toolbar, and pieces of glass |
 | `pkg/abi` | How C and Blood share types |
-| `pkg/kit` | Controls, fields, menus, alerts, popovers, lists, scrolling, transcripts and Markdown, in the Mac’s colors, type and motion |
+| `pkg/kit` | Controls, fields, menus, alerts, popovers, lists, scrolling and Markdown, in the Mac’s colors, type and motion |
+| `pkg/transcript` | A conversation as in Miso’s Agents: rows of Markdown that stream, fly, fold, select and scroll |
 | `pkg/replay` | What every app starts with: options, captures without a window, replays and the frame HUD |
 | `pkg/text` | Markdown and source highlighting, without drawing |
 | `pkg/appkit` | AppKit’s own colors and fonts, only to compare the kit’s with in tests |
