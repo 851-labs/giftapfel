@@ -215,24 +215,31 @@ pub fn Cmds.parcels<Msg>(c: ui.Cmds<Msg>) -> [ui.Parcel] { c.looked.view_of() }
 /// focus stays where it was. Answer with `Cmds.context_menu`.
 pub fn View.on_menu<Msg>(mut v: ui.View<Msg>, move msg: Msg) { v.take_menu_input(.Context, move msg) }
 
+/// The same for a menu that the app draws. `send` gets the point in the window where it goes.
+pub fn View.on_menu_at<Msg>(mut v: ui.View<Msg>, send: (f32, f32) -> Msg) {
+    if v.menu_asked(.Context) is .Some((x, y)) { v.reply = .Some(send(x, y)) }
+}
+
 /// Makes the button just closed open a menu on the press rather than the release, and with the up and
 /// down arrows. Give the button the same `msg`, for Space and Return. `style` is the one the menu opens
 /// with, so a screen reader can say what kind of button it is.
 pub fn View.opens_menu<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle, move msg: Msg) { v.take_menu_input(style, move msg) }
 
 priv fn View.take_menu_input<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle, move msg: Msg) {
+    if v.menu_asked(style) is .Some(_) { v.reply = .Some(move msg) }
+}
+
+/// Where the event of this draw asks for the menu of the node just closed. The caller has the message for the reply.
+priv fn View.menu_asked<Msg>(mut v: ui.View<Msg>, style: ui.MenuStyle) -> Option<(f32, f32)> {
     let asks = ui.InputMask.of(.Down).with(.Key)
-    if !ui.engine.mark_input_last(mut v, asks) { return }
+    if !ui.engine.mark_input_last(mut v, asks) { return .None }
     let flags: u8 = match style { .Context => ui.HAS_MENU, .PullDown => ui.MENU_BUTTON, .PopUp | .Over { .. } => ui.HAS_MENU | ui.MENU_BUTTON }
     ui.engine.insert_mark_sorted(mut v.decl, ui.engine.Mark { node: v.last_closed, flags, value_at: 0u32, value_len: 0u32 })
     let press = !(style is .Context)
-    let .Some(ev) = ui.engine.take_input_event(mut v, asks) else { return }
-    if ui.engine.asks_for_menu(ev, press) {
-        v.reply = .Some(move msg)
-        v.input_reply = ui.engine.INPUT_REPLY_MENU
-    } else {
-        v.input_reply = ui.engine.INPUT_REPLY_PASS
-    }
+    let .Some(ev) = ui.engine.take_input_event(mut v, asks) else { return .None }
+    let asked = ui.engine.asks_for_menu(ev, press)
+    v.input_reply = if asked { ui.engine.INPUT_REPLY_MENU } else { ui.engine.INPUT_REPLY_PASS }
+    if asked { .Some(ui.engine.menu_spot(ev)) } else { .None }
 }
 
 /// Whether the menu of node `id` is open. A row wears its ring while it is.
@@ -420,6 +427,12 @@ fn MenuDesk.take_bar<Msg: std.Clone>(mut d: MenuDesk<Msg>, token: u32, wire: std
     d.bar_token = token
     d.bar_wire = wire.clone()
     d.bar = .Some(offer.copied())
+}
+
+/// Where in the window a menu goes that `ev` asked for: at the pointer, or under the node of a key.
+@budget(max_heap_allocs: 0)
+fn menu_spot(ev: ui.InputEvent) -> (f32, f32) {
+    if ev.kind is .Key { .. } { (ev.rect.x, ev.rect.y + ev.rect.h) } else { (ev.rect.x + ev.x, ev.rect.y + ev.y) }
 }
 
 fn asks_for_menu(ev: ui.InputEvent, press: bool) -> bool {

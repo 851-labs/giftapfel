@@ -109,8 +109,8 @@ pub enum AreaAct {
     DropAway
     /// Text was dropped at byte `at` of the editor `id`. It `moves` there if it is the selection.
     Drop { text: str, at: u64, id: ui.Id, moves: bool, x: f32, y: f32 }
-    /// Opens the context menu on this selection.
-    Menu { anchor: u64, head: u64, read_only: bool }
+    /// Opens the context menu on this selection. `x` and `y` are where in the window, for an owner with a menu of its own.
+    Menu { anchor: u64, head: u64, read_only: bool, x: f32, y: f32 }
     /// Ends the input method's text, in an editor that can't be changed any more.
     LetGo
 }
@@ -412,7 +412,7 @@ pub fn TextArea.on(mut a: TextArea, move m: AreaMsg, mut cmds: ui.Cmds<AreaMsg>)
             if !had { a.epoch += 1u32 }
             return if had { .Edited } else { .Nothing }
         }
-        .Menu { anchor, head, read_only } => {
+        .Menu { anchor, head, read_only, .. } => {
             let had = a.composing()
             a.take_marked()
             a.focused = true
@@ -905,7 +905,8 @@ pub fn TextArea.draw(a: TextArea, key: str, flow: TextFlow, look: AreaLook, box_
             // A press outside the selection selects what it is on first, as the Mac's does.
             let keeps = ev.kind is .Key { .. } || pressed_in(flow, ev.x, ev.y + scroll, lo, hi)
             let (from, to) = if keeps { (anchor, head) } else { word_at(b, flow.under(ev.x, ev.y + scroll)) }
-            return .Menu(AreaMsg { scroll: .Some(scroll), act: .Menu { anchor: from, head: to, read_only: look.read_only } })
+            let (x, y) = ui.engine.menu_spot(ev)
+            return .Menu(AreaMsg { scroll: .Some(scroll), act: .Menu { anchor: from, head: to, read_only: look.read_only, x, y } })
         }
         if (look.tabs_on || look.read_only) && ev.kind is .Key { key: .Tab, .. } { return .Pass }
         match move ev.kind {
