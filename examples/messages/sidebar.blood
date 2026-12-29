@@ -77,7 +77,8 @@ fn State.draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
         v.scope("list", { (move m: kit.navigation.Msg) -> Msg => .List(move m) }) { mut v =>
             s.list.draw_own(p, mut v, w, h, .None) { mut v, f => s.draw_row(mut v, f, p) }
         }
-        kit.scroll.over_pane(mut v, "edge", LIST_TOP, s.list.above(v.now_ns), p, false)
+        // What goes under the field begins to fade before it gets there.
+        kit.scroll.over_pane(mut v, "edge", LIST_TOP + kit.SPACE_L, s.list.above(v.now_ns), p, false)
     }
     kit.place_at(mut v, "search", kit.SPACE_M, giftapfel.BAR) { mut v =>
         kit.toolbar_search(mut v, "find", s.search, kit.Search { w: w - kit.SPACE_M * 2.0 }, SEARCH_H, p) { move t => .Search(move t) }

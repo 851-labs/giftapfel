@@ -41,7 +41,7 @@ impl ui.App<Msg> for Window {
 }
 priv fn top_of(d: kit.testing.Desk<Window, Msg>, note: u64) -> f32 {
     let content = ui.key("root").child("chrome").child("window").child("middle").child("content")
-    (d.scene.rect_of(content.child("chat").child("transcript").child("rows").index(note)) ?? ui.Rect.zero()).y
+    (d.scene.rect_of(content.child("chat").index(d.page.s.open).child("transcript").child("rows").index(note)) ?? ui.Rect.zero()).y
 }
 
 test "a chat keeps to its end, and one that was scrolled away from it is where it was" {

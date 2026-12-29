@@ -41,9 +41,13 @@ struct State {
     told: kit.Modal = kit.Modal.new()
     next: u64 = 1_000_000
 }
+/// How narrow the chat and the details can get.
+const LEAST_CHAT: f32 = 320.0
+const LEAST_DETAILS: f32 = 280.0
+
 fn State.new() -> State {
     let panes = giftapfel.Panes {
-        side: giftapfel.PaneSize { usual: 300.0, min: 220.0, max: 390.0 }, inspector: giftapfel.PaneSize { usual: 300.0, min: 280.0, max: 400.0 }
+        side: giftapfel.PaneSize { usual: 300.0, min: 220.0, max: 390.0 }, inspector: giftapfel.PaneSize { usual: 300.0, min: LEAST_DETAILS, max: 400.0 }
     }
     let s = State { chrome: giftapfel.Chrome.new(panes), chats: opening_chats() }
     s.list.hands_typing = true
@@ -55,7 +59,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let p = giftapfel.palette(mut v)
     // Menus and alerts lie over the window, so all three share a stack.
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: 360.0, bar_face: false }, Msg.Chrome
+        giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: LEAST_CHAT, bar_face: false }, Msg.Chrome
             { mut v, w => s.draw_sidebar(mut v, w, p.on_pane()) }
             { mut v, w => s.draw_chat(mut v, w, p) }
             { mut v, l, r => s.draw_toolbar(mut v, l, r, p) }

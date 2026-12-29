@@ -6,6 +6,8 @@ priv const FADE_NS: f32 = 160_000_000.0
 /// How long a message counts as new.
 priv const NEW_NS: u64 = 1_000_000_000
 priv const JUMP: f32 = 30.0
+/// The corner of the line from a message to its answer.
+priv const THREAD_ROUND: f32 = 16.0
 
 /// How far something is that began at `start`, from 0 to 1.
 priv fn way(mut v: ui.View<Msg>, start: Option<u64>, long: f32, p: kit.Palette) -> f32 {
@@ -25,8 +27,9 @@ fn State.draw_chat(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     let goal: Option<Goal> = .None
     if c.dots is .Some(_) { v.keep_moving() }
     let page = messages.talk.Page { name: "Messages with ${c.name}", w, h: view, top: giftapfel.BAR + kit.SPACE_S, bottom: a.h + UNDER + CLEAR + TAIL }
-    let shown = ui.Style { opacity: 0.3 + 0.7 * way(mut v, s.turned, FADE_NS, p) }
+    let shown = ui.Style { swap_children: true, opacity: 0.3 + 0.7 * way(mut v, s.turned, FADE_NS, p) }
     v.stack("chat", ui.Box { h: .Fill, style: v.style(shown) }) { mut v =>
+        let one = v.open_stack_ix(s.open, ui.Box { h: .Fill })
         c.scroll.draw(mut v, p, page, rows.view_of(), Msg.Talk
             { mut v, i => if i < all.len() { lay(mut v, c, all, i, a.w, p).h } else { dots_box(c, all).bottom() } }
             { mut v, i, top =>
@@ -43,6 +46,7 @@ fn State.draw_chat(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
                 v.end(move on)
                 v.end(move g)
             })
+        v.end(move one)
     }
     draw_end(mut v, a, w, p)
     kit.scroll.over(mut v, "edge", giftapfel.BAR + kit.SPACE_L, c.scroll.above(v.now_ns), p, false)
@@ -102,11 +106,13 @@ priv fn Ink.note(k: Ink, mut v: ui.View<Msg>, i: u64, one: Placed, top: f32) {
     if one.name is .Some(y) {
         k.small(mut v, "name", full_name(note.from), ui.Rect.new(r.x + PAD_X, y, w - r.x - PAD_X, small), .Left, ui.FACE_REGULAR, p.secondary)
     }
-    if one.quote is .Some(q) { k.quote(mut v, q, top) }
-    if one.thread is .Some(y) { k.thread(mut v, y, r, one.name is .Some(_), mine) }
+    if one.quote is .Some(q) {
+        k.quote(mut v, q, top)
+        if one.thread is .Some(y) { k.thread(mut v, y, if mine { q.r.right() } else { q.r.x }, r, one.name is .Some(_), mine) }
+    }
     if is_joined(c, k.all, i + 1) {
         let next = lay(mut v, c, k.all, i + 1, w, p)
-        k.thread(mut v, r.y + r.h / 2.0 + 1.0, ui.Rect { y: one.h + next.r.y, ..next.r }, next.name is .Some(_), !mine)
+        k.thread(mut v, r.y + r.h / 2.0 + 1.0, if mine { r.x } else { r.right() }, ui.Rect { y: one.h + next.r.y, ..next.r }, next.name is .Some(_), !mine)
     }
     if !k.s.flies(note.id, p) {
         // What was typed has flown here. Everything else that is new comes up in its place.
@@ -213,18 +219,20 @@ priv fn Ink.quote(k: Ink, mut v: ui.View<Msg>, q: Quote, top: f32) {
     k.replies(mut v, "quote replies", k.all[q.i].replies, under, mine, p.accent)
 }
 
-/// The line from a message on the other side down to the answer `to`, or to the name over that.
-priv fn Ink.thread(k: Ink, mut v: ui.View<Msg>, from: f32, to: ui.Rect, named: bool, mine: bool) {
-    let wide: f32 = 32.0
+/// The line from `side`, the edge of a message on the other side, down to the answer `to` or to the name over that.
+priv fn Ink.thread(k: Ink, mut v: ui.View<Msg>, from: f32, side: f32, to: ui.Rect, named: bool, mine: bool) {
     let over = if named { k.p.line(.Subheadline) + GAP_RUN } else { 0.0 }
     let tall = std.num.max(18.0, to.y - over - 11.0 - from)
-    let x = if mine { k.w - 12.0 - wide } else { to.x + 12.0 }
+    let at = if mine { k.w - 14.0 } else { to.x + 14.0 }
+    let wide = std.num.max(THREAD_ROUND, (side - at).abs() - kit.SPACE_S) + 4.0
+    let x = if mine { at + 2.0 - wide } else { at - 2.0 }
     kit.place(mut v, "thread", ui.Rect.new(x, from - 2.0, wide, tall + 4.0)) { mut v =>
         v.canvas_static("line", ui.Size { w: wide, h: tall + 4.0 }) { mut c =>
             let st = ui.canvas.StrokeStyle { width: 3.0, ink: k.p.fill_strong }
-            let (far, near): (f32, f32) = if mine { (2.5, wide - 2.0) } else { (29.5, 2.0) }
-            c.quad_bezier(ui.canvas.Pt.new(far, 2.0), ui.canvas.Pt.new(near, 0.0), ui.canvas.Pt.new(near, 20.0), st)
-            c.line(ui.canvas.Pt.new(near, 20.0), ui.canvas.Pt.new(near, tall + 2.0), st)
+            let (far, turn, near): (f32, f32, f32) = if mine { (2.0, wide - 2.0 - THREAD_ROUND, wide - 2.0) } else { (wide - 2.0, 2.0 + THREAD_ROUND, 2.0) }
+            c.line(ui.canvas.Pt.new(far, 2.0), ui.canvas.Pt.new(turn, 2.0), st)
+            c.quad_bezier(ui.canvas.Pt.new(turn, 2.0), ui.canvas.Pt.new(near, 2.0), ui.canvas.Pt.new(near, 2.0 + THREAD_ROUND), st)
+            c.line(ui.canvas.Pt.new(near, 2.0 + THREAD_ROUND), ui.canvas.Pt.new(near, tall + 2.0), st)
         }
         v.decorative()
     }

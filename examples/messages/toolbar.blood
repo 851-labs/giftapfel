@@ -32,24 +32,25 @@ fn State.draw_toolbar(s: State, mut v: ui.View<Msg>, left: f32, right: f32, p: k
     let font = p.weight(.Body, ui.FACE_SEMIBOLD)
     let from = std.num.max(left, new_x + side) + kit.SPACE_M
     let to = call - kit.SPACE_M
-    let around = kit.SPACE_XS + HEAD + kit.SPACE_S + kit.SPACE_L + kit.SPACE_S
+    let fits = right > 0.0 || vw - left - LEAST_CHAT >= LEAST_DETAILS
+    let around = kit.SPACE_XS + HEAD + kit.SPACE_S + if fits { kit.SPACE_L + kit.SPACE_S } else { kit.SPACE_M }
     let name = kit.shorten(mut v, c.name, font, std.num.max(40.0, to - from - around), .End)
     let words = v.measure_text(name, font).ceil()
     let w = words + around
     let x = std.num.clamp((left + (vw - left - right - w) / 2.0).round(), from, std.num.max(from, to - w))
     kit.place_at(mut v, "who", x, Y) { mut v =>
         giftapfel.glass_box(mut v, "glass", .Fixed(w), side) { mut v =>
-            let q = kit.Quiet { rest: p.label, ..p.quiet(true) }
+            let q = kit.Quiet { rest: p.label, ..p.quiet(fits) }
             kit.quiet(mut v, "on", w, side, q) { mut v, ink =>
-                kit.quiet_press(mut v, "${c.name}, details", true, .Chrome(.ToggleInspector))
+                kit.quiet_press(mut v, "${c.name}, details", fits, .Chrome(.ToggleInspector))
                 v.keep_focus()
                 let top = (side - p.line(.Body)) / 2.0
                 kit.place_text(mut v, "name", name, ui.Rect.new(kit.SPACE_XS + HEAD + kit.SPACE_S, top, words + 2.0, p.line(.Body)), font, p.label)
                 face(mut v, "face", c.face(), (side - HEAD) / 2.0, (side - HEAD) / 2.0, HEAD)
-                kit.place(mut v, "more", ui.Rect.new(w - kit.SPACE_L - kit.SPACE_XS, (side - 16.0) / 2.0, 16.0, 16.0)) { mut v =>
+                if fits { kit.place(mut v, "more", ui.Rect.new(w - kit.SPACE_L - kit.SPACE_XS, (side - 16.0) / 2.0, 16.0, 16.0)) { mut v =>
                     v.system_symbol_styled("s", kit.Symbol.ChevronRight.name(), 16.0, 9.0, ui.SYMBOL_SEMIBOLD, .StyleInk, ink)
                     v.decorative()
-                }
+                } }
             }
         }
     }
