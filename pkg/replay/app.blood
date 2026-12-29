@@ -1,0 +1,69 @@
+/// Runs an app in its windows, with the options that every example shares: `--light`, `--dark`, `--headless`, `--shot`
+/// and `--script`, and `./b drive` can use it. docs/TOOLS.md has all of them.
+namespace replay.app
+
+/// What the app is, around what it knows.
+priv struct Stage<S> {
+    state: S
+    tools: replay.tools.Tools
+}
+
+priv const USAGE: str = """
+--light, --dark, --hud, --slow, --headless, --shot FILE and --script FILE are explained in docs/TOOLS.md.
+"""
+
+/// Reads the command line. The app ends with the number that comes instead of its tools.
+pub fn begin(title: str) -> Result<(replay.tools.Tools, ui.Appearance), u8>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, ui.PaneArrival, ui.PrivateBoard, ui.ProbeHost, replay.drive.Socket } {
+    let args = std.os.args()
+    if replay.start.helps(args, "$title\n\n$USAGE") { return .Err(0) }
+    let tools = replay.tools.Tools.new()
+    let o = replay.options.read(mut tools, args) { _, _ => .Unknown } catch { p => return .Err(replay.start.refuse(title, p.line())) }
+    o.start(mut tools, title, "") catch { p => return .Err(replay.start.refuse(title, p.line())) }
+    if tools.open_unseen(replay.start.temporary()) is .Some(why) { return .Err(replay.start.refuse(title, why)) }
+    .Ok((move tools, o.look))
+}
+
+/// Opens one window called `title` and runs the app until it closes. Gives what `main` returns. Call it in
+/// `provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PaneArrival, ui.PrivateBoard, replay.drive.Socket } { … }`.
+@inline
+pub fn run<S: std.Storable, Msg: std.Clone + std.Storable>(
+    title: str, spec: ui.app.WindowSpec, move state: S
+    draw: |S, mut ui.View<Msg>| -> () from { draw }, on: |mut S, move Msg, move ui.Cmds<Msg>| -> ui.Cmds<Msg> from { on }
+) -> u8 needs {
+        std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock
+        ui.WindowHost, ui.ProbeHost, ui.PaneArrival, ui.PrivateBoard, replay.drive.Socket
+    } {
+    let (tools, look) = match move begin(title) { .Ok(b) => move b, .Err(code) => return code }
+    defer replay.tools.close_unseen()
+    let wanted = tools.unseen.size ?? spec.size
+    let mode: ui.SurfaceMode = if tools.unseen.on { .Headless { scale: tools.unseen.scale } } else {
+        .Standard { start_hidden: true, unified_toolbar: true, min_w_pt: spec.least.w, min_h_pt: spec.least.h }
+    }
+    let sh = ui.Window.open(wanted.w, wanted.h, title, replay.window.theme(look), mode)
+    if !sh.is_open() { return 2 }
+    for f in spec.faces { let _ = sh.font(f.face, f.spec, f.weight) }
+    let _ = sh.set_appearance(look)
+    let size = if tools.unseen.on { wanted } else { sh.settle_place(spec.kind, wanted, spec.least) }
+    sh.set_visible(true)
+    let scene = ui.Scene.new<Msg>(size.w, size.h)
+    let s = Stage<S> { state: move state, tools: move tools }
+    sh.run_probed(mut scene, mut s, { s, mut v => draw(s.state, mut v) }, { mut s, move m, move c => on(mut s.state, move m, move c) }) {
+        mut s, mut sh, mut w, move t => replay.tools.turn(mut s.tools, mut sh, mut w, t)
+    }
+    sh.close()
+    0
+}
+
+/// One turn of a window of an app with several, for `Runner.next`: with `begin` and `replay.start.runner`, such an app
+/// runs as `examples/mail/main.blood` does. The windows beside the `first` one tell the tools about themselves.
+pub fn turn<Msg>(mut k: replay.tools.Tools, first: bool, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+    needs { ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    if !first {
+        k.beside(sh, mut w)
+        return (false, 1000)
+    }
+    let did = replay.tools.turn(mut k, mut sh, mut w, t)
+    k.other = .None
+    did
+}
