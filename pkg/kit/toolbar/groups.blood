@@ -120,7 +120,7 @@ pub fn toolbar_group_menus<Msg>(
                         } else { shine }
                         glass_shine(mut v, lit, n == 1, feels[i], p)
                         touch(mut v, actions[i].name, Use { enabled: live[i], ..g.use }, send(i))
-                        track_walk(mut v, all, i)
+                        track_keys(mut v, all, i, send)
                         if actions[i].chosen {
                             v.describe(ui.SELECTED | if live[i] { 0u8 } else { ui.DISABLED }, "")
                         }

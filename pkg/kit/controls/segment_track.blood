@@ -31,15 +31,11 @@ fn track_stop<Msg>(mut v: ui.View<Msg>, ids: [ui.Id], live: [bool], chosen: Opti
 /// A control of `size` with a segment from each of `xs`. The arrow keys stay in `group`, and Tab stops at `stop`.
 struct Track { group: ui.Id, stop: u64, xs: view Vec<f32>, live: view Vec<bool>, size: ui.Size, slides: bool }
 
-/// The keys of segment `i`: one stop for Tab, and the arrow keys from there.
-fn track_walk<Msg>(mut v: ui.View<Msg>, t: Track, i: u64) {
-    if i != t.stop { v.skip_tab() }
-    if t.live[i] { v.walk_in(t.group) }
-}
 /// Makes the target button segment `i`.
 fn track_keys<Msg>(mut v: ui.View<Msg>, t: Track, i: u64, send: u64 -> Msg) {
-    track_walk(mut v, t, i)
+    if i != t.stop { v.skip_tab() }
     if !t.live[i] { return }
+    v.walk_in(t.group)
     if !t.slides { return }
     v.on_drag({ (ev: ui.DragEvent) -> Option<Msg> =>
         if !(ev.kind is .End) { return .None }
