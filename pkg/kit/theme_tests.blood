@@ -61,10 +61,6 @@ priv fn problems(name: str, p: kit.Palette, mac: bool) -> Vec<str> {
         ("keyword", k.keyword), ("string", k.string), ("number", k.number), ("type", k.kind), ("call", k.call)
         ("comment", k.comment)
     ] { found.push(unreadable(what, ink, p.content, hue)) }
-    // Black, white and their bright ones are also backgrounds.
-    for i in [1u64, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14] {
-        found.push(unreadable("terminal color $i", p.ansi_color(i), p.content, 3.0))
-    }
     ["$name: $f" for f in found if !f.is_empty()]
 }
 

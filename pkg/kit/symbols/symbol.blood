@@ -34,9 +34,6 @@ namespace kit
     Tray, TrayAndArrowUp, Underline, Waveform, Wrench, WrenchAndScrewdriver, Xmark, XmarkCircleFill
     /// One that `View.system_symbol` knows by `name`, `width` wide at 13 points.
     Custom { name: str, width: f32 }
-    /// The same for one that is drawn on whole pixels at 13 points, such as the mark of a company. Tabs show it at
-    /// that size, as they do those with colors.
-    Mark { name: str, width: f32 }
     /// One with a color of its own, such as the icon of a file. `name` is all of it, for where it takes the color of
     /// the words. With `under` it has a second color: then `icon_at` draws "NAME.back" in that one, and "NAME.front"
     /// over it.
@@ -211,7 +208,7 @@ priv fn Symbol.info(s: Symbol) -> (view str, f32) from { s } {
         .Xmark => ("xmark", 14.0)
         .XmarkCircleFill => ("xmark.circle.fill", 15.0)
         .PlusCircleFill => ("plus.circle.fill", 15.0)
-        .Custom { name, width } | .Mark { name, width } => (name, width)
+        .Custom { name, width } => (name, width)
         .Colored { name, width, .. } | .Painted { name, width, .. } | .Blended { name, width } => (name, width)
     }
 }
@@ -225,12 +222,11 @@ pub fn Symbol.has_colors(s: Symbol) -> bool {
 /// How large it is in a tab.
 pub fn Symbol.tab_size(s: Symbol) -> f32 {
     // One with colors is drawn on a grid that is sharp at the size of controls.
-    if s.has_colors() || s is .Mark { .. } { BODY } else { TAB_ICON_SIZE }
+    if s.has_colors() { BODY } else { TAB_ICON_SIZE }
 }
-/// Its own color if it has a single one, the color of the words for a mark, and `rest` otherwise. For whoever draws
-/// it without `icon_at`.
+/// Its own color if it has a single one, and `rest` otherwise. For whoever draws it without `icon_at`.
 pub fn Symbol.ink(s: Symbol, rest: ui.Color, p: Palette) -> ui.Color {
-    match s { .Colored { ink, under: .None, .. } => ink.color(p), .Mark { .. } => p.label, _ => rest }
+    match s { .Colored { ink, under: .None, .. } => ink.color(p), _ => rest }
 }
 /// How to tint it, for whoever draws it without `icon_at`: in the colors that are in its outline, or in `ink`. All of
 /// it is in `ink` for a `plain` one, on a row that is filled with the accent color.
@@ -253,7 +249,7 @@ pub fn Symbol.tight(s: Symbol) -> f32 {
     let margins: f32 = match s {
         .None => 0.0
         .ExclamationmarkCircle | .PersonCropCircle | .MinusCircle | .InfoCircle => 2.0
-        .Custom { .. } | .Mark { .. } | .Colored { .. } | .Painted { .. } | .Blended { .. } => 2.0
+        .Custom { .. } | .Colored { .. } | .Painted { .. } | .Blended { .. } => 2.0
         _ => 3.0
     }
     s.width() - margins
@@ -373,7 +369,7 @@ test "A symbol is wider at a larger size, and a custom one brings its own width"
     assert Symbol.Lock.tight() == 10.0 && Symbol.None.tight() == 0.0
     let mark: Symbol = .Custom { name: "Mark", width: 16.0 }
     assert mark.name() == "Mark" && mark.width() == 16.0 && !mark.is_none()
-    assert mark.tab_size() == TAB_ICON_SIZE && Symbol.Mark { name: "Mark", width: 16.0 }.tab_size() == BODY
+    assert mark.tab_size() == TAB_ICON_SIZE
 }
 
 test "colors that run into one another give way on a filled row, and those of a small picture stay" {

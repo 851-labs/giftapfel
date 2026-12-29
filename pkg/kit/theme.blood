@@ -55,8 +55,6 @@ pub struct Colors {
     pub glass: Option<u32> = .None
     /// Source code. `.None` takes the colors above, as Xcode does.
     pub code: Option<Syntax> = .None
-    /// The 16 colors of a terminal, from black to bright white.
-    pub ansi: Option<[u32; 16]> = .None
 }
 
 @derive(Copy)
@@ -292,9 +290,6 @@ fn paced(s: motion.Spring, pace: f32, bounce: f32) -> motion.Spring {
     motion.Spring { duration: s.duration * pace, bounce: std.num.min(s.bounce * bounce, 0.6) }
 }
 
-/// One of the terminal's 16 colors.
-pub fn Palette.ansi_color(p: Palette, i: u64) -> ui.Color { ui.Color.from_rgb(p.ansi[i & 15], 1.0) }
-
 // From a theme to a palette
 
 priv fn color(rgb: Option<u32>, or: ui.Color) -> ui.Color {
@@ -411,7 +406,6 @@ pub fn Theme.palette(t: Theme, look: ui.Look) -> Palette {
                 comment: ui.Color.over_srgb(content, full, if dark { 0.55 } else { 0.5 })
             }
         }
-        ansi: own.ansi ?? if dark { ANSI_DARK } else { ANSI_LIGHT }
         m: t.metrics
         key: look.key, active: look.active, contrast: look.contrast
         reduce_motion: look.reduce_motion, reduce_transparency: look.reduce_transparency
