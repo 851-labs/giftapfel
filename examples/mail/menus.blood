@@ -38,7 +38,7 @@ priv fn State.flags(s: State, mut m: ui.Menu<Msg>) {
 priv fn State.about_words(s: State, id: u64, part: u64, mut m: ui.Menu<Msg>) {
     m.item("Copy", .Words { id, part, m: .Copy(.Words) })
     m.symbol("doc.on.doc")
-    m.enabled(s.texts.any({ r => r.id == id && r.parts[part].has_selection() }))
+    m.enabled(s.texts.any({ r => r.id == id && !r.parts[part].selected().is_empty() }))
     m.item("Select All", .Words { id, part, m: .SelectAll })
     m.symbol("selection.pin.in.out")
 }

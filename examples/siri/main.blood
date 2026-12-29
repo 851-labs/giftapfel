@@ -14,6 +14,8 @@ enum Msg {
     Menu(Menus, kit.MenuMsg)
     Alert(kit.DialogMsg), Tip(kit.TipMsg)
     Microphone, Show(Only), Find, Search(str)
+    /// Escape in the search: all conversations again, and the keyboard back to the field.
+    EndFind
 }
 /// Which conversations the sidebar has.
 @derive(Copy, Eq) enum Only { All, Code, Pictures }
@@ -76,6 +78,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
             { mut _v, _w => })
         v.key(.Char { ch: 'n' }, ui.Mods { cmd: true }, .New)
         v.key(.Char { ch: 'f' }, ui.Mods { cmd: true }, .Find)
+        if v.is_focused(search_id()) { v.key(.Escape, ui.Mods {}, .EndFind) }
         v.scope("talk", { (move m: transcript.Msg) -> Msg => .View(move m) }) { mut v => s.view.draw_over(p, mut v) }
         let which = s.which
         let look = kit.DrawnMenu { name: which.name() }

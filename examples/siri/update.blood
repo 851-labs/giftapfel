@@ -169,6 +169,11 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             if !s.chrome.shows_side() { s.chrome.on(.ToggleSide, now) }
             c.focus(search_id())
         }
+        .EndFind => {
+            s.search = ""
+            s.show_list(now)
+            c.focus(draft_id())
+        }
         .Search(words) => {
             s.search = move words
             s.show_list(now)

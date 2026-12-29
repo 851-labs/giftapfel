@@ -6,6 +6,8 @@ priv const MONTH: str = "month:"
 /// A title and two lines of an answer.
 priv const ROW_H: f32 = 60.0
 priv const PICTURE: f32 = 36.0
+/// The words are in line with the name of their month.
+priv const WORDS_X: f32 = 14.0
 
 fn talk_row(id: u64) -> str { "$TALK$id" }
 /// The conversation that a row is for.
@@ -86,8 +88,8 @@ priv fn State.draw_row(s: State, mut v: ui.View<kit.navigation.Msg>, f: kit.navi
     let .Some(i) = s.talk(id) else { return false }
     let t = s.talks[i]
     let quiet = f.ink(p, p.secondary)
-    let x = f.pad + kit.SPACE_S
-    let end = f.w - x
+    let x = f.pad + WORDS_X
+    let end = f.w - f.pad - kit.SPACE_M
     let room = end - x - if t.sign is .Some(_) { PICTURE + kit.SPACE_S } else { 0.0 }
     let (body, small) = (p.line(.Body), p.line(.Subheadline))
     let (bold, plain) = (p.weight(.Body, ui.FACE_SEMIBOLD), p.font(.Subheadline))
