@@ -1,0 +1,131 @@
+/// The pinned chats: large round faces, three in a row, over the rows of the others. A chat that is pinned or let go moves
+/// its face between the two.
+namespace messages
+
+const ACROSS: u64 = 3
+priv const PIN_H: f32 = 100.0
+/// A pane too narrow for three such faces has smaller ones.
+priv const PIN_FACE: f32 = 64.0
+priv const GAP: f32 = kit.SPACE_XS
+/// The fill of a row begins this far from both sides of the list.
+priv const PAD: f32 = 10.0
+
+fn pins_h(n: u64) -> f32 { ((n + ACROSS - 1) / ACROSS).to_f32() * (PIN_H + GAP) + kit.SPACE_XS }
+
+/// The box of pin `k` in a row `w` wide.
+priv fn pin_box(k: u64, w: f32) -> ui.Rect {
+    let wide = (w - PAD * 2.0 - GAP * (ACROSS - 1).to_f32()) / ACROSS.to_f32()
+    ui.Rect.new(PAD + (k % ACROSS).to_f32() * (wide + GAP), (k / ACROSS).to_f32() * (PIN_H + GAP), wide, PIN_H)
+}
+/// Where the face is in such a box.
+priv fn pin_face(box: ui.Rect) -> ui.Rect {
+    let side = std.num.min(PIN_FACE, box.w - kit.SPACE_S * 2.0).floor()
+    ui.Rect.new((box.w - side) / 2.0, kit.SPACE_S + PIN_FACE - side, side, side)
+}
+
+fn State.draw_pins(s: State, mut v: ui.View<kit.navigation.Msg>, f: kit.navigation.Face, p: kit.Palette) -> bool {
+    let all = s.found(true)
+    for k in 0..all.len() {
+        let i = all[k]
+        let c = s.chats[i]
+        let r = pin_box(k, f.w)
+        let key = "pin $i"
+        let chosen = i == s.open
+        let hovered = v.hover_within(v.scope_id().child(key).child("chat"))
+        let fill: Option<ui.Color> = if chosen { .Some(p.selection(f.front).fill) } else if hovered { .Some(p.fill) } else { .None }
+        let ink = if chosen { p.selected_ink(f.front, p.label) } else { p.label }
+        // The others make room for a new one, whose name comes up while its face is on the way.
+        let hold = kit.open_at(mut v, key, r.x, r.y)
+        let look = p.motion().glide(ui.Style { bg: fill, radius: p.m.radii.row, squircle: true, fade_enter: true })
+        let g = v.open_stack("chat", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h), style: v.style(look) })
+        let at = pin_face(r)
+        if !s.hops(i, v.now_ns, p) { face(mut v, "face", c.face(), at.x, at.y, at.w) }
+
+        let (font, line) = (p.font(.Subheadline), p.line(.Subheadline))
+        let sign_w = if c.unread { kit.SPACE_M } else { 0.0 }
+        let short = if c.is_group() { c.name.clone() } else { first_name(c.people[0]) }
+        let name = kit.shorten(mut v, short, font, r.w - kit.SPACE_XS * 2.0 - sign_w, .End)
+        let wide = v.measure_text(name, font).ceil()
+        let (x, y) = (((r.w - wide + sign_w) / 2.0).floor(), at.bottom() + kit.SPACE_S)
+        kit.place_text(mut v, "name", name, ui.Rect.new(x, y, wide + 2.0, line), font, ink)
+        if c.unread { sign(mut v, "unread", ui.Rect.new(x - line, y, line, line), .CircleFill, 8.0, if chosen { p.selected_ink(f.front, p.accent) } else { p.accent }) }
+        v.end(move g)
+        v.on_click(.Act { id: PINS, action: row_id(i) })
+        v.on_menu_at { _x, _y => .Menu { id: .Some(row_id(i)), keys: false } }
+        v.describe_role(.Button)
+        v.describe_name(if c.unread { "${c.name}, unread" } else { c.name.clone() })
+        v.describe(if chosen { ui.SELECTED } else { 0u8 }, c.preview())
+        v.skip_tab()
+        v.keep_focus()
+        v.end(move hold)
+    }
+    true
+}
+
+/// The pinned chat that a key goes to from the open one, or nothing if the key is for the rows.
+fn State.pin_for(s: State, key: ui.KeyIn) -> Option<u64> {
+    let pins = s.found(true)
+    if pins.is_empty() { return .None }
+    let .Some(at) = pins.find_index({ i => i == s.open }) else {
+        let rows = s.found(false)
+        let first = !rows.is_empty() && rows[0] == s.open
+        // Up from the first row is the first face of the last line.
+        return if key is .Home { .Some(pins[0]) } else if key is .Up && first { .Some(pins[(pins.len() - 1) / ACROSS * ACROSS]) } else { .None }
+    }
+    let last = pins.len() - 1
+    match key {
+        .Left => .Some(pins[at.saturating_sub(1)])
+        .Right => .Some(pins[std.num.min(at + 1, last)])
+        .Up => .Some(pins[if at >= ACROSS { at - ACROSS } else { at }])
+        .Home | .PageUp => .Some(pins[0])
+        // Down goes to the line below, if there is one, and then to the rows.
+        .Down => if at / ACROSS < last / ACROSS { .Some(pins[std.num.min(at + ACROSS, last)]) } else { .None }
+        _ => .None
+    }
+}
+
+/// A face on its way between the pinned chats and the rows.
+struct Hop { chat: u64, from: ui.Rect, way: ui.motion.Track }
+
+/// Where the face of a chat is at rest.
+fn State.face_at(s: State, i: u64, now: u64) -> Option<ui.Rect> {
+    if s.found(true).find_index({ x => x == i }) is .Some(k) {
+        let top = (s.list.rect(PINS, now)?).y
+        let box = pin_box(k, s.list_w)
+        let r = pin_face(box)
+        return .Some(ui.Rect { x: box.x + r.x, y: top + box.y + r.y, ..r })
+    }
+    let row = s.list.rect(row_id(i), now)?
+    .Some(ui.Rect.new(PAD + kit.SPACE_S, row.y + (ROW_H - FACE) / 2.0, FACE, FACE))
+}
+fn Hop.at(h: Hop, to: ui.Rect, now: u64) -> ui.Rect {
+    let t = h.way.sample(now).x
+    ui.Rect.new(between(h.from.x, to.x, t), between(h.from.y, to.y, t), between(h.from.w, to.w, t), between(h.from.h, to.h, t))
+}
+fn State.hops(s: State, i: u64, now: u64, p: kit.Palette) -> bool { !p.reduce_motion && s.hop is .Some(h) && h.chat == i && h.way.is_active(now) }
+
+/// Where the face of a chat is now, also on its way.
+fn State.hop_at(s: State, i: u64, now: u64) -> Option<ui.Rect> {
+    let to = s.face_at(i, now)?
+    .Some(if s.hop is .Some(h) && h.chat == i { h.at(to, now) } else { to })
+}
+
+/// Pins a chat or lets it go. One that turns around half way goes on from there.
+fn State.pin(mut s: State, i: u64, now: u64) {
+    let from = s.hop_at(i, now)
+    s.chats[i].pinned = !s.chats[i].pinned
+    s.hop = .None
+    if from is .Some(from) {
+        let way = ui.motion.Track.rest(0.0)
+        way.retarget(1.0, .Spring(kit.UNFOLD.enter), now)
+        s.hop = .Some(Hop { chat: i, from, way: move way })
+    }
+}
+fn State.draw_hop(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
+    let .Some(h) = s.hop else { return }
+    if !s.hops(h.chat, v.now_ns, p) { return }
+    if s.hop_at(h.chat, v.now_ns) is .Some(r) {
+        v.keep_moving()
+        face(mut v, "hop", s.chats[h.chat].face(), r.x, r.y, r.w)
+    }
+}

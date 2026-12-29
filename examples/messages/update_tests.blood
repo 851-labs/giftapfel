@@ -113,7 +113,7 @@ priv fn menu_at(d: kit.testing.Desk<Window, Msg>) -> (f32, f32) {
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() <= 8.0 }
 
 test "a right click opens the menu of a message, of its photo and of a chat at the pointer" {
-    for (x, y) in [(420.0f32, 530.0f32), (850.0, 250.0), (150.0, 400.0)] {
+    for (x, y) in [(420.0f32, 598.0f32), (850.0, 320.0), (150.0, 400.0)] {
         let d = kit.testing.Desk.open(1024.0, 768.0, Window { s: State.new() })
         d.right_click_at(x, y)
         d.frames(3)
@@ -163,19 +163,43 @@ test "a chat with a new message opens at the top of the others, which make room 
     assert row_y(d, 7) == first && row_y(d, 3) == first + 60.0
 }
 
-test "a heading closes over its chats, and the arrow keys and typing work from the list" {
+test "the arrow keys go through the faces and on to the rows, and typing works from the list" {
     let d = window()
-    d.click("Pinned")
-    assert d.page.s.folded == ["pins"]
-    d.wait(600)
-    assert d.page.s.list.item(row_id(1)) is .None
-    d.click_at(150.0, 200.0)
-    let open = d.page.s.open
-    assert open >= 3
+    // The face in the middle, and the one after it.
+    d.click_at(150.0, 140.0)
+    assert d.page.s.open == 1
+    d.key(.Right)
+    assert d.page.s.open == 2
     d.key(.Down)
-    assert d.page.s.open != open
+    let first = d.page.s.open
+    assert !d.page.s.chats[first].pinned
+    d.key(.Down)
+    assert d.page.s.open != first
+    d.key(.Up)
+    d.key(.Up)
+    assert d.page.s.open == 0
     d.kind("h")
-    assert d.page.s.chats[d.page.s.open].draft.shown() == "h"
+    assert d.page.s.chats[0].draft.shown() == "h"
+}
+
+priv fn place(d: kit.testing.Desk<Window, Msg>) -> ui.Rect { d.page.s.hop_at(3, d.scene.now_ns) ?? ui.Rect.zero() }
+
+test "a face moves from its row to the pinned ones, and back from where it is" {
+    let d = window()
+    let row = place(d)
+    d.say(.Pin(3))
+    d.wait(80)
+    let mid = place(d)
+    assert mid.y < row.y && mid.w > row.w
+    d.say(.Pin(3))
+    let turned = place(d)
+    assert (turned.y - mid.y).abs() < 8.0 && (turned.w - mid.w).abs() < 8.0
+    d.wait(1500)
+    assert place(d) == row
+    d.say(.Pin(3))
+    d.wait(1500)
+    let there = place(d)
+    assert there.y < row.y && there.w > row.w
 }
 
 test "what was typed flies to its bubble, and is in it once" {
@@ -195,4 +219,21 @@ test "what was typed flies to its bubble, and is in it once" {
     assert mid.y < from.y && mid.right() > from.right()
     d.wait(1500)
     assert d.page.s.flight is .None && d.scene.rect_of(words) is .None
+}
+
+test "a click anywhere in the composer is one in its field, which grows by a line at a time" {
+    for (x, y) in [(600.0f32, 716.0f32), (600.0, 730.0), (600.0, 744.0)] {
+        let d = window()
+        d.click_at(x, y)
+        d.kind("Hello")
+        assert d.page.s.chats[0].draft.shown() == "Hello"
+    }
+    let d = window()
+    let panel = ui.key("root").child("chrome").child("window").child("middle").child("content").child("composer").child("at").child("panel")
+    let one = d.scene.rect_of(panel) ?? ui.Rect.zero()
+    d.click_at(600.0, 730.0)
+    for _ in 0..20 { d.kind("one more word ") }
+    d.wait(1000)
+    let more = d.scene.rect_of(panel) ?? ui.Rect.zero()
+    assert one.h == giftapfel.GLASS && more.h >= one.h + 16.0 && (more.bottom() - one.bottom()).abs() < 0.1
 }

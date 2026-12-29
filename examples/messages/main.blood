@@ -10,6 +10,7 @@ enum Msg {
     Draft(ui.AreaMsg), Write, Put(str), Send, Attach(str)
     /// Where the draft is in the composer, for a message to fly from, and that one has arrived.
     Typed(Launch), Landed
+    Wide(f32)
     Open(Owner, kit.MenuMsg), Menu(kit.MenuMsg), Call, Told(kit.DialogMsg)
     /// What happens after a message was sent in a chat: it got there, somebody writes, and the answer is there.
     Got { chat: u64, note: u64 }, Types(u64), Answers(u64)
@@ -22,8 +23,9 @@ struct State {
     /// When another chat was opened.
     turned: Option<u64> = .None
     list: kit.navigation.State = kit.navigation.State.new("Chats", kit.navigation.Options { top: LIST_TOP })
-    /// The headings of the list that are closed.
-    folded: Vec<str> = []
+    /// How wide the list is, for a face that moves in it.
+    list_w: f32 = 0.0
+    hop: Option<Hop> = .None
     search: str = ""
     unread_only: bool = false
     /// The bubble with a selection in it.

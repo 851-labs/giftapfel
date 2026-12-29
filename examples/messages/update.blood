@@ -63,10 +63,19 @@ priv fn act(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     match move m {
         .Chrome(m) => s.chrome.on(m, now)
         .List(m) => {
+            if m is .Key(key) && s.pin_for(key) is .Some(i) {
+                s.show(i, now)
+                s.list.reveal(PINS, now)
+                return c
+            }
             let does = c.scope({ (move m: kit.navigation.Msg) -> Msg => .List(move m) }) { mut c => s.list.on(move m, mut c) }
             match does ?? return c {
                 .Selected { id, .. } => { if chat_of(id) is .Some(i) { s.show(i, now) } }
-                .Toggled(id) => { if s.folded.find_index({ f => f == id }) is .Some(i) { let _ = s.folded.try_remove(i) } else { s.folded.push(move id) } }
+                .Acted { action, .. } => {
+                    // A click on a pinned chat.
+                    if chat_of(action) is .Some(i) { s.show(i, now) }
+                    c.focus(s.list.focus_id())
+                }
                 .Menu(.Some(id)) => { if chat_of(id) is .Some(i) { return act(mut s, .Open(.Chat(i), .OpenHere(s.list.row_id(id))), move c) } }
                 .Typed(text) => return act(mut s, .Put(move text), move c)
                 _ => {}
@@ -77,7 +86,8 @@ priv fn act(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.list.reveal(row_id(i), now)
             c.focus(draft_id())
         }
-        .Pin(i) => s.chats[i].pinned = !s.chats[i].pinned
+        .Pin(i) => s.pin(i, now)
+        .Wide(w) => s.list_w = w
         .Mark(i) => s.chats[i].unread = !s.chats[i].unread
         .Quiet(i, x) => s.chats[i].quiet = x
         .Receipts(i, x) => s.chats[i].receipts = x

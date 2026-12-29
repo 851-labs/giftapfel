@@ -27,7 +27,7 @@ fn Flight.new(note: u64, from: Launch, now: u64) -> Flight {
 }
 fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.is_active(now) }
 
-priv fn between(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+fn between(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 /// The bubble at `x` and `y` of its way. Its size stops at its goal, or it would breathe as it lands.
 fn hull(from: ui.Rect, to: ui.Rect, x: f32, y: f32) -> ui.Rect {
