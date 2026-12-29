@@ -26,6 +26,6 @@ priv fn one_line<Msg>(mut v: ui.View<Msg>, key: str, text: str, room: f32, font:
     let words = kit.shorten(mut v, text, font, room, .End)
     let w = v.measure_text(words, font).ceil() + 1.0
     let style = v.style(ui.Style { font, color: .Some(color) })
-    v.text_box(key, words, .Fixed(w), .Hug, style)
+    v.text_box(key, words, .Fixed(w), .Fixed((font.size_pt * 1.25).ceil()), style)
     v.describe_name(text)
 }
