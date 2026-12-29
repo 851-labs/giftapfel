@@ -23,9 +23,7 @@ fn State.draw_details(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     let pages = v.open_stack("pages", ui.Box { h: .Fill, style: v.style(ui.Style { swap_children: true }) })
     let shown = v.open_stack_ix(s.open * TABS.len() + s.tab, ui.Box { h: .Fill, style: v.style(p.motion().reveal(0, ui.Style {})) })
     if tab is .Info || tab is .Photos && !photos.is_empty() {
-        // What goes under the tabs is gone from sight before it gets to their titles.
-        let pad = ui.Insets { left: kit.SPACE_M, right: kit.SPACE_M, bottom: kit.SPACE_M }
-        let spec = kit.scroll.Spec { pad, over_top: BARS + kit.SPACE_XL, edge: .Clear, soft: true }
+        let spec = kit.scroll.Spec { pad: ui.Insets.xy(kit.SPACE_M, kit.SPACE_M), over_top: BARS, edge: .Clear }
         kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, spec) { mut v =>
             if tab is .Info { s.draw_info(mut v, c, wide, p) } else { draw_photos(mut v, photos, wide) }
         }
@@ -36,7 +34,6 @@ fn State.draw_details(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     }
     v.end(move shown)
     v.end(move pages)
-    giftapfel.content_edge(mut v, "fade", [giftapfel.EdgeStop { at: BARS - kit.SPACE_S, shown: 0.15 }, giftapfel.EdgeStop { at: BARS + kit.SPACE_M, shown: 1.0 }], p.lies_on)
     cover(mut v, "cover", BARS)
     kit.place(mut v, "tabs", ui.Rect.new(kit.SPACE_M, kit.TOOLBAR_HEIGHT, wide, kit.TAB_ROW)) { mut v =>
         s.tabs.draw(mut v, "Details", [kit.Segment { title: t.1.clone() } for t in TABS], s.tab, wide, p) { m => .Tabs(m) }
