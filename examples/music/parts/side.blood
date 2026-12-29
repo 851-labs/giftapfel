@@ -1,0 +1,133 @@
+/// The pane at the right: what plays next, which can be put in another order, and the words of the song.
+namespace music
+
+/// The toolbar, the row of tabs and the room under them.
+priv const BARS_OVER: f32 = kit.TOOLBAR_HEIGHT + kit.TAB_ROW + kit.SPACE_S
+priv const NEXT_ROW: f32 = 40.0
+priv const NEXT_COVER: f32 = 32.0
+/// So many of the songs before this one show.
+priv const HISTORY: u64 = 3
+priv const REMOVE: str = "Remove"
+priv const CLEAR: str = "Clear"
+
+fn new_next() -> kit.navigation.State { kit.navigation.State.new("Up Next", top: BARS_OVER, drags: true) }
+
+priv fn State.next_item(s: State, e: Entry, group: str) -> kit.navigation.Item {
+    let song: view Song = s.library.songs[e.song]
+    let own = kit.navigation.Item.new("${e.key}", song.title, .None)
+    let coming = group == "next"
+    kit.navigation.Item {
+        parent: .Some(group.clone()), height: NEXT_ROW, picture: s.library.album_of(e.song).cover.clone(), accessibility_label: "${song.title}, ${s.library.album_of(e.song).artist}", fixed: !coming
+        actions: if coming { [kit.navigation.Action { symbol: .Xmark, label: REMOVE }] } else { [] }, ..own
+    }
+}
+
+priv fn heading(id: str, title: str) -> kit.navigation.Item { kit.navigation.Item { drops: .Nowhere, ..kit.navigation.Item.heading(id, title) } }
+/// Shows the queue as it is now. A song that goes on to another part of it moves there.
+fn State.show_queue(mut s: State, now: u64) {
+    let q: view Queue = s.player.queue
+    let (gone, coming) = (q.gone(), q.coming())
+    let all: Vec<Entry> = gone.clone()
+    if q.current() is .Some(e) { all.push(e) }
+    for e in coming { all.push(e) }
+    let playing: Option<u64> = match q.current() { .Some(e) => .Some(e.key), .None => .None }
+    if all == s.queued && playing == s.playing { return }
+    let items: Vec<kit.navigation.Item> = []
+    if !gone.is_empty() {
+        items.push(heading("gone", "History"))
+        for e in gone[gone.len().saturating_sub(HISTORY)..] { items.push(s.next_item(e, "gone")) }
+    }
+    if q.current() is .Some(e) {
+        items.push(heading("now", "Now Playing"))
+        items.push(s.next_item(e, "now"))
+    }
+    let from = match s.source {
+        .Album(i) => s.library.albums[i].title.clone(), .List(i) => s.library.lists[i].title.clone(), .Table => "Songs"
+        .Artist(i) => s.library.artists[i].clone(), .Found | .One(_) => ""
+    }
+    let clear: Vec<kit.navigation.Action> = if coming.is_empty() { [] } else { [kit.navigation.Action { symbol: .Trash, label: CLEAR }] }
+    items.push(kit.navigation.Item { drops: .Among, actions: move clear, ..heading("next", if from.is_empty() { "Up Next" } else { "Up Next from $from" }) })
+    for e in coming { items.push(s.next_item(e, "next")) }
+    if coming.is_empty() {
+        items.push(kit.navigation.Item { parent: .Some("next"), secondary: true, fixed: true, ..kit.navigation.Item.new("none", "Nothing comes after this.", .None) })
+    }
+    s.queued = move all
+    s.playing = playing
+    s.next.apply(move items, .None, .None, now)
+}
+
+/// The place after this song of the row `id`.
+priv fn State.next_at(s: State, id: str) -> Option<u64> { s.player.queue.coming().find_index({ e => "${e.key}" == id }) }
+
+fn State.answer_next(mut s: State, move e: kit.navigation.Event, mut c: ui.Cmds<Msg>) {
+    match move e {
+        // The arrow keys only go from row to row. Return, or a click, plays the song.
+        .Selected { id, keys } => if s.next_at(id) is .Some(n) && (!keys || s.at_next == .Some(id.clone())) {
+            s.player.queue.jump(n)
+            s.start(mut c)
+        } else { s.at_next = .Some(move id) }
+        .Acted { id, action } => if action == CLEAR { s.player.queue.clear() } else if s.next_at(id) is .Some(n) { s.player.queue.take_out(n) }
+        .Menu(.Some(id)) => if s.queued.find({ e => "${e.key}" == id }) is .Some(e) {
+            c.send(.Open(.Songs(.One(e.song)), .OpenHere(s.next.row_id(id))))
+        }
+        .Dropped { id, before, .. } => {
+            let from = s.next_at(id) ?? return
+            let last = s.player.queue.coming().len() - 1
+            let to = match before { .Some(b) => match s.next_at(b) { .Some(at) => if at > from { at - 1 } else { at }, .None => last }, .None => last }
+            s.player.queue.move_to(from, to)
+        }
+        _ => {}
+    }
+}
+
+fn State.draw_side(s: State, w: f32, mut v: ui.View<Msg>) {
+    let p = palette(mut v).on_pane()
+    let h = v.height()
+    if s.side is .Queue {
+        v.scope("queue", { (move m: kit.navigation.Msg) -> Msg => .Next(move m) }) { mut v =>
+            s.next.draw_own(p, mut v, w, h, .None) { mut v, f => s.draw_next(f, p, mut v) }
+        }
+        kit.scroll.over_pane(mut v, "edge", BARS_OVER, s.next.above(v.now_ns), p, true)
+    } else {
+        let look = Verse { font: p.weight(.Title3, ui.FACE_BOLD), gap: kit.SPACE_M, on: p.label, off: p.tertiary, over: BARS_OVER, side: kit.SPACE_L, edge: .Clear, follows: !s.full }
+        s.draw_lyrics(w, h, look, p, mut v)
+    }
+    let tabs = [kit.Segment { title: "Up Next", symbol: .ListBullet }, kit.Segment { title: "Lyrics", symbol: sf("quote.bubble") }]
+    let wide = std.num.max(1.0, w - kit.SPACE_M * 2.0)
+    v.stack("over", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        kit.place(mut v, "tabs", ui.Rect.new(kit.SPACE_M, kit.TOOLBAR_HEIGHT, wide, kit.TAB_ROW)) { mut v =>
+            s.tabs.draw(mut v, "Side", tabs, if s.side is .Queue { 0 } else { 1 }, wide, p) { m => .Tabs(m) }
+        }
+    }
+}
+
+/// A song in the queue: its cover, its title and who plays it.
+priv fn State.draw_next(s: State, f: kit.navigation.Face, p: kit.Palette, mut v: ui.View<kit.navigation.Msg>) -> bool {
+    let .Some(e) = s.queued.find({ e => "${e.key}" == f.item.id }) else { return false }
+    let song: view Song = s.library.songs[e.song]
+    let a: view Album = s.library.album_of(e.song)
+    let now = s.playing == .Some(e.key)
+    let x = f.pad + kit.SPACE_XS
+    let y = (f.h - 1.0 - NEXT_COVER) / 2.0
+    kit.ornament(mut v, "cover", ui.Rect.new(x, y, NEXT_COVER, NEXT_COVER), ui.Style { radius: p.corner(5.0), clip_children: true }) { mut v =>
+        v.picture("image", ui.Size { w: NEXT_COVER, h: NEXT_COVER }, ui.Picture { name: a.cover.clone() }, ui.StyleId.none())
+    }
+    let (body, small) = (p.font(.Body), p.font(.Subheadline))
+    let (line, low) = (p.line(.Body), p.line(.Subheadline))
+    let left = x + NEXT_COVER + kit.SPACE_S
+    let end = f.w - f.pad - kit.SPACE_S
+    // The button that removes a song takes the place of its time.
+    let time = if now { "" } else { clock(song.seconds.to_u64()) }
+    let wide = std.f32.ceil(v.measure_text("00:00", small))
+    let top = (f.h - 1.0 - line - low) / 2.0
+    if now {
+        kit.place_at(mut v, "plays", end - BARS, (f.h - 13.0) / 2.0) { mut v => bars(mut v, s.player.playing, f.ink(p, p.accent), p) }
+    } else if !f.hovered || f.item.actions.is_empty() {
+        let font = ui.Font { align: .Right, tabular_digits: true, ..small }
+        kit.place_named_text(mut v, "time", time, ui.Rect.new(end - wide, (f.h - 1.0 - low) / 2.0, wide, low), font, f.ink(p, p.secondary))
+    }
+    let room = std.num.max(1.0, end - wide - kit.SPACE_S - left)
+    kit.place_named_text(mut v, "title", kit.shorten(mut v, song.title, body, room, .End), ui.Rect.new(left, top, room, line), body, f.ink(p, p.label))
+    kit.place_named_text(mut v, "artist", kit.shorten(mut v, a.artist, small, room, .End), ui.Rect.new(left, top + line, room, low), small, f.ink(p, p.secondary))
+    true
+}

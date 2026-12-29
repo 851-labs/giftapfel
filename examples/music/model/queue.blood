@@ -4,9 +4,13 @@ namespace music
 @derive(Copy, Eq, Show) pub enum Repeat { Off, All, One }
 pub fn Repeat.next(r: Repeat) -> Repeat { match r { .Off => .All, .All => .One, .One => .Off } }
 
+/// A song in the queue. The key is its own while it is there, also when the same song is in it twice.
+@derive(Copy, Eq) pub struct Entry { pub key: u64, pub song: u64 }
+
 pub struct Queue {
     /// In the order they were added, which shuffle doesn't touch.
-    priv songs: Vec<u64> = []
+    priv songs: Vec<Entry> = []
+    priv keys: u64 = 0
     /// Places in `songs`, in the order they play.
     priv order: Vec<u64> = []
     /// The place in `order` that plays.
@@ -17,18 +21,27 @@ pub struct Queue {
 
 /// `songs` from the one at `start` on. With shuffle that one comes first, and all others after it.
 pub fn Queue.play(mut q: Queue, songs: [u64], start: u64, seed: u64) {
-    q.songs = songs.to_vec()
+    q.songs = []
+    for n in songs { q.push(n) }
     q.order = [i for i in 0..songs.len]
     q.at = std.num.min(start, songs.len.saturating_sub(1))
     if q.shuffle { q.mix_up(seed) }
 }
 
-pub fn Queue.now(q: Queue) -> Option<u64> { if q.at < q.order.len() { .Some(q.songs[q.order[q.at]]) } else { .None } }
+priv fn Queue.push(mut q: Queue, song: u64) {
+    q.songs.push(Entry { key: q.keys, song })
+    q.keys += 1
+}
+
+pub fn Queue.current(q: Queue) -> Option<Entry> { if q.at < q.order.len() { .Some(q.songs[q.order[q.at]]) } else { .None } }
+pub fn Queue.now(q: Queue) -> Option<u64> { match q.current() { .Some(e) => .Some(e.song), .None => .None } }
 
 /// The songs after this one, in order.
-pub fn Queue.coming(q: Queue) -> Vec<u64> { [q.songs[q.order[i]] for i in std.num.min(q.at + 1, q.order.len())..q.order.len()] }
+pub fn Queue.coming(q: Queue) -> Vec<Entry> { [q.songs[q.order[i]] for i in std.num.min(q.at + 1, q.order.len())..q.order.len()] }
 /// The songs before this one, in order.
-pub fn Queue.gone(q: Queue) -> Vec<u64> { [q.songs[q.order[i]] for i in 0..std.num.min(q.at, q.order.len())] }
+pub fn Queue.gone(q: Queue) -> Vec<Entry> { [q.songs[q.order[i]] for i in 0..std.num.min(q.at, q.order.len())] }
+/// How many songs come before the one with this key, counted from the one after this one now.
+pub fn Queue.place_of(q: Queue, key: u64) -> Option<u64> { q.coming().find_index({ e => e.key == key }) }
 
 /// Goes on. `by_itself` is at the end of a song, when `One` plays it again. Says false when there is nothing more to
 /// play. Then the first song waits.
@@ -83,8 +96,14 @@ pub fn Queue.add(mut q: Queue, songs: [u64], next: bool) {
     let place = if next { std.num.min(q.at + 1, q.order.len()) } else { q.order.len() }
     for k in 0..songs.len {
         q.order.insert(place + k, q.songs.len()) ?? ()
-        q.songs.push(songs[k])
+        q.push(songs[k])
     }
+}
+
+/// Moves the song `from` after this one to where it is the song `to` after it.
+pub fn Queue.move_to(mut q: Queue, from: u64, to: u64) {
+    let (i, k) = (q.at + 1 + from, q.at + 1 + to)
+    if i < q.order.len() && k < q.order.len() { kit.reorder.move_item(mut q.order, i, k) }
 }
 
 /// Takes the song `n` after this one out.
@@ -93,12 +112,13 @@ pub fn Queue.take_out(mut q: Queue, n: u64) {
     if i >= q.order.len() { return }
     let gone = q.order[i]
     let _ = q.order.remove(i) ?? 0
-    let _ = q.songs.remove(gone) ?? 0
+    let _ = q.songs.try_remove(gone)
     for k in 0..q.order.len() { if q.order[k] > gone { q.order[k] -= 1 } }
 }
 /// Takes out all that comes after this one.
 pub fn Queue.clear(mut q: Queue) { while q.at + 1 < q.order.len() { q.take_out(0) } }
 
+priv fn songs(all: Vec<Entry>) -> Vec<u64> { [e.song for e in all] }
 priv fn four() -> Queue {
     let q = Queue {}
     q.play([10, 11, 12, 13], 1, 5)
@@ -108,7 +128,7 @@ priv fn four() -> Queue {
 test "It plays from the song that was picked and stops after the last" {
     let q = four()
     assert q.now() == .Some(11)
-    assert q.coming() == [12, 13] && q.gone() == [10]
+    assert songs(q.coming()) == [12, 13] && songs(q.gone()) == [10]
     assert q.forward(true) && q.forward(true)
     assert q.now() == .Some(13)
     assert !q.forward(true)
@@ -130,7 +150,7 @@ test "Shuffle keeps the song and every other one once, and gives the order back"
     q.play([n for n in 0..40], 7, 1)
     q.set_shuffle(true, 99)
     assert q.now() == .Some(7) && q.gone().is_empty()
-    let rest = q.coming()
+    let rest = songs(q.coming())
     assert rest.len() == 39 && !rest.contains(7)
     assert rest != [n for n in 0..40 if n != 7]
     rest.sort_by { a, b => a.cmp(b) }
@@ -139,19 +159,29 @@ test "Shuffle keeps the song and every other one once, and gives the order back"
     let now = q.now() ?? 0
     q.set_shuffle(false, 0)
     assert q.now() == .Some(now)
-    assert q.gone() == [n for n in 0..now]
+    assert songs(q.gone()) == [n for n in 0..now]
 }
 test "Songs are added next and last, and taken out" {
     let q = four()
     q.add([20, 21], true)
     q.add([30], false)
-    assert q.coming() == [20, 21, 12, 13, 30]
+    assert songs(q.coming()) == [20, 21, 12, 13, 30]
     q.take_out(1)
-    assert q.coming() == [20, 12, 13, 30] && q.now() == .Some(11)
+    assert songs(q.coming()) == [20, 12, 13, 30] && q.now() == .Some(11)
     q.jump(2)
     assert q.now() == .Some(13)
     q.clear()
     assert q.coming().is_empty() && q.now() == .Some(13)
+}
+test "A song that is moved keeps its key, and the others keep their order" {
+    let q = four()
+    q.add([20, 12], false)
+    let last = q.coming()[3]
+    q.move_to(3, 0)
+    assert songs(q.coming()) == [12, 12, 13, 20] && q.coming()[0] == last
+    assert q.place_of(last.key) == .Some(0) && q.now() == .Some(11)
+    q.move_to(0, 9)
+    assert q.coming()[0] == last
 }
 test "An empty queue has nothing and breaks nothing" {
     let q = Queue {}

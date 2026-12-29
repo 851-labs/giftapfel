@@ -1,0 +1,104 @@
+/// A row of covers that scrolls sideways, under fingers and by the two buttons over it.
+namespace music
+
+@derive(Copy, Eq) pub enum Kind { Covers, Cards, Banners }
+priv fn Kind.least(k: Kind) -> f32 { match k { .Covers => LEAST, .Cards => 200.0, .Banners => 340.0 } }
+
+struct Shelf { kind: Kind, tiles: Vec<Tile>, side: f32, roll: kit.scroll.Held }
+
+/// So many whole tiles as fit show in a page `w` wide. The next one begins in its margin.
+fn Shelf.new(kind: Kind, move tiles: Vec<Tile>, w: f32) -> Shelf {
+    let (_, side) = columns(w - MARGIN * 2.0, kind.least(), GAP)
+    // In a narrow page the next one shows beside the first.
+    side = std.num.min(side, kind.least() * 1.4)
+    let roll = kit.scroll.Held.new()
+    roll.view = w
+    roll.all = MARGIN * 2.0 - GAP + (side + GAP) * tiles.len().to_f32()
+    Shelf { kind, tiles: move tiles, side, roll }
+}
+fn Shelf.height(s: Shelf) -> f32 {
+    match s.kind {
+        .Covers => s.side + UNDER_COVER
+        .Cards => kit.Text.Subheadline.line() + kit.SPACE_S + s.side + CARD_FOOT
+        .Banners => kit.Text.Subheadline.line() + kit.Text.Title3.line() * 2.0 + kit.SPACE_S + BANNER
+    }
+}
+/// Goes on from where the shelf was before the page got another width.
+fn Shelf.keep(mut s: Shelf, was: kit.scroll.Held) {
+    let first = was.target() / std.num.max(was.all, 1.0)
+    s.roll.put(first * s.roll.all)
+}
+/// Turns to the next tiles that don't show whole, or to those before. It stops with one at the margin.
+fn Shelf.turn(mut s: Shelf, by: f32, glides: bool, now: u64) {
+    let step = s.side + GAP
+    let page = std.num.max(1.0, ((s.roll.view - MARGIN * 2.0 + GAP) / step + 0.01).floor())
+    let to = ((s.roll.target() / step).round() + by * page) * step
+    if glides { s.roll.glide(to, now) } else { s.roll.put(to) }
+}
+
+/// The title over a shelf, with its two buttons while there is more to see. A shelf without a title has none.
+fn State.draw_part(s: State, page: u64, row: u64, title: str, r: kit.list.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+    let line = p.line(.Title2)
+    let y = r.h - kit.SPACE_S - line
+    let ends = kit.SPACE_S + ARROW * 2.0
+    let w = r.w - MARGIN * 2.0 - ends
+    let font = p.weight(.Title2, ui.FACE_SEMIBOLD)
+    kit.place_text(mut v, "title", kit.shorten(mut v, title, font, w, .End), ui.Rect.new(MARGIN, y, w, line), font, p.label, 2)
+    let .Shelf(shelf) = s.pages[page].lines[row + 1] else { return }
+    let roll: view kit.scroll.Held = s.pages[page].shelves[shelf].roll
+    if roll.most() <= 0.0 { return }
+    kit.place_at(mut v, "ends", r.w - MARGIN - ARROW * 2.0 + kit.SPACE_XS, y + (line - ARROW) / 2.0) { mut v =>
+        v.row("arrows", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+            for (key, name, symbol, by, more) in [("before", "Back in $title", kit.Symbol.ChevronBackward, -1.0f32, roll.target() > 0.5), ("after", "More of $title", .ChevronForward, 1.0, roll.target() < roll.most() - 0.5)] {
+                let look = kit.IconButton { role: .Ghost, side: ARROW, use: kit.Use { enabled: more } }
+                kit.icon_button(mut v, key, name, symbol, look, p, .Turn { page, shelf, by, glides: !p.reduce_motion })
+            }
+        }
+    }
+}
+priv const ARROW: f32 = 24.0
+
+fn State.draw_shelf(s: State, page: u64, shelf: u64, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let one: view Shelf = s.pages[page].shelves[shelf]
+    if one.roll.is_moving(v.now_ns) { v.keep_moving() }
+    let at = ui.engine.on_pixels(one.roll.at(v.now_ns))
+    let step = one.side + GAP
+    let g = v.open_stack("shelf", ui.Box { w: .Fixed(w), h: .Fixed(one.height()) })
+    for i in 0..one.tiles.len() {
+        let x = MARGIN + step * i.to_f32() - at
+        if x + one.side <= 0.0 || x >= w { continue }
+        // What starts left of the page keeps its end where it is.
+        kit.place_at(mut v, "tile $i", x, 0.0) { mut v =>
+            let clip = v.style(ui.Style { clip_children: x < 0.0 })
+            v.row("seen", ui.Box { w: .Fixed(std.num.min(one.side, x + one.side)), h: .Fixed(one.height()), justify: .End, style: clip }) { mut v =>
+                v.stack("whole", ui.Box { w: .Fixed(one.side), h: .Fill }) { mut v =>
+                    match one.kind {
+                        .Covers => s.draw_tile(one.tiles[i], one.side, p, mut v)
+                        .Cards => s.draw_card(one.tiles[i], one.side, p, mut v)
+                        .Banners => s.draw_banner(one.tiles[i], one.side, p, mut v)
+                    }
+                }
+            }
+        }
+    }
+    v.end(move g)
+    // Fingers that go up or down are for the page.
+    v.on_input_masked(ui.InputMask.of(.Wheel)) { move e =>
+        if e.kind is .Wheel { dx, precise, phase, momentum, .. } && kit.scroll.takes_wheel(kit.scroll.Held.new(), one.roll, e) {
+            .Send(.Shelf { page, shelf, m: .Wheel { by: dx, precise, phase, momentum, at_ns: e.time_ns } })
+        } else { .Pass }
+    }
+    v.skip_tab()
+}
+
+test "The buttons of a shelf turn by whole covers and stop at its ends" {
+    let s = State.new()
+    let t = Shelf.new(.Covers, [s.album_tile(i) for i in 0..20], 900.0)
+    let (n, side) = columns(900.0 - MARGIN * 2.0, LEAST, GAP)
+    t.turn(1.0, true, 0)
+    assert (t.roll.target() - n.to_f32() * (side + GAP)).abs() < 0.1
+    t.turn(-1.0, true, 0)
+    assert t.roll.target() == 0.0
+    for _ in 0..9 { t.turn(1.0, true, 0) }
+    assert t.roll.target() == t.roll.most()
+}

@@ -1,0 +1,49 @@
+/// What is on the pages that offer music: Home, New and Radio.
+namespace music
+
+priv const WHY: [str; 8] = ["Made for You", "New Release", "Because You Play Folk", "Back in Your Ears", "Made for You", "Friends Are Listening", "New Release", "For This Evening"]
+
+fn State.album_tile(s: State, i: u64) -> Tile {
+    let a: view Album = s.library.albums[i]
+    Tile { cover: a.cover.clone(), title: a.title.clone(), under: a.artist.clone(), why: a.genre.clone(), colors: a.colors, to: .Album(i), plays: .Album(i) }
+}
+fn State.list_tile(s: State, i: u64) -> Tile {
+    let l: view Playlist = s.library.lists[i]
+    Tile { cover: l.cover.clone(), title: l.title.clone(), under: "${l.songs.len()} songs", colors: l.colors, to: .List(i), plays: .List(i) }
+}
+fn State.artist_tile(s: State, i: u64) -> Tile {
+    let a: view Album = s.library.albums[s.albums_by(i)[0]]
+    Tile { cover: portrait_name(a.artist, a.colors, i + 40), title: a.artist.clone(), round: true, colors: a.colors, to: .Artist(i), plays: .Artist(i) }
+}
+/// A tile with the reason why it is offered. Playlists have the numbers from 100 on.
+priv fn State.pick(s: State, i: u64) -> Tile {
+    let why = WHY[i % WHY.len].clone()
+    if i >= 100 { return Tile { why, under: s.library.lists[i - 100].about.clone(), ..s.list_tile(i - 100) } }
+    let a: view Album = s.library.albums[i]
+    Tile { why, under: "${a.artist} · ${a.year}", ..s.album_tile(i) }
+}
+
+priv fn State.albums_shelf(s: State, mut p: Page, title: str, albums: [u64]) { p.add_shelf(title, .Covers, [s.album_tile(i) for i in albums]) }
+priv fn State.lists_shelf(s: State, mut p: Page, title: str) { p.add_shelf(title, .Covers, [s.list_tile(i) for i in 0..s.library.lists.len()]) }
+
+fn State.fill_home(s: State, mut p: Page) {
+    p.lines.push(.Title)
+    p.add_shelf("Top Picks for You", .Cards, [s.pick(i) for i in [100u64, 1, 6, 102, 14, 20, 104, 9, 12, 101]])
+    s.albums_shelf(mut p, "Recently Played", [0, 13, 4, 10, 7, 3, 22, 5, 16, 18, 2])
+    s.lists_shelf(mut p, "Playlists for Any Weather")
+    s.albums_shelf(mut p, "More Like Velvet Tundra", [11, 1, 14, 20, 13, 6, 5, 22])
+    s.albums_shelf(mut p, "Quiet and Slow", [17, 8, 23, 12, 7, 21, 5, 3, 20])
+}
+fn State.fill_new(s: State, mut p: Page) {
+    p.lines.push(.Title)
+    p.add_shelf("", .Banners, [s.album_tile(i) for i in [6u64, 1, 14, 0, 9, 4]])
+    s.albums_shelf(mut p, "New This Week", [6, 1, 14, 20, 0, 4, 9, 22, 21, 12])
+    s.albums_shelf(mut p, "Everyone Is Talking About", [9, 10, 3, 16, 11, 5, 17, 2, 19])
+    s.lists_shelf(mut p, "Updated Playlists")
+}
+fn State.fill_radio(s: State, mut p: Page) {
+    p.lines.push(.Title)
+    p.add_shelf("", .Banners, [s.album_tile(i) for i in [13u64, 5, 2, 18, 11]])
+    s.lists_shelf(mut p, "Stations Without Talk")
+    s.albums_shelf(mut p, "Stations by Artists", [1, 0, 6, 9, 10, 7, 4])
+}

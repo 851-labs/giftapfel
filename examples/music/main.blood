@@ -3,22 +3,26 @@
 namespace music
 
 fn draw(s: State, mut v: ui.View<Msg>) {
-    let all = v.open_stack("all", ui.Box { h: .Fill })
-    let area = giftapfel.content_id(v, s.route.key())
-    let frame = giftapfel.Frame { scroll: kit.scroll.content(area), least: 420.0 }
-    giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
-        { mut v, w => sidebar(s, w, mut v) }
-        { mut v, w =>
-            page(s, w, mut v)
-            player(s, w, mut v)
-        }
-        { mut v, l, r => toolbar(s, frame.scroll, l, r, mut v) }, { mut v, w => side(s, w, mut v) })
-    full(s, mut v)
-    kit.drawn_menu(mut v, "menu", s.menu, s.menu_shown().nodes(), kit.DrawnMenu {}, palette(mut v)) { m => .Menu(m) }
-    v.end(move all)
-    v.key(.Space, ui.Mods {}, .PlayOrPause)
-    v.key(.Right, ui.Mods { cmd: true }, .Next)
-    v.key(.Left, ui.Mods { cmd: true }, .Previous)
+    let p = palette(mut v)
+    v.stack("all", ui.Box { h: .Fill }) { mut v =>
+        let player = giftapfel.content_id(v, "player")
+        // The table of songs begins under the toolbar.
+        let scrolled = !(s.route() is .Songs) && s.scrolled(v.now_ns) > 0.5
+        giftapfel.window(mut v, s.chrome, giftapfel.Frame { scrolled, least: 420.0 }, Msg.Chrome
+            { mut v, w => s.draw_sidebar(w, mut v) }
+            { mut v, w =>
+                s.draw_pages(w, mut v)
+                s.draw_player(w, mut v)
+            }
+            { mut v, l, r => s.draw_toolbar(l, r, mut v) }, { mut v, w => s.draw_side(w, mut v) })
+        s.draw_full(player, mut v)
+        v.scope("places", { (move m: kit.navigation.Msg) -> Msg => .Places(move m) }) { mut v => s.places.draw_carried(p.on_pane(), mut v) }
+        v.scope("next", { (move m: kit.navigation.Msg) -> Msg => .Next(move m) }) { mut v => s.next.draw_carried(p.on_pane(), mut v) }
+        kit.drawn_menu(mut v, "menu", s.menu, s.menu_shown().nodes(), kit.DrawnMenu {}, p) { m => .Menu(m) }
+    }
+    player_keys(mut v)
+    v.key(.Char('['), ui.Mods { cmd: true }, .Back)
+    v.key(.Char(']'), ui.Mods { cmd: true }, .Ahead)
 }
 
 pub fn main() -> u8 {

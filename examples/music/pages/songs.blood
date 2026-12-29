@@ -1,0 +1,171 @@
+/// Songs: the rows of an album, a playlist or an artist, and the table of all of them with its columns.
+namespace music
+
+/// A song's words, what it is chosen or not, and whether it plays from this page.
+priv fn State.plays_in(s: State, pg: Page, n: u64) -> bool { s.song() == .Some(n) && s.source == pg.from }
+
+priv const LEAD: f32 = 32.0
+priv const TIME: f32 = 44.0
+priv const DOTS: f32 = 24.0
+/// Beside the words of a row, inside its fill.
+priv const ROW_PAD: f32 = kit.SPACE_S
+
+/// A song with its number, or with its cover and who plays it.
+fn State.draw_song(s: State, pg: Page, k: u64, r: kit.list.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+    let n = pg.songs[k]
+    let song: view Song = s.library.songs[n]
+    let a: view Album = s.library.albums[song.album]
+    let covers = pg.has_covers()
+    let plays = s.plays_in(pg, n)
+    let time = clock(song.seconds.to_u64())
+    r.say(mut v, song.title, 0u8, "${a.artist}, $time")
+    r.fill(mut v, p, MARGIN - ROW_PAD)
+    // The button of the menu stays while that is open.
+    let near = r.hovered || s.menu.is_open_at(v.scope_id().child("dots").child("more"))
+    s.draw_lead(pg, k, plays, near, r, p, mut v)
+    let (body, small) = (p.font(.Body), p.font(.Subheadline))
+    let (ink, quiet) = (r.ink(p, p.label), r.ink(p, p.secondary))
+    let end = r.w - MARGIN - DOTS
+    if near { kit.place_at(mut v, "dots", end, (r.h - DOTS) / 2.0) { mut v => dots(mut v, DOTS, kit.Palette { label: ink, secondary: ink, ..p }, .One(n)) } }
+    let line = p.line(.Body)
+    let right = ui.Font { align: .Right, tabular_digits: true, ..body }
+    kit.place_named_text(mut v, "time", time, ui.Rect.new(end - kit.SPACE_S - TIME, (r.h - line) / 2.0, TIME, line), right, quiet)
+    end -= kit.SPACE_S + TIME + kit.SPACE_L
+    if s.loved.contains(n) {
+        kit.symbol_at(mut v, "star", sf("star.fill"), end - 2.0, 11.0, 0u8, r.ink(p, p.accent))
+    }
+    end -= kit.SPACE_L
+    let x = MARGIN + LEAD + kit.SPACE_S
+    let room = std.num.max(end - x, 40.0)
+    if !covers {
+        kit.place_named_text(mut v, "title", kit.shorten(mut v, song.title, body, room, .End), ui.Rect.new(x, (r.h - line) / 2.0, room, line), body, ink)
+        return
+    }
+    // Where there is room the album has a column of its own.
+    let wide = if room > 380.0 { std.f32.floor(room * 0.42) } else { 0.0 }
+    let first = room - if wide > 0.0 { wide + kit.SPACE_L } else { 0.0 }
+    let low = p.line(.Subheadline)
+    let y = (r.h - line - low) / 2.0
+    kit.place_named_text(mut v, "title", kit.shorten(mut v, song.title, body, first, .End), ui.Rect.new(x, y, first, line), body, ink)
+    kit.place_named_text(mut v, "artist", kit.shorten(mut v, a.artist, small, first, .End), ui.Rect.new(x, y + line, first, low), small, quiet)
+    if wide > 0.0 {
+        kit.place_named_text(mut v, "album", kit.shorten(mut v, a.title, body, wide, .End), ui.Rect.new(end - wide, (r.h - line) / 2.0, wide, line), body, quiet)
+    }
+}
+/// The start of a row: the number or the cover of the song, moving bars while it plays, and a play button under the pointer.
+priv fn State.draw_lead(s: State, pg: Page, k: u64, plays: bool, near: bool, r: kit.list.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+    let song: view Song = s.library.songs[pg.songs[k]]
+    let side = std.num.min(LEAD, r.h)
+    let ink = r.ink(p, p.accent)
+    kit.place(mut v, "lead", ui.Rect.new(MARGIN + (LEAD - side) / 2.0, (r.h - side) / 2.0, side, side)) { mut v =>
+        let covers = pg.has_covers()
+        if covers {
+            cover(mut v, s.library.albums[song.album].cover, side, p.corner(5.0), p)
+            if near || plays { v.rect("shade", ui.Box { h: .Fill, style: v.style(ui.Style { radius: p.corner(5.0), bg: .Some(kit.black(0.42)) }) }) }
+        }
+        let ink = if covers { kit.white(1.0) } else { ink }
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            if near {
+                let on = plays && s.player.playing
+                let look = kit.IconButton { role: .Ghost, side: DOTS, size: 11.0, bare: true, tab: false }
+                let inked = kit.Palette { label: ink, secondary: ink, ..p }
+                kit.icon_button(mut v, "button", if on { "Pause" } else { "Play" }, if on { sf("pause.fill") } else { .PlayFill }, look, inked, if plays { .PlayOrPause } else { .Play(pg.from, k) })
+            } else if plays { bars(mut v, s.player.playing, ink, p) } else if !covers {
+                let font = ui.Font { tabular_digits: true, ..p.centered(.Body) }
+                v.text_box("number", "${song.number}", .Fixed(side), .Hug, v.style(ui.Style { font, color: .Some(r.ink(p, p.secondary)) }))
+                v.decorative()
+            }
+        }
+    }
+}
+
+// The table
+
+/// How tall its heads are.
+const HEAD: f32 = 26.0
+/// Between the edge of a cell and its words.
+priv const PAD: f32 = 8.0
+priv const SORT_ARROW: f32 = 12.0
+
+priv struct Col { by: Column, title: str, x: f32, w: f32, right: bool }
+/// The columns that fit in `w`.
+priv fn columns_in(w: f32) -> Vec<Col> {
+    let fixed: f32 = 64.0
+    let parts: Vec<(Column, str, f32)> = [(.Title, "Title", 0.31), (.Time, "Time", 0.0), (.Artist, "Artist", 0.24), (.Album, "Album", 0.27), (.Genre, "Genre", 0.18), (.Plays, "Plays", 0.0)]
+    parts.truncate(if w < 480.0 { 3 } else if w < 760.0 { 4 } else { 6 })
+    let (shares, still): (f32, f32) = (0.0, 0.0)
+    for (_, _, part) in parts { if part > 0.0 { shares += part } else { still += fixed } }
+    let x: f32 = 0.0
+    let out: Vec<Col> = []
+    for (by, title, part) in parts {
+        let cw = if part > 0.0 { std.f32.floor((w - still) * part / shares) } else { fixed }
+        out.push(Col { by, title: title.clone(), x, w: cw, right: part == 0.0 })
+        x += cw
+    }
+    out
+}
+
+/// The titles of the columns under the toolbar. A click sorts by one, and another turns the order around.
+fn State.draw_heads(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.place_styled(mut v, "heads", ui.Rect.new(0.0, giftapfel.BAR, w, HEAD), ui.Style { bg: .Some(p.content) }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, HEAD - 1.0, w, 1.0), fill: p.separator })
+        for c in columns_in(w) { s.draw_title(c, p, mut v) }
+    }
+}
+priv fn State.draw_title(s: State, c: Col, p: kit.Palette, mut v: ui.View<Msg>) {
+    let sorted = s.column == c.by
+    let hold = kit.open_at(mut v, c.title, c.x, 0.0)
+    let node = v.scope_id().child("title")
+    let g = v.open_stack("title", ui.Box { w: .Fixed(c.w), h: .Fixed(HEAD) })
+    if v.is_hovered(node) { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, c.w, HEAD - 1.0), fill: p.fill_weak }) }
+    if c.x > 0.0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 5.0, 1.0, HEAD - 11.0), fill: p.separator }) }
+    let font = p.weight(.Subheadline, ui.FACE_SEMIBOLD)
+    let line = p.line(.Subheadline)
+    let ink = if sorted { p.label } else { p.secondary }
+    let wide = std.f32.ceil(v.measure_text(c.title, font)) + 1.0
+    // The arrow is on the inside, so that numbers and their title end at the same place.
+    let from = if c.right { c.w - PAD - wide } else { PAD }
+    kit.place_named_text(mut v, "words", c.title, ui.Rect.new(from, (HEAD - line) / 2.0, wide, line + 3.0), font, ink)
+    if sorted {
+        let x = if c.right { from - SORT_ARROW - 2.0 } else { from + wide + 2.0 }
+        kit.place_at(mut v, "arrow", x, (HEAD - SORT_ARROW) / 2.0) { mut v => kit.chevron(mut v, if s.down { 1.0 } else { 3.0 }, SORT_ARROW, ink) }
+    }
+    v.end(move g)
+    v.on_click(.Sort(c.by))
+    v.describe_role(.Button)
+    v.describe_name(c.title)
+    v.describe(0u8, if !sorted { "" } else if s.down { "Sorted down" } else { "Sorted up" })
+    v.keep_focus()
+    v.end(move hold)
+}
+
+/// A row of the table.
+fn State.draw_cells(s: State, pg: Page, k: u64, r: kit.list.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+    let n = pg.songs[k]
+    let song: view Song = s.library.songs[n]
+    let a: view Album = s.library.albums[song.album]
+    let plays = s.plays_in(pg, n)
+    r.say(mut v, song.title, 0u8, "${a.artist}, ${a.title}")
+    if k % 2 == 1 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill: p.fill_weak }) }
+    r.fill(mut v, p, 0.0)
+    let line = p.line(.Body)
+    for c in columns_in(r.w) {
+        let text = match c.by {
+            .Title => song.title.clone(), .Time => clock(song.seconds.to_u64()), .Artist => a.artist.clone()
+            .Album => a.title.clone(), .Genre => a.genre.clone(), .Plays => "${song.plays}"
+        }
+        let font = if c.right { ui.Font { align: .Right, tabular_digits: true, ..p.font(.Body) } } else { p.font(.Body) }
+        let lead: f32 = if plays && c.by is .Title { BARS + kit.SPACE_XS } else { 0.0 }
+        if lead > 0.0 { kit.place_at(mut v, "plays", c.x + PAD, (r.h - 12.0) / 2.0) { mut v => bars(mut v, s.player.playing, r.ink(p, p.accent), p) } }
+        let room = c.w - PAD * 2.0 - lead
+        let short = kit.shorten(mut v, text, font, room, .End)
+        kit.place_named_text(mut v, c.title, short, ui.Rect.new(c.x + PAD + lead, (r.h - line) / 2.0, room, line), font, r.ink(p, if c.by is .Title { p.label } else { p.secondary }))
+    }
+}
+
+test "The columns fill the table, and a narrow one has fewer" {
+    for (w, n) in [(400.0f32, 3u64), (600.0, 4), (900.0, 6)] {
+        let all = columns_in(w)
+        assert all.len() == n && (all[n - 1].x + all[n - 1].w - w).abs() < 4.0
+    }
+}

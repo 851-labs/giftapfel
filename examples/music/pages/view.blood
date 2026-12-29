@@ -1,0 +1,105 @@
+/// Draws the pages on top of each other, and the lines of each.
+namespace music
+
+fn State.draw_pages(s: State, w: f32, mut v: ui.View<Msg>) {
+    let p = palette(mut v)
+    let h = v.height()
+    let title = s.title_of(s.route())
+    let b = kit.pages.Shown { label: "Pages", title, before: "", w, h, bar: false }
+    kit.pages.draw(mut v, "place ${s.place.number}", s.place.pages, b, p, .Back) { mut v, i => s.draw_page(s.place.pages.page(i).to_owned(), w, h, p, mut v) }
+}
+
+priv fn State.draw_page(s: State, at: u64, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let pg: view Page = s.pages[at]
+    if pg.w != w { v.tell_first(.Wide { page: at, w }) }
+    let table = pg.route is .Songs
+    let over = if table { 0.0 } else { giftapfel.BAR }
+    let top = if table { giftapfel.BAR + HEAD } else { 0.0 }
+    let space = kit.list.Space {
+        w, h: std.num.max(1.0, h - over - top), over, name: s.title_of(pg.route), hovers: !table, keys: .Sides, wide: true
+    }
+    kit.place(mut v, "lines", ui.Rect.new(0.0, top, w, h - top)) { mut v =>
+        pg.rows.draw(mut v, p, space, { (move act: kit.list.Act) -> Msg => .Lines { page: at, act: move act } }, { i => pg.about(i) }) { mut v, move r =>
+            s.draw_line(at, pg, r, p, mut v)
+        }
+    }
+    if table { s.draw_heads(w, p, mut v) }
+}
+
+priv fn State.draw_line(s: State, at: u64, pg: Page, r: kit.list.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+    let room = r.w - MARGIN * 2.0
+    match pg.lines[r.row] {
+        .Title => {
+            let font = p.weight(.LargeTitle, ui.FACE_BOLD)
+            let title = kit.shorten(mut v, s.title_of(pg.route), font, room, .End)
+            kit.place_text(mut v, "title", title, ui.Rect.new(MARGIN, kit.SPACE_S, room, p.line(.LargeTitle)), font, p.label, 1)
+        }
+        .Head => s.draw_head(pg, r.w, p, mut v)
+        .Buttons => kit.place_at(mut v, "buttons", MARGIN, 0.0) { mut v =>
+            v.row("row", ui.Box { w: .Hug, gap: kit.SPACE_S }) { mut v => play_buttons(mut v, p, pg.from) }
+        }
+        .Part(title) => s.draw_part(at, r.row, title, r, p, mut v)
+        .Shelf(i) => s.draw_shelf(at, i, r.w, p, mut v)
+        .Tiles { from, to } => v.row("tiles", ui.Box { gap: GAP, pad: ui.Insets { left: MARGIN, right: MARGIN } }) { mut v =>
+            for i in from..to {
+                v.stack("tile $i", ui.Box { w: .Fixed(pg.side), h: .Hug }) { mut v => s.draw_tile(pg.tiles[i], pg.side, p, mut v) }
+            }
+        }
+        .Song(k) => if pg.route is .Songs { s.draw_cells(pg, k, r, p, mut v) } else { s.draw_song(pg, k, r, p, mut v) }
+        .Foot => if pg.route is .Album(i) {
+            let a: view Album = s.library.albums[i]
+            v.col("foot", ui.Box { pad: ui.Insets { left: MARGIN, top: kit.SPACE_M } }) { mut v =>
+                words(mut v, "length", length_words(a.count, s.library.seconds_of(pg.songs)), p.font(.Subheadline), p.secondary, room)
+                words(mut v, "rights", "© ${a.year} Made Up Records", p.font(.Subheadline), p.secondary, room)
+            }
+        }
+        .NothingFound => {
+            let none = kit.EmptyState { symbol: .Magnifyingglass, title: "No Results", text: "Check the spelling or try another word." }
+            kit.empty_state(mut v, "none", none, p, .None, .None)
+        }
+        .Under => {}
+    }
+}
+
+/// How large the cover of an album is on its page.
+fn Page.head_side(p: Page) -> f32 { if p.w > 700.0 { 220.0 } else if p.w > 520.0 { 180.0 } else { 132.0 } }
+
+/// The cover on the left, and at its right what it is and the buttons that play it.
+priv fn State.draw_head(s: State, pg: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let side = pg.head_side()
+    let room = std.num.max(120.0, w - MARGIN * 2.0 - side - kit.SPACE_XL)
+    let (name, title, by, facts, about, artist): (str, str, str, str, str, Option<u64>) = match pg.route {
+        .List(i) => {
+            let l: view Playlist = s.library.lists[i]
+            (l.cover.clone(), l.title.clone(), "Quince Vale", length_words(l.songs.len(), s.library.seconds_of(l.songs)), l.about.clone(), .None)
+        }
+        .Album(i) => {
+            let a: view Album = s.library.albums[i]
+            (a.cover.clone(), a.title.clone(), a.artist.clone(), "${a.genre} · ${a.year}", "", .Some(s.artist_of(i)))
+        }
+        _ => return
+    }
+    v.row("head", ui.Box { gap: kit.SPACE_XL, pad: ui.Insets { left: MARGIN, right: MARGIN, top: kit.SPACE_S } }) { mut v =>
+        v.stack("lifted", ui.Box { w: .Fixed(side), h: .Fixed(side), style: v.style(lifted(p, kit.RADIUS_GROUP)) }) { mut v =>
+            cover(mut v, name, side, p.corner(kit.RADIUS_GROUP), p)
+        }
+        v.col("facts", ui.Box { w: .Fixed(room), h: .Fixed(side), justify: .End }) { mut v =>
+            words(mut v, "title", title, p.weight(.LargeTitle, ui.FACE_BOLD), p.label, room)
+            v.describe_heading(1)
+            if artist is .Some(i) {
+                kit.link(mut v, "by", by, kit.Use {}, kit.Palette { link: p.accent, ..p }, .Go(.Artist(i)))
+            } else { words(mut v, "by", by, p.font(.Body), p.label, room) }
+            v.spacer("a", .Fixed(1.0), .Fixed(kit.SPACE_XS))
+            words(mut v, "facts", facts, p.font(.Subheadline), p.secondary, room)
+            if !about.is_empty() {
+                v.spacer("b", .Fixed(1.0), .Fixed(kit.SPACE_S))
+                words(mut v, "about", about, p.font(.Body), p.secondary, room)
+            }
+            v.spacer("c", .Fixed(1.0), .Fixed(kit.SPACE_L))
+            v.row("buttons", ui.Box { gap: kit.SPACE_S, align: .Center }) { mut v =>
+                play_buttons(mut v, p, pg.from)
+                dots(mut v, BUTTON, p, pg.from)
+            }
+        }
+    }
+}

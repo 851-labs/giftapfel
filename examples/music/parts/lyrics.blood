@@ -22,18 +22,31 @@ pub fn sung(part: f32) -> Option<u64> {
 /// Where a line begins, as a part of the song.
 pub fn begins(i: u64) -> f32 { 0.0801 + i.to_f32() / COUNT.to_f32() * 0.88 }
 
-/// All lines of the song, `size` points large. The one that is sung stands out, and a click on another goes there.
-fn lyrics(s: State, w: f32, size: f32, gap: f32, on: ui.Color, off: ui.Color, mut v: ui.View<Msg>) {
+/// How the words are written. `over` is what lies on the top of their view. Only one that `follows` moves with the song.
+struct Verse { font: ui.Font, gap: f32, on: ui.Color, off: ui.Color, over: f32, side: f32, edge: kit.scroll.Edge, follows: bool }
+
+/// All lines of the song. The one that is sung stands out and comes to stand near the top, unless the pointer is there to
+/// read. A click on a line goes there.
+fn State.draw_lyrics(s: State, w: f32, h: f32, look: Verse, p: kit.Palette, mut v: ui.View<Msg>) {
     let .Some(n) = s.song() else { return }
     let now = sung(s.player.part(v.now_ns))
-    let g = v.open_col("lines", ui.Box { gap, pad: ui.Insets { left: 10.0, right: 10.0, top: 14.0, bottom: 14.0 } })
-    for i in 0..COUNT {
-        let up = ui.clamp01(v.spring("line ${i}", if now == .Some(i) { 1.0 } else { 0.0 }, motion.GLIDE))
-        let look = ui.Style { font: bold(size), color: .Some(ui.Color.mix_srgb(off.with_alpha(1.0), on.with_alpha(1.0), up).with_alpha(off.alpha() + (on.alpha() - off.alpha()) * up)) }
-        v.text_box("words ${i}", lyric(n, i), .Fixed(w), .Hug, v.style(look))
-        v.on_click(.Seek(begins(i)))
+    let area = v.scope_id().child("lyrics")
+    let view = kit.scroll.content(area)
+    if look.follows && s.sung != now {
+        let below = look.over + (h - look.over) * 0.2
+        v.tell(.Sung { line: now, view, node: view.child("line ${now ?? 0}"), below, moves: s.sung is .None || !v.hover_within(area) })
     }
-    v.end(move g)
+    let pad = ui.Insets { left: look.side, right: look.side, top: kit.SPACE_M, bottom: h * 0.6 }
+    let spec = kit.scroll.Spec { over_top: look.over, pad, gap: look.gap, edge: look.edge, soft: true }
+    kit.scroll.area(mut v, "lyrics", p, ui.Box { h: .Fill }, spec) { mut v =>
+        for i in 0..COUNT {
+            let up = ui.clamp01(v.spring("light $i", if now == .Some(i) { 1.0 } else { 0.0 }, p.motion().token()))
+            let ink = ui.Color.mix_srgb(look.off.with_alpha(1.0), look.on.with_alpha(1.0), up).with_alpha(look.off.alpha() + (look.on.alpha() - look.off.alpha()) * up)
+            v.text_box("line $i", lyric(n, i), .Fixed(w - look.side * 2.0), .Hug, v.style(ui.Style { font: look.font, color: .Some(ink) }))
+            v.on_click(.Seek(begins(i)))
+            v.keep_focus()
+        }
+    }
 }
 
 test "Every moment has at most one line, and a click on a line goes to it" {

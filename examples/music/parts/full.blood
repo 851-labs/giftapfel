@@ -1,0 +1,122 @@
+/// The player over the whole window, on moving colors of the cover. It grows out of the capsule, and its cover out of the
+/// small one there. All of it follows one number, so it can turn around at any moment.
+namespace music
+
+/// Below this width there is no room for the words beside the cover.
+priv const HALVES: f32 = 720.0
+
+priv fn between(a: ui.Rect, b: ui.Rect, t: f32) -> ui.Rect {
+    ui.Rect.new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.w + (b.w - a.w) * t, a.h + (b.h - a.h) * t)
+}
+
+/// Where the parts are in a window `w` by `h`.
+@derive(Copy) priv struct Stage { left: f32, cover: ui.Rect, wide: f32 }
+priv fn Stage.of(w: f32, h: f32, halves: bool) -> Stage {
+    let left = if halves { std.f32.round(w / 2.0) } else { w }
+    let side = std.f32.floor(std.num.max(140.0, std.num.min(std.num.min(left - 96.0, 440.0), h - giftapfel.BAR - CONTROLS - kit.SPACE_XL * 2.0)))
+    let top = std.f32.round(giftapfel.BAR + (h - giftapfel.BAR - side - CONTROLS) / 2.0 - kit.SPACE_S)
+    Stage { left, cover: ui.Rect.new(std.f32.round((left - side) / 2.0), top, side, side), wide: std.num.max(side, 260.0) }
+}
+/// What is under the cover, with the room before it.
+priv const CONTROLS: f32 = 172.0
+
+/// `player` is the node of the capsule's owner. See `draw_player`.
+fn State.draw_full(s: State, player: ui.Id, mut v: ui.View<Msg>) {
+    let page = palette(mut v)
+    let up = ui.clamp01(v.spring("full", if s.full { 1.0 } else { 0.0 }, page.motion().token()))
+    let (small, tiny) = (v.place_of(capsule_id(player)), v.place_of(small_cover_id(player)))
+    if up <= 0.001 { return }
+    let .Some(n) = s.song() else { return }
+    let song: view Song = s.library.songs[n]
+    let a: view Album = s.library.album_of(n)
+    let (w, h) = (v.width(), v.height())
+    let whole = ui.Rect.new(0.0, 0.0, w, h)
+    let p = on_colors(page)
+    let halves = s.words && w > HALVES
+    // The cover goes to the middle when the words go away.
+    let aside = ui.clamp01(v.spring("aside", if halves { 1.0 } else { 0.0 }, page.motion().token()))
+    let (one, two) = (Stage.of(w, h, false), Stage.of(w, h, true))
+    let stage = Stage { left: one.left + (two.left - one.left) * aside, cover: between(one.cover, two.cover, aside), wide: one.wide + (two.wide - one.wide) * aside }
+    // It is a little smaller while nothing plays.
+    let size = 0.88 + 0.12 * v.spring("size", if s.player.playing { 1.0 } else { 0.0 }, page.moves(kit.GROW))
+    let c = stage.cover
+    let rest = ui.Rect.new(c.x + c.w * (1.0 - size) / 2.0, c.y + c.h * (1.0 - size) / 2.0, c.w * size, c.h * size)
+    let from = match small { .Some(at) => at.rect, .None => ui.Rect.new(0.0, h, w, PLAYER) }
+    let away = match tiny { .Some(at) => at.rect, .None => rest }
+
+    v.stack("full", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: s.full }) }) { mut v =>
+        let sheet = between(from, whole, up)
+        let look = ui.Style { radius: PLAYER / 2.0 * (1.0 - up), clip_children: true, bg: .Some(foot_color(a.colors)), opacity: std.f32.smoothstep(0.0, 0.2, up) }
+        kit.place_styled(mut v, "sheet", sheet, look) { mut v =>
+            backdrop(s, a.colors, sheet, page, mut v)
+            // The words and buttons wait until there is room for them. They hang on the corner that hardly moves.
+            let shown = ui.Style { opacity: std.f32.smoothstep(0.6, 1.0, up), blocks_input: false }
+            v.col("corner", ui.Box { h: .Fill, align: .End, justify: .End, style: v.style(shown) }) { mut v =>
+                v.stack("parts", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+                    let under = ui.Rect.new((stage.left - stage.wide) / 2.0, c.bottom() + kit.SPACE_XL, stage.wide, CONTROLS - kit.SPACE_XL)
+                    kit.place(mut v, "controls", under) { mut v => s.draw_under(song, a, n, stage.wide, p, mut v) }
+                    if aside > 0.0 { s.draw_words(ui.Rect.new(two.left, 0.0, w - two.left, h), aside, p, mut v) }
+                    s.draw_full_bar(stage.left, w, p, mut v)
+                }
+            }
+        }
+        v.on_input { move e => match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } }
+        let at = between(away, rest, up)
+        let air = ui.Style { shadow_alpha: 0.4 * up, ..lifted(page, 0.0) }
+        let radius = page.corner(kit.SPACE_XS + (kit.RADIUS_GROUP - kit.SPACE_XS) * up)
+        kit.ornament(mut v, "cover", at, ui.Style { radius, bg: .Some(ui.Color.clear()), ..air }) { mut v => cover(mut v, a.cover, at.w, radius, p, c.w) }
+        // The window under it hears no keys.
+        if s.full {
+            v.key(.Escape, ui.Mods {}, .Full(false))
+            player_keys(mut v)
+        }
+    }
+    v.describe_name("Full Window Player")
+}
+
+/// The palette for what lies on the colors of a cover, which are dark: white.
+priv fn on_colors(page: kit.Palette) -> kit.Palette {
+    let dark = giftapfel.theme().palette(ui.Look.standard(true))
+    kit.Palette { label: kit.white(1.0), secondary: kit.white(0.7), accent: kit.white(0.9), key: page.key, reduce_motion: page.reduce_motion, ..dark }
+}
+
+priv fn backdrop(s: State, c: [u32; 3], at: ui.Rect, p: kit.Palette, mut v: ui.View<Msg>) {
+    // The clock of the song draws them 30 times a second, which is enough for something so slow.
+    let t = if p.reduce_motion { 0.0 } else { s.player.at(v.now_ns) * 0.9 }
+    v.picture("ground", ui.Size { w: at.w, h: at.h }, ui.Picture {
+        name: "backdrop", detail: .Some(ui.Size { w: 240.0, h: 150.0 }), own: true, numbers: [c[0].to_f32(), c[1].to_f32(), c[2].to_f32(), t]
+    }, ui.StyleId.none())
+}
+
+/// Its buttons stay beside the words, which go on to the top of the window.
+priv fn State.draw_full_bar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.row("top", ui.Box { w: .Fixed(left), h: .Fixed(giftapfel.BAR), align: .Center, justify: .End, gap: kit.SPACE_XS, pad: ui.Insets { right: kit.SPACE_M } }) { mut v =>
+        if w > HALVES { toggle(mut v, "words", "Lyrics", sf("quote.bubble"), s.words, 32.0, p, .Words) }
+        kit.icon_button(mut v, "close", "Close", .ChevronDown, kit.IconButton { role: .Ghost, side: 32.0 }, p, .Full(false))
+    }
+}
+
+priv fn State.draw_words(s: State, at: ui.Rect, up: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    kit.place_styled(mut v, "words", at, ui.Style { opacity: std.f32.smoothstep(0.4, 1.0, up), clip_children: true }) { mut v =>
+        s.draw_lyrics(at.w, at.h, Verse {
+            font: p.weight(.LargeTitle, ui.FACE_BOLD), gap: kit.SPACE_XL, on: kit.white(1.0), off: kit.white(0.34)
+            over: giftapfel.BAR, side: kit.SPACE_XL, edge: .None, follows: s.full
+        }, p, mut v)
+    }
+}
+
+/// Under the cover: the song, how far it is, and the buttons.
+priv fn State.draw_under(s: State, song: Song, a: Album, n: u64, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.col("under", ui.Box { gap: kit.SPACE_M, align: .Center }) { mut v =>
+        v.row("song", ui.Box { w: .Fixed(w), align: .Center }) { mut v =>
+            let room = w - 32.0
+            v.col("lines", ui.Box { w: .Fixed(room), gap: kit.SPACE_XXS }) { mut v =>
+                words(mut v, "title", song.title, p.weight(.Title2, ui.FACE_SEMIBOLD), p.label, room)
+                words(mut v, "artist", "${a.artist} — ${a.title}", p.font(.Body), p.secondary, room)
+            }
+            dots(mut v, 32.0, p, .One(n))
+        }
+        s.draw_scrubber(w, p, mut v)
+        s.draw_transport(true, 40.0, p, mut v)
+    }
+}

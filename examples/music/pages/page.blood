@@ -1,0 +1,222 @@
+/// A page: lines of any height in one list that scrolls, such as a title, a shelf, a row of covers or a song.
+namespace music
+
+/// How far what is on a page is from both of its edges.
+const MARGIN: f32 = kit.SPACE_XL
+/// Between two covers.
+const GAP: f32 = kit.SPACE_L
+
+@derive(Eq) pub enum Line {
+    /// The large title of the page.
+    Title
+    /// The cover of an album or a playlist, with all there is to say about it.
+    Head
+    /// Play and Shuffle, for an artist.
+    Buttons
+    /// The title of what follows.
+    Part(str)
+    Shelf(u64)
+    /// Covers beside each other.
+    Tiles { from: u64, to: u64 }
+    Song(u64)
+    /// How long an album is, and whose it is.
+    Foot
+    NothingFound
+    /// What the player covers at the end of the page.
+    Under
+}
+
+struct Page {
+    route: Route
+    /// Where its songs come from.
+    from: Source = .Table
+    lines: Vec<Line> = []
+    shelves: Vec<Shelf> = []
+    tiles: Vec<Tile> = []
+    /// How large each of the tiles is.
+    side: f32 = 0.0
+    songs: Vec<u64> = []
+    rows: kit.list.Rows
+    w: f32 = 0.0
+}
+fn Page.new(route: Route) -> Page { Page { route, rows: kit.list.Rows.new(many: false) } }
+
+/// The name of a page, also as a row of the sidebar.
+fn Route.key(r: Route) -> str {
+    match r {
+        .Home => "home", .New => "new", .Radio => "radio", .Recent => "recent", .Artists => "artists", .Albums => "albums"
+        .Songs => "songs", .Lists => "lists", .Search => "search", .Album(i) => "album ${i}", .List(i) => "list ${i}"
+        .Artist(i) => "artist ${i}"
+    }
+}
+fn State.title_of(s: State, route: Route) -> str {
+    match route {
+        .Home => "Home", .New => "New", .Radio => "Radio", .Recent => "Recently Added", .Artists => "Artists", .Albums => "Albums"
+        .Songs => "Songs", .Lists => "All Playlists", .Search => "Results for “${s.typed.trim()}”"
+        .Album(i) => s.library.albums[i].title.clone(), .List(i) => s.library.lists[i].title.clone()
+        .Artist(i) => s.library.artists[i].clone()
+    }
+}
+
+/// Songs with a cover have a second line. Those of one album only have a number.
+fn Page.has_covers(p: Page) -> bool { !(p.from is .Album(_) | .Table) }
+
+/// Puts the content of page `at` together for this width. What is chosen and how far it is scrolled stay.
+fn State.fill(mut s: State, at: u64, w: f32) {
+    let new = s.content(s.pages[at].route, w)
+    let old = std.mem.replace(mut s.pages[at], move new)
+    let heights = [s.pages[at].height(l) for l in s.pages[at].lines]
+    let Page { rows, shelves, lines, songs, .. } = move old
+    let now: view Page = s.pages[at]
+    rows.lay(.of(heights)) { i => if lines[i] is .Song(k) {
+        now.lines.find_index({ l => if l is .Song(j) { now.songs[j] == songs[k] } else { false } })
+    } else { .None } }
+    s.pages[at].rows = move rows
+    for i in 0..std.num.min(shelves.len(), s.pages[at].shelves.len()) { s.pages[at].shelves[i].keep(shelves[i].roll) }
+}
+
+priv fn State.content(s: State, route: Route, w: f32) -> Page {
+    let p = Page { w, ..Page.new(route) }
+    match route {
+        .Home => s.fill_home(mut p)
+        .New => s.fill_new(mut p)
+        .Radio => s.fill_radio(mut p)
+        .Recent => p.add_grid("", [s.album_tile(i) for i in 0..s.library.albums.len()])
+        .Albums => p.add_grid("", [s.album_tile(i) for i in s.albums])
+        .Artists => p.add_grid("", [s.artist_tile(i) for i in 0..s.library.artists.len()])
+        .Lists => p.add_grid("", [s.list_tile(i) for i in 0..s.library.lists.len()])
+        .Songs => p.add_songs("", .Table, s.table.clone())
+        .Album(i) => {
+            p.lines.push(.Head)
+            p.add_songs("", .Album(i), s.songs_of(.Album(i)))
+            p.lines.push(.Foot)
+            p.add_grid("More by ${s.library.albums[i].artist}", [s.album_tile(n) for n in s.albums_by(s.artist_of(i)) if n != i])
+        }
+        .List(i) => {
+            p.lines.push(.Head)
+            p.add_songs("", .List(i), s.songs_of(.List(i)))
+        }
+        .Artist(i) => {
+            p.lines.push(.Title)
+            p.lines.push(.Buttons)
+            p.add_grid("Albums", [s.album_tile(n) for n in s.albums_by(i)])
+            p.add_songs("Songs", .Artist(i), s.songs_of(.Artist(i)))
+        }
+        .Search => {
+            p.lines.push(.Title)
+            p.add_grid("Albums", [s.album_tile(n) for n in s.found_albums()])
+            p.add_songs("Songs", .Found, s.found_songs())
+            if p.lines.len() == 1 { p.lines = [.NothingFound] }
+        }
+    }
+    // Pages that are only covers have their title first.
+    if route is .Recent | .Albums | .Artists | .Lists { p.lines.insert(0, .Title) ?? () }
+    p.lines.push(.Under)
+    p
+}
+
+/// Adds covers in rows, under a title if there is one.
+priv fn Page.add_grid(mut p: Page, title: str, move tiles: Vec<Tile>) {
+    if tiles.is_empty() { return }
+    if !title.is_empty() { p.lines.push(.Part(title.clone())) }
+    let (n, side) = columns(p.w - MARGIN * 2.0, LEAST, GAP)
+    p.side = side
+    let i: u64 = 0
+    while i < tiles.len() {
+        p.lines.push(.Tiles { from: i, to: std.num.min(i + n, tiles.len()) })
+        i += n
+    }
+    p.tiles = move tiles
+}
+priv fn Page.add_songs(mut p: Page, title: str, from: Source, move songs: Vec<u64>) {
+    if songs.is_empty() { return }
+    if !title.is_empty() { p.lines.push(.Part(title.clone())) }
+    p.from = from
+    for i in 0..songs.len() { p.lines.push(.Song(i)) }
+    p.songs = move songs
+}
+fn Page.add_shelf(mut p: Page, title: str, kind: Kind, move tiles: Vec<Tile>) {
+    if !title.is_empty() { p.lines.push(.Part(title.clone())) }
+    p.lines.push(.Shelf(p.shelves.len()))
+    p.shelves.push(Shelf.new(kind, move tiles, p.w))
+}
+
+/// How many tiles go into `w` points beside each other, and how large each is, on whole pixels.
+pub fn columns(w: f32, least: f32, gap: f32) -> (u64, f32) {
+    let n = std.num.max(1.0, ((w + gap) / (least + gap)).floor())
+    (n.to_u64(), std.num.max(1.0, ((w - gap * (n - 1.0)) / n * 2.0).floor() / 2.0))
+}
+
+priv const TALL_SONG: f32 = 40.0
+/// What the floating player covers, with the room around it.
+priv const PLAYER_ROOM: f32 = 96.0
+
+priv fn Page.height(p: Page, l: Line) -> f32 {
+    match l {
+        .Title => kit.SPACE_S + kit.Text.LargeTitle.line() + kit.SPACE_M
+        .Head => kit.SPACE_S + p.head_side() + kit.SPACE_XL
+        .Buttons => BUTTON + kit.SPACE_S
+        .Part(_) => kit.SPACE_L + kit.Text.Title2.line() + kit.SPACE_S
+        .Shelf(i) => p.shelves[i].height() + kit.SPACE_S
+        .Tiles { .. } => p.side + UNDER_COVER + kit.SPACE_L
+        .Song(_) => if p.has_covers() { TALL_SONG } else { kit.LIST_ROW }
+        .Foot => kit.SPACE_M + kit.Text.Subheadline.line() * 2.0 + kit.SPACE_S
+        .NothingFound => 360.0
+        .Under => PLAYER_ROOM
+    }
+}
+
+/// The song in this line, by its place among those of the page and by its number.
+fn Page.song_at(p: Page, row: u64) -> Option<(u64, u64)> { if p.lines[row] is .Song(k) { .Some((k, p.songs[k])) } else { .None } }
+fn Page.about(p: Page, row: u64) -> kit.list.Row {
+    match p.lines[row] {
+        .Song(k) => kit.list.Row { key: SONG_KEYS + p.songs[k] }
+        .Tiles { from, .. } => kit.list.Row { key: TILE_KEYS + from, picks: false }
+        _ => kit.list.Row { key: row, picks: false }
+    }
+}
+priv const TILE_KEYS: u64 = 10_000
+priv const SONG_KEYS: u64 = 100_000
+
+fn Page.on<M>(mut p: Page, l: Library, move act: kit.list.Act, mut c: ui.Cmds<M>) -> Option<kit.list.Event> {
+    // The rows change while the lines are read.
+    let rows = std.mem.replace(mut p.rows, kit.list.Rows.new(many: false))
+    let out = rows.on(move act, mut c, { i => p.about(i) }) { i, letters =>
+        if p.song_at(i) is .Some((_, n)) { l.songs[n].title.lower().starts_with(letters) } else { false }
+    }
+    p.rows = move rows
+    out
+}
+
+test "Covers fill the row, and none gets smaller than it may" {
+    let (n, side) = columns(880.0, 158.0, 20.0)
+    assert n == 5 && side == 160.0
+    let (n, side) = columns(100.0, 158.0, 20.0)
+    assert n == 1 && side == 100.0
+}
+test "A chosen song stays chosen when the table is sorted another way" {
+    let s = State.new()
+    s.go(.Songs)
+    let at = s.place.pages.top().to_owned()
+    s.pages[at].rows.picks.only(5)
+    let song = s.pages[at].song_at(5)
+    let _ = on(mut s, .Sort(.Plays), ui.Cmds.new<Msg>())
+    let row = s.pages[at].rows.picks.first() ?? 0
+    assert s.pages[at].song_at(row) is .Some((_, n)) && song is .Some((_, was)) && n == was
+}
+priv fn step(mut s: State, move m: Msg) { let _ = on(mut s, move m, ui.Cmds.new<Msg>()) }
+test "Back leads through pages and places, and the way ahead leads there again" {
+    let s = State.new()
+    step(mut s, .Go(.Album(3)))
+    step(mut s, .Go(.Artist(1)))
+    s.go(.Songs)
+    step(mut s, .Go(.Album(5)))
+    for to in [Route.Songs, .Artist(1), .Album(3), .Home, .Home] {
+        step(mut s, .Back)
+        assert s.route() == to
+    }
+    for to in [Route.Album(3), .Artist(1), .Songs, .Album(5), .Album(5)] {
+        step(mut s, .Ahead)
+        assert s.route() == to
+    }
+}

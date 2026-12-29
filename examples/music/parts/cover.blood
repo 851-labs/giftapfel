@@ -1,0 +1,127 @@
+/// Covers, and the tiles that lead to an album, a playlist or an artist.
+namespace music
+
+/// A picture with a hairline inside its edge, so that a white one ends somewhere. All sizes of one that grows are made
+/// from the picture `drawn` points large.
+fn cover(mut v: ui.View<Msg>, name: str, side: f32, radius: f32, p: kit.Palette, drawn: f32 = 0.0) {
+    let round = radius * 2.0 >= side
+    let size = ui.Box { w: .Fixed(side), h: .Fixed(side) }
+    let shape = ui.Style { radius, squircle: !round }
+    v.stack("cover", ui.Box { style: v.style(ui.Style { bg: .Some(p.fill), clip_children: true, ..shape }), ..size }) { mut v =>
+        let detail: Option<ui.Size> = if drawn > 0.0 { .Some(ui.Size { w: drawn, h: drawn }) } else { .None }
+        v.picture("picture", ui.Size { w: side, h: side }, ui.Picture { name: name.clone(), detail }, ui.StyleId.none())
+        v.rect("edge", ui.Box { style: v.style(ui.Style { border_w: 0.5, border: .Some(p.ink(0.1)), ..shape }), ..size })
+    }
+    v.decorative()
+}
+
+/// A cover on a page, what it leads to, and what a click on its play button plays.
+pub struct Tile {
+    cover: str, title: str, under: str = "", why: str = "", colors: [u32; 3], round: bool = false
+    to: Route, plays: Source
+}
+
+/// The least width of a cover in a row, and what is under it: the title and a second line.
+const LEAST: f32 = 150.0
+const UNDER_COVER: f32 = kit.SPACE_S + kit.Text.Body.line() + kit.Text.Subheadline.line() + kit.SPACE_XXS
+
+/// The cover with its two lines, `side` wide.
+fn State.draw_tile(s: State, t: Tile, side: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.col("tile", ui.Box { w: .Fixed(side), gap: kit.SPACE_XXS, align: if t.round { .Center } else { .Start } }) { mut v =>
+        s.pressed(t, ui.Size { w: side, h: side }, kit.RADIUS_ROW, p, mut v) { mut v =>
+            cover(mut v, t.cover, side, if t.round { side / 2.0 } else { p.corner(kit.RADIUS_ROW) }, p)
+        }
+        v.spacer("gap", .Fixed(1.0), .Fixed(kit.SPACE_S - kit.SPACE_XXS * 2.0))
+        if t.round { words(mut v, "title", t.title, p.centered(.Body), p.label, side) } else { words(mut v, "title", t.title, p.font(.Body), p.label, side) }
+        if !t.under.is_empty() { words(mut v, "under", t.under, p.font(.Subheadline), p.secondary, side) }
+    }
+}
+/// A tall card: why it is offered, and the cover, which runs into the color under it.
+fn State.draw_card(s: State, t: Tile, side: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let foot = foot_color(t.colors)
+    let all = ui.Size { w: side, h: side + CARD_FOOT }
+    v.col("tile", ui.Box { w: .Fixed(side), gap: kit.SPACE_S }) { mut v =>
+        words(mut v, "why", t.why, p.font(.Subheadline), p.secondary, side)
+        s.pressed(t, all, kit.RADIUS_GROUP, p, mut v) { mut v =>
+            let look = ui.Style { radius: p.corner(kit.RADIUS_GROUP), clip_children: true, bg: .Some(foot) }
+            v.stack("card", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
+                v.picture("picture", ui.Size { w: side, h: side }, ui.Picture { name: t.cover.clone() }, ui.StyleId.none())
+                let melt = ui.Style { gradient: .Some(ui.Gradient { from: foot.with_alpha(0.0), to: foot, vertical: true }) }
+                kit.ornament(mut v, "melt", ui.Rect.new(0.0, side - 48.0, side, 48.0), melt) { mut _v => }
+                let w = side - kit.SPACE_M * 2.0
+                v.col("words", ui.Box { h: .Fill, justify: .End, gap: kit.SPACE_XXS, pad: ui.Insets.all(kit.SPACE_M) }) { mut v =>
+                    words(mut v, "title", t.title, p.centered(.Large, ui.FACE_SEMIBOLD), kit.white(1.0), w)
+                    words(mut v, "under", t.under, p.centered(.Subheadline), kit.white(0.8), w)
+                    v.spacer("low", .Fixed(1.0), .Fixed(kit.SPACE_L))
+                }
+            }
+        }
+    }
+}
+const CARD_FOOT: f32 = 72.0
+/// A wide one, with its words over it.
+fn State.draw_banner(s: State, t: Tile, side: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let n = t.colors
+    v.col("tile", ui.Box { w: .Fixed(side) }) { mut v =>
+        words(mut v, "why", t.why, p.weight(.Subheadline, ui.FACE_SEMIBOLD), p.secondary, side)
+        words(mut v, "title", t.title, p.font(.Title3), p.label, side)
+        words(mut v, "under", t.under, p.font(.Title3), p.secondary, side)
+        v.spacer("gap", .Fixed(1.0), .Fixed(kit.SPACE_S))
+        s.pressed(t, ui.Size { w: side, h: BANNER }, kit.RADIUS_GROUP, p, mut v) { mut v =>
+            let look = ui.Style { radius: p.corner(kit.RADIUS_GROUP), clip_children: true, bg: .Some(foot_color(n)) }
+            v.stack("banner", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
+                v.picture("ground", ui.Size { w: side, h: BANNER }, ui.Picture {
+                    name: "backdrop", detail: .Some(ui.Size { w: 105.0, h: 59.0 }), own: true, numbers: [n[0].to_f32(), n[1].to_f32(), n[2].to_f32(), -8.0]
+                }, ui.StyleId.none())
+                v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.stack("lifted", ui.Box { w: .Fixed(164.0), h: .Fixed(164.0), style: v.style(lifted(p, kit.RADIUS_ROW)) }) { mut v =>
+                        cover(mut v, t.cover, 164.0, p.corner(kit.RADIUS_ROW), p)
+                    }
+                }
+            }
+        }
+    }
+}
+const BANNER: f32 = 220.0
+/// The shadow of a cover that stands over something.
+fn lifted(p: kit.Palette, radius: f32) -> ui.Style {
+    ui.Style { bg: .Some(p.content), radius: p.corner(radius), shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: p.shadow(if p.dark { 0.5 } else { 0.22 }) }
+}
+
+/// The picture of a tile. A click opens it, and under the pointer it has a button that plays it and one with its menu.
+@inline
+priv fn State.pressed(s: State, t: Tile, size: ui.Size, radius: f32, p: kit.Palette, mut v: ui.View<Msg>, picture: (mut ui.View<Msg>) -> ()) {
+    let id = v.scope_id().child("face")
+    // They stay while the menu is open, which hangs on one of them.
+    let menu = kit.action_id(id.child("over").child("more"), 0)
+    let near = v.hover_within(id) || s.menu.is_open_at(menu)
+    let up = ui.clamp01(v.spring("near", if near { 1.0 } else { 0.0 }, p.moves(kit.HIGHLIGHT)))
+    let g = v.open_stack("face", ui.Box { w: .Fixed(size.w), h: .Fixed(size.h) })
+    picture(mut v)
+    if up > 0.0 && !t.round {
+        let shade = ui.Style { radius: p.corner(radius), bg: .Some(kit.black(0.2)), opacity: up }
+        v.row("over", ui.Box { h: .Fill, align: .End, pad: ui.Insets.all(kit.SPACE_S), style: v.style(shade) }) { mut v =>
+            on_picture(mut v, "play", kit.ToolbarAction { symbol: .PlayFill, name: "Play ${t.title}" }, p, .Play(t.plays, 0))
+            v.space()
+            on_picture(mut v, "more", kit.ToolbarAction { symbol: .Ellipsis, name: "More", opens: true, bare: true }, p, .Open(.Songs(t.plays), .Toggle(menu)))
+        }
+    }
+    v.end(move g)
+    v.on_click(.Go(t.to))
+    v.describe_role(.Button)
+    v.describe_name(if t.under.is_empty() { t.title.clone() } else { "${t.title}, ${t.under}" })
+    right_click(mut v, id, t.plays)
+}
+/// A round button of glass.
+priv fn on_picture(mut v: ui.View<Msg>, key: str, move a: kit.ToolbarAction, p: kit.Palette, msg: Msg) {
+    let name = a.name.clone()
+    kit.toolbar_group(mut v, key, name, [move a], kit.ToolbarGroup { w: BUTTON, h: BUTTON }, p) { _ => msg.clone() }
+}
+
+priv fn brightness(c: ui.Color) -> f32 { (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b).sqrt() }
+/// The color of the foot of a card: the darker one of the first two on the cover, and dark enough for white words.
+fn foot_color(c: [u32; 3]) -> ui.Color {
+    let (a, b) = (ui.Color.from_rgb(c[0], 1.0), ui.Color.from_rgb(c[1], 1.0))
+    let one = if brightness(a) <= brightness(b) { a } else { b }
+    ui.Color.mix_srgb(one, kit.black(1.0), std.num.clamp((brightness(one) - 0.42) * 0.9, 0.08, 0.5))
+}

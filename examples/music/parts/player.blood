@@ -1,0 +1,113 @@
+/// The player: a capsule of Liquid Glass over the page, through which the covers under it shine.
+namespace music
+
+const PLAYER: f32 = 56.0
+priv const WIDEST: f32 = 820.0
+/// How large the cover in it is.
+priv const SMALL_COVER: f32 = 40.0
+
+/// The capsule, and the cover in it, for the full player that grows out of them. `player` is the node of `draw_player`.
+fn capsule_id(player: ui.Id) -> ui.Id { player.child("capsule") }
+fn small_cover_id(player: ui.Id) -> ui.Id { capsule_id(player).child("on").child("now").child("open") }
+
+fn State.draw_player(s: State, w: f32, mut v: ui.View<Msg>) {
+    let wide = std.num.min(WIDEST, w - kit.SPACE_L * 2.0)
+    let p = palette(mut v)
+    let through = v.style(ui.Style { blocks_input: false })
+    v.col("player", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: kit.SPACE_L }, style: through }) { mut v =>
+        v.stack("capsule", ui.Box { w: .Fixed(wide), h: .Fixed(PLAYER) }) { mut v =>
+            v.glass("glass", p.glass(PLAYER / 2.0), .Fill, .Fill)
+            v.row("on", ui.Box { h: .Fill, align: .Center, gap: kit.SPACE_XS, pad: ui.Insets.xy(kit.SPACE_M, 0.0), style: through }) { mut v =>
+                s.draw_controls(wide - kit.SPACE_M * 2.0, p.on_glass(), mut v)
+            }
+        }
+        // A click beside its buttons isn't for the page.
+        v.on_input { move e => match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } }
+        v.describe_name("Player")
+    }
+}
+
+priv fn State.draw_controls(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let (roomy, sound) = (w > 470.0, w > 610.0)
+    s.draw_transport(roomy, 32.0, p, mut v)
+    let ends = 32.0 * 2.0 + if sound { 32.0 + VOLUME + kit.SPACE_XS * 2.0 } else { 0.0 }
+    let rest = w - transport_width(roomy, 32.0) - ends - kit.SPACE_XS * 2.0 - kit.SPACE_S * 2.0 - kit.SPACE_XS
+    s.draw_now(rest, p, mut v)
+    let open = s.chrome.shows_inspector()
+    toggle(mut v, "lyrics", "Lyrics", sf("quote.bubble"), open && s.side is .Lyrics, 32.0, p, .Side(.Lyrics))
+    toggle(mut v, "queue", "Up Next", .ListBullet, open && s.side is .Queue, 32.0, p, .Side(.Queue))
+    if sound {
+        let at = s.player.volume
+        let sign = if at <= 0.0 { "speaker.slash.fill" } else if at < 0.34 { "speaker.wave.1.fill" } else if at < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" }
+        kit.icon_button(mut v, "mute", if at <= 0.0 { "Unmute" } else { "Mute" }, sf(sign), kit.IconButton { role: .Ghost, side: 32.0 }, p, .Mute)
+        kit.slider(mut v, "volume", "Volume", at, kit.Slider { w: VOLUME }, p) { x => .Volume(x) }
+    }
+}
+priv const VOLUME: f32 = 88.0
+
+/// The keys that play, stop and change the song.
+fn player_keys(mut v: ui.View<Msg>) {
+    v.key(.Space, ui.Mods {}, .PlayOrPause)
+    v.key(.Right, ui.Mods { cmd: true }, .Forward)
+    v.key(.Left, ui.Mods { cmd: true }, .Previous)
+}
+
+/// A button that stays on, in the color of the app.
+fn toggle(mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, on: bool, side: f32, p: kit.Palette, move msg: Msg) {
+    let ink = if on { p.accent } else { p.secondary }
+    kit.icon_button(mut v, key, label, symbol, kit.IconButton { role: .Ghost, side, on }, kit.Palette { label: ink, secondary: ink, ..p }, move msg)
+}
+
+/// The five buttons that every player has. Shuffle and repeat stay away where there is no room for them.
+fn State.draw_transport(s: State, all: bool, side: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let q: view Queue = s.player.queue
+    let on = s.player.playing
+    let look = kit.IconButton { role: .Ghost, side, size: std.f32.round(side * 0.45) }
+    v.row("transport", ui.Box { w: .Fixed(transport_width(all, side)), gap: kit.SPACE_XS, align: .Center }) { mut v =>
+        if all { toggle(mut v, "shuffle", "Shuffle", sf("shuffle"), q.shuffle, 32.0, p, .Shuffle) }
+        kit.icon_button(mut v, "previous", "Previous", sf("backward.fill"), look, p, .Previous)
+        kit.icon_button(mut v, "play", if on { "Pause" } else { "Play" }, if on { sf("pause.fill") } else { .PlayFill }, kit.IconButton { side: side * 1.25, size: std.f32.round(side * 0.65), ..look }, p, .PlayOrPause)
+        kit.icon_button(mut v, "next", "Next", sf("forward.fill"), look, p, .Forward)
+        if all { toggle(mut v, "repeat", "Repeat", sf(if q.repeat is .One { "repeat.1" } else { "repeat" }), !(q.repeat is .Off), 32.0, p, .Repeat) }
+    }
+}
+fn transport_width(all: bool, side: f32) -> f32 { side * 3.25 + kit.SPACE_XS * 2.0 + if all { (32.0 + kit.SPACE_XS) * 2.0 } else { 0.0 } }
+
+/// The cover, which opens the full player, the words of the song and how far it is.
+priv fn State.draw_now(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.row("now", ui.Box { w: .Fixed(w + kit.SPACE_S * 2.0), h: .Fill, gap: kit.SPACE_S, align: .Center, pad: ui.Insets.xy(kit.SPACE_S, 0.0) }) { mut v =>
+        let .Some(n) = s.song() else { return }
+        let song: view Song = s.library.songs[n]
+        let a: view Album = s.library.album_of(n)
+        v.stack("open", ui.Box { w: .Fixed(SMALL_COVER), h: .Fixed(SMALL_COVER) }) { mut v => cover(mut v, a.cover, SMALL_COVER, p.corner(kit.SPACE_XS), p) }
+        v.on_click(.Full(true))
+        v.describe_role(.Button)
+        v.describe_name("Full Window Player")
+        let room = std.num.max(1.0, w - SMALL_COVER - kit.SPACE_S)
+        v.col("words", ui.Box { w: .Fixed(room), gap: kit.SPACE_XXS }) { mut v =>
+            v.row("line", ui.Box { gap: kit.SPACE_XS }) { mut v =>
+                let strong = p.weight(.Body, ui.FACE_MEDIUM)
+                let title = std.num.min(std.f32.ceil(v.measure_text(song.title, strong)) + 1.0, room)
+                words(mut v, "title", song.title, strong, p.label, title)
+                let left = room - title - kit.SPACE_XS
+                if left > 40.0 { words(mut v, "artist", a.artist, p.font(.Body), p.secondary, left) }
+            }
+            s.draw_scrubber(room, p, mut v)
+        }
+    }
+}
+
+/// How far the song is, between its two times.
+fn State.draw_scrubber(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let part = s.player.part(v.now_ns)
+    let at = (part * s.player.long).to_u64()
+    let font = ui.Font { tabular_digits: true, ..p.font(.Caption) }
+    let times = w > 180.0
+    let wide = if times { std.f32.ceil(v.measure_text("-00:00", font)) + 1.0 } else { 0.0 }
+    v.row("scrubber", ui.Box { w: .Fixed(w), align: .Center, gap: if times { kit.SPACE_XS } else { 0.0 } }) { mut v =>
+        if times { words(mut v, "at", clock(at), font, p.secondary, wide) }
+        let long = w - if times { (wide + kit.SPACE_XS) * 2.0 } else { 0.0 }
+        kit.slider(mut v, "line", "Position", part, kit.Slider { w: long }, p) { x => .Seek(x) }
+        if times { words(mut v, "left", clock_left(at, s.player.long.to_u64()), ui.Font { align: .Right, ..font }, p.secondary, wide) }
+    }
+}

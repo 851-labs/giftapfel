@@ -1,0 +1,48 @@
+/// The colors of the window, its words, and the small parts that several views share.
+namespace music
+
+/// The kit's colors with the red of the app, which is not the accent of the Mac.
+fn palette(mut v: ui.View<Msg>) -> kit.Palette {
+    let p = giftapfel.palette(mut v)
+    let red = ui.Color.from_rgb(if p.dark { 0xFF4E6B } else { 0xFA233B }, 1.0)
+    kit.Palette { accent: red, place: red, on_accent: kit.white(1.0), selected: ui.Color.from_rgb(if p.dark { 0xD9304C } else { 0xE5213B }, 1.0), on_selected: kit.white(1.0), ..p }
+}
+
+/// An SF Symbol by its name.
+fn sf(name: str) -> kit.Symbol { .Custom { name: name.clone(), width: 18.0 } }
+
+/// One line of words, `w` wide, with an ellipsis if they don't fit.
+fn words(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, ink: ui.Color, w: f32) {
+    let short = kit.shorten(mut v, text, font, w, .End)
+    v.text_box(key, short, .Fixed(w), .Fixed(kit.line_of(font.size_pt)), v.style(ui.Style { font, color: .Some(ink) }))
+}
+
+/// Play and Shuffle.
+fn play_buttons(mut v: ui.View<Msg>, p: kit.Palette, from: Source) {
+    kit.button(mut v, "play", "Play", kit.Button { role: .Primary, size: .Large, symbol: .PlayFill, min_w: 96.0 }, p, .Play(from, 0))
+    kit.button(mut v, "shuffle", "Shuffle", kit.Button { size: .Large, symbol: sf("shuffle"), min_w: 96.0 }, p, .Shuffled(from))
+}
+/// As tall as those are.
+const BUTTON: f32 = 28.0
+
+/// Three dots that open the menu of `from`.
+fn dots(mut v: ui.View<Msg>, side: f32, p: kit.Palette, from: Source) {
+    let id = kit.anchor(v, "more")
+    kit.icon_button(mut v, "more", "More", .Ellipsis, kit.IconButton { role: .Ghost, side, menu: true, tab: false }, p, .Open(.Songs(from), .Toggle(id)))
+}
+
+/// Four bars that go up and down while a song plays, and lie low while it doesn't.
+fn bars<M>(mut v: ui.View<M>, moves: bool, ink: ui.Color, p: kit.Palette) {
+    if moves && !p.reduce_motion { v.keep_moving() }
+    let t = (v.now_ns % 1_000_000_000_000).to_f32() / 1.0e9
+    let up = ui.clamp01(v.spring("bars up", if moves { 1.0 } else { 0.0 }, p.motion().token()))
+    v.row("bars", ui.Box { w: .Fixed(BARS), h: .Fixed(12.0), gap: 1.5, align: .End }) { mut v =>
+        for i in 0..4u64 {
+            let n = i.to_f32()
+            let wave = if p.reduce_motion { 0.4 + 0.15 * n } else { 0.5 + 0.32 * (t * (6.1 + n * 1.3) + n * 1.9).sin() + 0.18 * (t * (9.7 - n * 0.9) + n * 3.1).sin() }
+            v.rect("bar $i", ui.Box { w: .Fixed(2.5), h: .Fixed(2.5 + 9.5 * ui.clamp01(wave) * up), style: v.style(ui.Style { radius: 1.25, bg: .Some(ink) }) })
+        }
+    }
+    v.decorative()
+}
+const BARS: f32 = 14.5

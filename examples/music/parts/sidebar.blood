@@ -1,81 +1,96 @@
-/// The sidebar: rows of 32 points, 10 from both edges.
+/// The sidebar: a search, the places of the library, and the playlists, which can be put in another order.
 namespace music
 
 priv const TOP: [(str, str, Route); 3] = [("Home", "house", .Home), ("New", "square.grid.2x2", .New), ("Radio", "dot.radiowaves.left.and.right", .Radio)]
 priv const LIBRARY: [(str, str, Route); 4] = [
     ("Recently Added", "clock", .Recent), ("Artists", "music.microphone", .Artists), ("Albums", "square.stack", .Albums), ("Songs", "music.note", .Songs)
 ]
+priv const PLAYLISTS: str = "Playlists"
 priv const ACCOUNT: f32 = 52.0
 
-fn sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
-    let p = palette(mut v).on_pane()
-    // Rows fade out as they come under the field, which is clear, so its words would stand on theirs.
-    let top = giftapfel.BAR + 2.0
-    let g = v.open_col("side", ui.Box { h: .Fill })
-    let under = v.open_stack("under", ui.Box { h: .Fill })
-    let spec = kit.scroll.Spec { over_top: top + 36.0, pad: ui.Insets { left: 10.0, right: 10.0, bottom: 8.0 } }
-    kit.scroll.area(mut v, "list", p, ui.Box { h: .Fill }, spec) { mut v => places(s, w, p, mut v) }
-    giftapfel.content_edge(mut v, "edge", [giftapfel.EdgeStop { at: top + 21.0, shown: 0.0 }, giftapfel.EdgeStop { at: top + 35.0, shown: 1.0 }], p.pane)
-    kit.place(mut v, "field", ui.Rect.new(10.0, top, w - 20.0, 28.0)) { mut v =>
-        kit.search(mut v, "words", s.typed, kit.Search { w: w - 20.0 }, p) { move t => .Typed(move t) }
+fn new_places() -> kit.navigation.State {
+    kit.navigation.State.new("Music", top: kit.navigation.UNDER_SEARCH, drags: true, visits_headings: true)
+}
+
+priv fn place(name: str, sign: str, to: Route) -> kit.navigation.Item {
+    kit.navigation.Item { symbol_ink: .Accent, symbol_size: 15.0, fixed: true, ..kit.navigation.Item.new(to.key(), name, sf(sign)) }
+}
+/// Adds a heading, and unless it is closed the rows under it.
+priv fn State.add_group(s: State, mut all: Vec<kit.navigation.Item>, title: str, drops: kit.navigation.Drops, move rows: Vec<kit.navigation.Item>) {
+    let open = !s.folded.contains(title)
+    all.push(kit.navigation.Item { expanded: .Some(open), drops, ..kit.navigation.Item.heading(title, title) })
+    if !open { return }
+    for r in mut rows { r.parent = .Some(title.clone()) }
+    all.append_move(move rows)
+}
+
+/// Shows the rows as they are now, with the page that is open chosen.
+fn State.show_places(mut s: State, now: u64) {
+    let all: Vec<kit.navigation.Item> = [place(name, sign, to) for (name, sign, to) in TOP]
+    s.add_group(mut all, "Library", .Nowhere, [place(name, sign, to) for (name, sign, to) in LIBRARY])
+    let lists: Vec<kit.navigation.Item> = [place("All Playlists", "square.grid.3x3", .Lists)]
+    for i in s.lists {
+        let l: view Playlist = s.library.lists[i]
+        lists.push(kit.navigation.Item { picture: l.cover.clone(), ..kit.navigation.Item.new(Route.List(i).key(), l.title, .None) })
     }
-    v.end(move under)
-    account(mut v, w, p)
-    v.end(move g)
+    s.add_group(mut all, PLAYLISTS, .Among, move lists)
+    s.places.apply(move all, .Some(s.pages[s.place.pages.page(0)].route.key()), .None, now)
 }
 
-priv fn places(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    for (name, sign, to) in TOP { place(mut v, name, sign, to, s.route == to, w, p) }
-    heading(mut v, "Library", w, p)
-    for (name, sign, to) in LIBRARY { place(mut v, name, sign, to, s.route == to, w, p) }
-    heading(mut v, "Playlists", w, p)
-    place(mut v, "All Playlists", "square.grid.3x3", .Lists, s.route is .Lists, w, p)
-    for i in 0..s.library.lists.len() { playlist(s, i, w, p, mut v) }
+/// The page that the row `id` stands for.
+priv fn State.place_of(s: State, id: str) -> Option<Route> {
+    for (_, _, to) in TOP { if to.key() == id { return .Some(to) } }
+    for (_, _, to) in LIBRARY { if to.key() == id { return .Some(to) } }
+    if id == Route.Lists.key() { return .Some(.Lists) }
+    for i in s.lists { if Route.List(i).key() == id { return .Some(.List(i)) } }
+    .None
 }
 
-priv fn heading(mut v: ui.View<Msg>, name: str, w: f32, p: kit.Palette) {
-    let g = v.open_col("heading ${name}", ui.Box { h: .Fixed(32.0), justify: .End, pad: ui.Insets { left: 6.0, bottom: 3.0 } })
-    line(mut v, "name", name, bold(11.0), p.tertiary, w - 32.0)
-    v.end(move g)
-    v.describe_heading(2)
+fn State.answer(mut s: State, move e: kit.navigation.Event, mut c: ui.Cmds<Msg>) {
+    match move e {
+        .Selected { id, .. } => if s.place_of(id) is .Some(to) { s.go(to) }
+        .Toggled(id) => {
+            if s.folded.contains(id) { s.folded.retain({ x => x != id }) } else { s.folded.push(move id) }
+            s.show_places(c.now())
+        }
+        .Menu(.Some(id)) => if s.place_of(id) is .Some(.List(i)) {
+            s.topic = .Songs(.List(i))
+            c.send(.Menu(.OpenHere(s.places.row_id(id))))
+        }
+        .Dropped { id, before, .. } => {
+            let from = s.lists.find_index({ i => Route.List(i).key() == id }) ?? return
+            let to = match before {
+                // Before All Playlists is right after it.
+                .Some(next) => match s.lists.find_index({ i => Route.List(i).key() == next }) { .Some(at) => if at > from { at - 1 } else { at }, .None => 0 }
+                .None => s.lists.len() - 1
+            }
+            kit.reorder.move_item(mut s.lists, from, to)
+            s.show_places(c.now())
+        }
+        _ => {}
+    }
 }
 
-/// What a row of the sidebar stands on.
-priv fn open_row(mut v: ui.View<Msg>, key: str, on: bool, p: kit.Palette) -> ui.Group {
-    let bg: Option<ui.Color> = if on { .Some(p.fill) } else { .None }
-    v.open_row(key, ui.Box { h: .Fixed(32.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 9.0, right: 8.0 }, style: v.style(ui.Style { bg, radius: 8.0 }) })
-}
-priv fn row_font(on: bool) -> ui.Font { if on { semibold(13.0) } else { regular(13.0) } }
-
-priv fn place(mut v: ui.View<Msg>, name: str, sign: str, to: Route, on: bool, w: f32, p: kit.Palette) {
-    let g = open_row(mut v, name, on, p)
-    symbol(mut v, "symbol", sign, 20.0, 15.0, ui.SYMBOL_REGULAR, p.accent)
-    line(mut v, "name", name, row_font(on), p.label, w - 63.0)
-    v.end(move g)
-    v.on_click(.Go(to))
-    v.keep_focus()
-}
-
-priv fn playlist(s: State, i: u64, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let l: view Playlist = s.library.lists[i]
-    let on = s.route == .List(i)
-    let id = v.scope_id().child("list ${i}")
-    let g = open_row(mut v, "list ${i}", on, p)
-    cover(mut v, "cover", l.cover, p, CoverLook { side: 20.0, radius: 4.0 })
-    line(mut v, "name", l.title, row_font(on), p.label, w - 63.0)
-    v.end(move g)
-    v.on_click(.Go(.List(i)))
-    right_click(mut v, id, .List(i))
-    v.keep_focus()
+fn State.draw_sidebar(s: State, w: f32, mut v: ui.View<Msg>) {
+    let page = palette(mut v)
+    let p = page.on_pane()
+    let high = v.height() - ACCOUNT
+    v.col("side", ui.Box { h: .Fill }) { mut v =>
+        v.stack("list", ui.Box { h: .Fixed(high) }) { mut v =>
+            v.scope("places", { (move m: kit.navigation.Msg) -> Msg => .Places(move m) }) { mut v => s.places.draw(p, mut v, w, high) }
+            s.places.draw_search(mut v, s.typed, "Search", w, page) { move t => .Typed(move t) }
+        }
+        account(mut v, w, p)
+    }
 }
 
 /// Who listens. Nobody, really.
 priv fn account(mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
-    let g = v.open_row("account", ui.Box { h: .Fixed(ACCOUNT), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 12.0 } })
-    let round = ui.Gradient { from: ui.Color.from_rgb(0xFF9F6B, 1.0), to: ui.Color.from_rgb(0xE0457B, 1.0), vertical: true }
-    let a = v.open_col("face", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: 14.0, squircle: false, gradient: .Some(round) }) })
-    v.text("letters", "QV", v.style(ui.Style { font: semibold(11.0), color: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)) }))
-    v.end(move a)
-    line(mut v, "name", "Quince Vale", regular(13.0), p.label, w - 72.0)
-    v.end(move g)
+    v.row("account", ui.Box { h: .Fixed(ACCOUNT), gap: kit.SPACE_S, align: .Center, pad: ui.Insets.xy(kit.SPACE_L, 0.0) }) { mut v =>
+        let round = ui.Gradient { from: ui.Color.from_rgb(0xFF9F6B, 1.0), to: ui.Color.from_rgb(0xE0457B, 1.0), vertical: true }
+        v.col("face", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Circle, gradient: .Some(round) }) }) { mut v =>
+            v.text("letters", "QV", v.style(ui.Style { font: p.weight(.Subheadline, ui.FACE_SEMIBOLD), color: .Some(kit.white(1.0)) }))
+        }
+        words(mut v, "name", "Quince Vale", p.font(.Body), p.label, w - kit.SPACE_L * 2.0 - 36.0)
+    }
 }

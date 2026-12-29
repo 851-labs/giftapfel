@@ -14,42 +14,65 @@ namespace music
 @derive(Copy, Eq) pub enum AlbumSort { Title, Artist, Year }
 
 enum Msg {
-    Chrome(giftapfel.ChromeMsg)
-    Go(Route), Back, Ahead, Typed(str)
-    Play(Source, u64), Shuffled(Source), PlayOrPause, Next, Previous, Shuffle, Repeat, Jump(u64)
-    Add { from: Source, next: bool }, TakeOut(u64), ClearQueue
-    Drag(f32), Seek(f32), Volume(f32), Mute
+    Chrome(giftapfel.ChromeMsg), Places(kit.navigation.Msg), Next(kit.navigation.Msg), Tabs(kit.TabRowMsg)
+    /// Opens a page over the one that shows.
+    Go(Route)
+    Back, Ahead, Typed(str)
+    /// Something happens to the lines of a page, or it gets another width.
+    Lines { page: u64, act: kit.list.Act }, Wide { page: u64, w: f32 }
+    /// A shelf of a page scrolls, or turns by so many of its covers.
+    Shelf { page: u64, shelf: u64, m: kit.scroll.HeldMsg }, Turn { page: u64, shelf: u64, by: f32, glides: bool }
+    Play(Source, u64), Shuffled(Source), PlayOrPause, Forward, Previous, Shuffle, Repeat
+    Add { from: Source, next: bool }
+    Seek(f32), Volume(f32), Mute
     Tick(u64), Side(Side), Full(bool), Words
-    Shelf(u64, ShelfMsg), Sort(Column), SortAlbums(AlbumSort), Pick(u64), Love(u64)
+    /// Another line is sung. It comes to stand `below` the top of the view, unless nobody wants it to move.
+    Sung { line: Option<u64>, view: ui.Id, node: ui.Id, below: f32, moves: bool }
+    Sort(Column), SortAlbums(AlbumSort), Love(u64)
     /// Opens the menu about something, and what then happens in it.
     Open(Topic, kit.MenuMsg), Menu(kit.MenuMsg), Nothing
 }
 
+/// Something chosen in the sidebar, with the pages that were opened from there on top of it.
+struct Place { number: u64, pages: kit.pages.Stack<u64> }
+/// A way ahead again: into a page, or to another place.
+enum Step { Into(Route), To(Place) }
+
 struct State {
     library: Library
     chrome: giftapfel.Chrome
+    /// The sidebar, its headings that are closed, and the playlists in the order it has them.
+    places: kit.navigation.State
+    folded: Vec<str> = []
+    lists: Vec<u64>
     player: Player = Player {}
     /// Where what plays came from.
     source: Source = .Album(0)
-    route: Route = .Home
-    behind: Vec<Route> = []
-    ahead: Vec<Route> = []
+    /// All pages that a way leads to. A page's number is its place here.
+    pages: Vec<Page> = []
+    place: Place
+    behind: Vec<Place> = []
+    ahead: Vec<Step> = []
     typed: str = ""
     side: Side = .Queue
+    tabs: kit.TabRow = kit.TabRow.new()
+    /// The rows of Up Next, and the songs they were made from.
+    next: kit.navigation.State
+    queued: Vec<Entry> = []
+    playing: Option<u64> = .None
+    /// The row of it that the keyboard is on.
+    at_next: Option<str> = .None
+    sung: Option<u64> = .None
     full: bool = false
     /// The words show in the full window.
     words: bool = true
-    /// The scrubber is held there, from 0 to 1.
-    held: Option<f32> = .None
     /// The volume before it was turned off.
     loud: f32 = 0.62
-    shelves: Vec<(u64, Shelf)> = []
     column: Column = .Title
     down: bool = false
     table: Vec<u64> = []
     albums: Vec<u64> = []
     album_sort: AlbumSort = .Title
-    picked: Option<u64> = .None
     loved: Vec<u64> = []
     topic: Topic = .Sort
     menu: kit.MenuState = kit.MenuState.new()
@@ -60,15 +83,24 @@ fn State.new() -> State {
         side: giftapfel.PaneSize { usual: 220.0, min: 190.0, max: 320.0 }
         inspector: giftapfel.PaneSize { usual: 300.0, min: 260.0, max: 380.0 }
     }
-    let s = State { library: Library.made_up(), chrome: giftapfel.Chrome.new(panes) }
+    let library = Library.made_up()
+    let s = State {
+        chrome: giftapfel.Chrome.new(panes), places: new_places(), next: new_next(), lists: [i for i in 0..library.lists.len()]
+        place: Place { number: 0, pages: kit.pages.Stack.new(0u64) }, library: move library
+    }
     s.sort_table()
     s.sort_albums()
+    let _ = s.add_page(.Home)
+    s.show_places(0)
     s.player.queue.play(s.library.album_songs(0), 0, 1)
     s.player.load(s.library, 0)
     s.player.seek(73.0, 0)
+    s.show_queue(0)
     s
 }
 
+/// The page that shows.
+fn State.route(s: State) -> Route { s.pages[s.place.pages.top()].route }
 fn State.song(s: State) -> Option<u64> { s.player.queue.now() }
 
 fn State.songs_of(s: State, from: Source) -> Vec<u64> {
@@ -135,100 +167,144 @@ fn State.sort_albums(mut s: State) {
     s.albums = move all
 }
 
-fn State.go(mut s: State, to: Route) {
-    if s.route == to { return }
-    s.behind.push(s.route)
-    s.ahead.clear()
-    s.route = to
-    s.picked = .None
+/// A new page, by its number.
+priv fn State.add_page(mut s: State, route: Route) -> u64 {
+    let n = s.pages.len()
+    s.pages.push(Page.new(route))
+    s.fill(n, FIRST_W)
+    n
 }
-fn State.shelf(s: State, key: u64) -> Shelf {
-    for (k, x) in s.shelves { if k == key { return x } }
-    Shelf {}
-}
+/// A page has this width until its first draw says how wide it is.
+priv const FIRST_W: f32 = 960.0
 
-/// Takes the last page out.
-priv fn last_of(mut all: Vec<Route>) -> Option<Route> {
-    if all.is_empty() { return .None }
-    .Some(all.pop() ?? .Home)
+/// Shows something else from the sidebar.
+fn State.go(mut s: State, to: Route) {
+    if s.route() == to { return }
+    let n = s.add_page(to)
+    s.ahead.clear()
+    let was = std.mem.replace(mut s.place, Place { number: n, pages: kit.pages.Stack.new(n) })
+    // A search is over once something else is chosen.
+    if s.pages[was.pages.page(0)].route is .Search { s.typed = "" } else { s.behind.push(move was) }
+}
+/// Opens a page over the one that shows.
+fn State.enter(mut s: State, to: Route, mut c: ui.Cmds<Msg>) {
+    if s.route() == to { return }
+    let n = s.add_page(to)
+    s.ahead.clear()
+    s.place.pages.push(n, .none(), mut c)
+}
+fn State.back(mut s: State, mut c: ui.Cmds<Msg>) {
+    if s.place.pages.depth() > 1 {
+        s.ahead.push(.Into(s.route()))
+        s.place.pages.back(mut c)
+        return
+    }
+    if s.behind.try_pop() is .Some(was) { s.ahead.push(.To(std.mem.replace(mut s.place, move was))) }
+}
+priv fn State.go_ahead(mut s: State, mut c: ui.Cmds<Msg>) {
+    match s.ahead.try_pop() {
+        .Some(.Into(to)) => {
+            let n = s.add_page(to)
+            s.place.pages.push(n, .none(), mut c)
+        }
+        .Some(.To(place)) => s.behind.push(std.mem.replace(mut s.place, move place))
+        .None => {}
+    }
+}
+/// Fills the pages of this kind again.
+priv fn State.refill(mut s: State, route: Route) {
+    for i in 0..s.pages.len() { if s.pages[i].route == route { s.fill(i, s.pages[i].w) } }
 }
 
 /// Runs the clock while something plays.
 priv fn State.wind(s: State, mut c: ui.Cmds<Msg>) {
     if s.player.playing { c.after(std.time.millis(if s.full { 33 } else { 250 }), .Tick(s.player.run)) }
 }
-priv fn State.start(mut s: State, from: Source, songs: [u64], at: u64, mut c: ui.Cmds<Msg>) {
+/// Starts the song that is next in the queue now.
+fn State.start(mut s: State, mut c: ui.Cmds<Msg>) {
     let now = c.now()
+    s.player.load(s.library, now)
+    if s.player.playing { return }
+    s.player.set_playing(true, now)
+    s.wind(mut c)
+}
+priv fn State.play(mut s: State, from: Source, songs: [u64], at: u64, mut c: ui.Cmds<Msg>) {
     if songs.is_empty() { return }
     s.source = from
-    s.player.queue.play(songs, at, mix(now))
-    s.player.load(s.library, now)
-    if !s.player.playing {
-        s.player.set_playing(true, now)
-        s.wind(mut c)
-    }
+    s.player.queue.play(songs, at, mix(c.now()))
+    s.start(mut c)
 }
 
 fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let was = s.place.number
+    let c = act(mut s, move m, move c)
+    if s.place.number != was { s.show_places(c.now()) }
+    s.show_queue(c.now())
+    c
+}
+priv fn act(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let now = c.now()
     match move m {
         .Chrome(m) => s.chrome.on(m, now)
+        .Places(m) => {
+            let asks = c.scope({ (move m: kit.navigation.Msg) -> Msg => .Places(move m) }) { mut c => s.places.on(move m, mut c) }
+            if move asks is .Some(e) { s.answer(move e, mut c) }
+        }
+        .Next(m) => {
+            let asks = c.scope({ (move m: kit.navigation.Msg) -> Msg => .Next(move m) }) { mut c => s.next.on(move m, mut c) }
+            if move asks is .Some(e) { s.answer_next(move e, mut c) }
+        }
+        .Tabs(m) => if s.tabs.on(m, mut c) is .Some(i) {
+            s.side = if i == 0 { .Queue } else { .Lyrics }
+            s.sung = .None
+        }
         .Go(to) => {
             // The page would stay hidden under the full player.
             s.full = false
-            s.go(to)
+            s.enter(to, mut c)
         }
-        .Back => if last_of(mut s.behind) is .Some(r) {
-            s.ahead.push(s.route)
-            s.route = r
-        }
-        .Ahead => if last_of(mut s.ahead) is .Some(r) {
-            s.behind.push(s.route)
-            s.route = r
-        }
+        .Back => s.back(mut c)
+        .Ahead => s.go_ahead(mut c)
         .Typed(t) => {
             s.typed = t
-            if s.typed.is_empty() && s.route is .Search { s.route = last_of(mut s.behind) ?? .Home } else if !s.typed.is_empty() { s.go(.Search) }
+            if !s.typed.is_empty() {
+                s.go(.Search)
+                s.refill(.Search)
+            } else if s.route() is .Search && s.behind.try_pop() is .Some(was) { s.place = move was }
         }
+        .Lines { page, act } => s.on_lines(page, move act, mut c)
+        .Wide { page, w } => s.fill(page, w)
+        .Shelf { page, shelf, m } => {
+            s.pages[page].shelves[shelf].roll.on(m, now)
+            // The page has to hear of it when the fingers lift, or its scroller waits for them.
+            s.on_lines(page, .Side(m), mut c)
+        }
+        .Turn { page, shelf, by, glides } => s.pages[page].shelves[shelf].turn(by, glides, now)
         .Play(from, at) => {
             let songs = s.songs_of(from)
-            s.start(from, songs, at, mut c)
+            s.play(from, songs, at, mut c)
         }
         .Shuffled(from) => {
             let songs = s.songs_of(from)
             s.player.queue.shuffle = true
-            s.start(from, songs, mix(now) % std.num.max(1, songs.len()), mut c)
+            s.play(from, songs, mix(now) % std.num.max(1, songs.len()), mut c)
         }
         .PlayOrPause => {
             s.player.set_playing(!s.player.playing && s.song() is .Some(_), now)
             s.wind(mut c)
         }
-        .Next => {
+        .Forward => {
             if !s.player.queue.forward(false) { s.player.set_playing(false, now) }
             s.player.load(s.library, now)
         }
         .Previous => s.player.back(s.library, now)
         .Shuffle => s.player.queue.set_shuffle(!s.player.queue.shuffle, mix(now))
         .Repeat => s.player.queue.repeat = s.player.queue.repeat.next()
-        .Jump(n) => {
-            s.player.queue.jump(n)
-            s.player.load(s.library, now)
-            if !s.player.playing {
-                s.player.set_playing(true, now)
-                s.wind(mut c)
-            }
-        }
         .Add { from, next } => {
             let songs = s.songs_of(from)
             s.player.queue.add(songs, next)
         }
-        .TakeOut(n) => s.player.queue.take_out(n)
-        .ClearQueue => s.player.queue.clear()
-        .Drag(x) => s.held = .Some(x)
-        .Seek(x) => {
-            s.held = .None
-            s.player.seek(x * s.player.long, now)
-        }
+        .Seek(x) => s.player.seek(x * s.player.long, now)
         .Volume(x) => s.player.volume = ui.clamp01(x)
         .Mute => if s.player.volume > 0.0 {
             s.loud = s.player.volume
@@ -242,26 +318,31 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             let shows = s.chrome.shows_inspector()
             if !shows || s.side == x { s.chrome.on(.ToggleInspector, now) }
             s.side = x
+            s.sung = .None
         }
-        .Full(x) => s.full = x
-        .Words => s.words = !s.words
-        .Shelf(key, m) => {
-            let x = s.shelf(key)
-            x.on(m, now)
-            let known = false
-            for i in 0..s.shelves.len() { if s.shelves[i].0 == key { s.shelves[i].1 = x; known = true } }
-            if !known { s.shelves.push((key, x)) }
+        .Full(x) => {
+            s.full = x
+            s.sung = .None
+        }
+        .Words => {
+            s.words = !s.words
+            s.sung = .None
+        }
+        .Sung { line, view, node, below, moves } => {
+            if moves { c.scroll(view, if line is .Some(_) { .Node { node, below } } else { .To { y: 0.0, x: 0.0 } }, s.sung is .Some(_)) }
+            s.sung = line
         }
         .Sort(by) => {
             s.down = s.column == by && !s.down
             s.column = by
             s.sort_table()
+            s.refill(.Songs)
         }
         .SortAlbums(by) => {
             s.album_sort = by
             s.sort_albums()
+            s.refill(.Albums)
         }
-        .Pick(n) => s.picked = .Some(n)
         .Love(n) => {
             let was = s.loved.len()
             s.loved.retain({ x => x != n })
@@ -269,13 +350,26 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Open(topic, m) => {
             s.topic = topic
-            return on(mut s, .Menu(m), move c)
+            return act(mut s, .Menu(m), move c)
         }
         .Menu(m) => {
             let menu = s.menu_shown()
-            if s.menu.on(m, menu.nodes(), mut c, { m => .Menu(m) }) is .Some(id) && menu.take(id) is .Some(msg) { return on(mut s, move msg, move c) }
+            if s.menu.on(m, menu.nodes(), mut c, { m => .Menu(m) }) is .Some(id) && menu.take(id) is .Some(msg) { return act(mut s, move msg, move c) }
         }
         .Nothing => {}
     }
     c
+}
+
+/// What happens to the lines of a page: a double click or Return plays a song, and a right click opens its menu.
+priv fn State.on_lines(mut s: State, page: u64, move act: kit.list.Act, mut c: ui.Cmds<Msg>) {
+    let asks = s.pages[page].on(s.library, move act, mut c)
+    match move asks {
+        .Some(.Opened { row, .. }) => if s.pages[page].song_at(row) is .Some((k, _)) { c.send(.Play(s.pages[page].from, k)) }
+        .Some(.Menu(.Some(row))) => if s.pages[page].song_at(row) is .Some((_, n)) {
+            let pg: view Page = s.pages[page]
+            c.send(.Open(.Songs(.One(n)), .OpenHere(pg.rows.row_id(pg.about(row).key))))
+        }
+        _ => {}
+    }
 }
