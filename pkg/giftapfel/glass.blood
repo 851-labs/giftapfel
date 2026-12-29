@@ -4,7 +4,7 @@ namespace giftapfel
 /// How tall what stands on a toolbar is.
 pub const GLASS: f32 = 36.0
 /// How wide each of several buttons in a capsule is.
-priv const EACH: f32 = 36.5
+priv const EACH: f32 = GLASS
 
 /// A symbol in a piece of glass, or the words of `title`, and what a click on it sends. `label` is what VoiceOver says.
 pub struct GlassItem<Msg> {

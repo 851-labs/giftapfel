@@ -1,8 +1,8 @@
-/// What the toolbar has room for. Widths and places are the Finder's own, measured.
+/// What the toolbar has room for. Widths and places are the Finder's own, except that each view has a circle around it.
 namespace finder
 
 const NAV: f32 = 73.0
-const VIEWS: f32 = 160.0
+const VIEWS: f32 = 144.0
 /// The button with an arrow, for the groups and for the views when they are one button.
 const ARROWED: f32 = 46.5
 const TOOL: f32 = 37.0

@@ -38,26 +38,22 @@ priv const DIVIDER_INSET: f32 = 8.0
 priv const ARROW_ROOM: f32 = 11.5
 priv const ARROW_AWAY: f32 = 18.0
 
-/// The light under the pointer. The outer ones keep 4 points from the ends of the capsule. That of a wide action is
-/// wide.
-priv fn shine_rect(i: u64, n: u64, w: f32, h: f32) -> ui.Rect {
-    let each = w / n.to_f32()
-    let size = std.num.max(std.num.min(h - 6.0, std.num.max(0.0, each - 2.0)), each - SHINE_INSET * 2.0)
+/// Where the light under the pointer is, or the fill of the chosen action: a circle around a symbol, a capsule around words.
+/// Both keep `inset` points from the ends of the whole capsule.
+priv fn part_rect(i: u64, n: u64, w: f32, h: f32, round: bool, inset: f32) -> ui.Rect {
+    let (each, tall) = (w / n.to_f32(), h - inset * 2.0)
+    let size = if round { std.num.min(tall, std.num.max(0.0, each - 2.0)) } else { std.num.max(std.num.min(tall, each - 2.0), each - inset * 2.0) }
     let mid = (i.to_f32() + 0.5) * each
+    let high = if round { size } else { tall }
+    let y = (h - high) / 2.0
     // One alone in a circle has no room to keep away from both ends: it stays in the middle.
-    if size > w - SHINE_INSET * 2.0 { return ui.Rect.new(mid - size / 2.0, SHINE_INSET, size, h - SHINE_INSET * 2.0) }
-    let x = std.num.min(std.num.max(SHINE_INSET, mid - size / 2.0), w - SHINE_INSET - size)
-    ui.Rect.new(x, SHINE_INSET, size, h - SHINE_INSET * 2.0)
+    if size > w - inset * 2.0 { return ui.Rect.new(mid - size / 2.0, y, size, high) }
+    ui.Rect.new(std.num.min(std.num.max(inset, mid - size / 2.0), w - inset - size), y, size, high)
 }
-
-/// The fill of the action that is chosen.
-priv fn chosen_rect(i: u64, n: u64, w: f32, h: f32) -> ui.Rect {
-    let each = w / n.to_f32()
-    let wide = std.num.max(0.0, each - CHOSEN_INSET - 1.5)
-    let x = i.to_f32() * each + (each - wide) / 2.0
-    let most = w - CHOSEN_INSET - wide
-    ui.Rect.new(std.num.min(std.num.max(CHOSEN_INSET, x), most), CHOSEN_INSET, wide, h - CHOSEN_INSET * 2.0)
-}
+priv fn shine_rect(i: u64, n: u64, w: f32, h: f32, round: bool) -> ui.Rect { part_rect(i, n, w, h, round, SHINE_INSET) }
+priv fn chosen_rect(i: u64, n: u64, w: f32, h: f32, round: bool) -> ui.Rect { part_rect(i, n, w, h, round, CHOSEN_INSET) }
+/// Whether there is only a symbol to stand around.
+priv fn ToolbarAction.is_round(a: ToolbarAction) -> bool { a.title.is_empty() && (!a.opens || a.bare) }
 
 /// `send` gets the index of the action that was pressed. Tab stops once and the arrow keys go from one
 /// to the next.
@@ -107,7 +103,7 @@ pub fn toolbar_group_menus<Msg>(
                 plate(mut v, line, 0.0, p.shade(DIVIDER))
             }
             if chosen is .Some(i) {
-                let at = chosen_rect(i, n, g.w, h)
+                let at = chosen_rect(i, n, g.w, h, actions[i].is_round())
                 plate(mut v, at, glass_round(at.h, p), p.ink(if p.dark { 0.11 } else { 0.08 }))
             }
             v.row("actions", ui.Box { h: .Fill }) { mut v =>
@@ -115,11 +111,11 @@ pub fn toolbar_group_menus<Msg>(
                     let look = v.style(ui.Style { radius: p.pill(h), focus_for: ids[i] })
                     let cell = ui.Box { w: .Fixed(each), h: .Fixed(h), style: look }
                     v.stack("action-$i", cell) { mut v =>
-                        let light = shine_rect(i, n, g.w, h)
+                        let light = shine_rect(i, n, g.w, h, actions[i].is_round())
                         let shine = ui.Rect { x: light.x - xs[i], ..light }
                         // Under the pointer the chosen one gets brighter as it is: a second shape in it would show.
                         let lit = if n == 1 { ui.Rect.new(0.0, 0.0, g.w, h) } else if actions[i].chosen {
-                            let at = chosen_rect(i, n, g.w, h)
+                            let at = chosen_rect(i, n, g.w, h, actions[i].is_round())
                             ui.Rect { x: at.x - xs[i], ..at }
                         } else { shine }
                         glass_shine(mut v, lit, n == 1, feels[i], p)
@@ -183,22 +179,39 @@ pub fn toolbar_history<Msg>(mut v: ui.View<Msg>, key: str, label: str, h: Histor
     }
 }
 
-/// Where actions are narrow, the 4 points at the ends push the light a point into the next one.
+/// Where actions are narrow, what keeps away from the ends reaches a point into the next one.
 test "the light and the fill of an action stay in its own part of the capsule" {
     for (n, w) in [(2u64, HISTORY_WIDTH), (2, ACTIONS_WIDTH), (3, 111.0), (4, 160.0)] {
         let each = w / n.to_f32()
         for i in 0..n {
-            for r in [shine_rect(i, n, w, 36.0), chosen_rect(i, n, w, 36.0)] {
-                let from = i.to_f32() * each
-                assert r.w > 0.0 && r.x >= from - 1.01 && r.x + r.w <= from + each + 1.01
+            for round in [true, false] {
+                for r in [shine_rect(i, n, w, 36.0, round), chosen_rect(i, n, w, 36.0, round)] {
+                    let from = i.to_f32() * each
+                    assert r.w > 0.0 && r.x >= from - 1.01 && r.x + r.w <= from + each + 1.01
+                }
             }
         }
     }
 }
 
+test "around a symbol the light and the fill are circles with the same middle" {
+    for (n, w) in [(1u64, 36.0f32), (2, ACTIONS_WIDTH), (2, 73.0), (4, 144.0), (4, 172.0)] {
+        for i in 0..n {
+            let (a, b) = (shine_rect(i, n, w, 36.0, true), chosen_rect(i, n, w, 36.0, true))
+            assert a.w == a.h && b.w == b.h
+            assert (a.x + a.w / 2.0 - b.x - b.w / 2.0).abs() < 0.51
+        }
+    }
+    // As far from the end of the capsule as from above and below.
+    let first = chosen_rect(0, 4, 144.0, 36.0, true)
+    assert first.x == first.y && first.x == CHOSEN_INSET
+}
+
 test "one action alone is in the middle of its capsule, however narrow that is" {
     for w in [30.0f32, 36.0, 37.5, 44.0, 60.0, 112.0] {
-        let r = shine_rect(0, 1, w, 36.0)
-        assert (r.x + r.w / 2.0 - w / 2.0).abs() < 0.01
+        for round in [true, false] {
+            let r = shine_rect(0, 1, w, 36.0, round)
+            assert (r.x + r.w / 2.0 - w / 2.0).abs() < 0.01
+        }
     }
 }

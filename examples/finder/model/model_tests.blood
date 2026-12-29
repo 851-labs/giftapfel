@@ -141,7 +141,7 @@ test "what a menu does: a copy, a tag, the trash and a new folder to name" {
 test "a toolbar gives up its field, its views and then its buttons, as the Finder's does" {
     // Windows with a sidebar of 168, and titles as wide as those that were measured.
     let wide = bar_plan(1059.0, 176.0, 89.0, false)
-    assert !wide.one_view && wide.items == 5 && (wide.field - 187.0).abs() < 1.0 && (wide.first - 522.0).abs() < 1.0
+    assert !wide.one_view && wide.items == 5 && (wide.field - 203.0).abs() < 1.0 && (wide.first - 522.0).abs() < 1.0
     assert bar_plan(1920.0, 176.0, 89.0, false).field == 323.0
     let busy = bar_plan(1060.0, 176.0, 122.0, true)
     assert busy.one_view && busy.items == 5 && (busy.field - 303.0).abs() < 3.0
