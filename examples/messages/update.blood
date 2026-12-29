@@ -4,12 +4,14 @@ namespace messages
 fn State.find(s: State, note: u64) -> Option<u64> { find_note(s.chats[s.open].notes, note) }
 
 /// Opens a chat where it was left.
-fn State.show(mut s: State, i: u64) {
+fn State.show(mut s: State, i: u64, now: u64) {
     if i == s.open { return }
     s.open = i
+    s.turned = .Some(now)
+    s.flight = .None
     s.chats[i].unread = false
     // One that was left at its end opens there, without anything coming in.
-    if s.chats[i].scroll.at_end() { s.chats[i].scroll = kit.transcript.State.new() }
+    if s.chats[i].scroll.at_end() { s.chats[i].scroll = messages.talk.State.new() }
     s.picked_in = 0
     s.answering = .None
 }
@@ -33,41 +35,70 @@ priv fn State.send(mut s: State, move body: Body, mut c: ui.Cmds<Msg>) {
     let chat = s.open
     s.chats[chat].scroll.to_end(c.now())
     let note = s.new_id()
+    let words = body is .Text(_)
     s.add(chat, note, ME, move body, c.now())
     s.answering = .None
+    s.flight = if words { match s.typed { .Some(from) => .Some(Flight.new(note, from, c.now())), .None => .None } } else { .None }
     c.after(std.time.millis(600), .Got { chat, note })
     c.after(std.time.millis(1500), .Types(chat))
 }
 
+/// Sends the draft of the open chat.
+priv fn State.send_draft(mut s: State, mut c: ui.Cmds<Msg>) {
+    let i = s.open
+    let words = s.chats[i].draft.shown().trim().clone()
+    if words.is_empty() || s.chats[i].draft.composing() { return }
+    s.chats[i].draft.reset("")
+    s.send(.Text(move words), mut c)
+}
+
 fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let now = c.now()
+    let c = act(mut s, move m, move c)
+    s.show_list(now)
+    c
+}
+priv fn act(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
     let now = c.now()
     match move m {
         .Chrome(m) => s.chrome.on(m, now)
-        .Pick(i) => s.show(i)
+        .List(m) => {
+            let does = c.scope({ (move m: kit.navigation.Msg) -> Msg => .List(move m) }) { mut c => s.list.on(move m, mut c) }
+            match does ?? return c {
+                .Selected { id, .. } => { if chat_of(id) is .Some(i) { s.show(i, now) } }
+                .Toggled(id) => { if s.folded.find_index({ f => f == id }) is .Some(i) { let _ = s.folded.try_remove(i) } else { s.folded.push(move id) } }
+                .Menu(.Some(id)) => { if chat_of(id) is .Some(i) { return act(mut s, .Open(.Chat(i), .OpenHere(s.list.row_id(id))), move c) } }
+                .Typed(text) => return act(mut s, .Put(move text), move c)
+                _ => {}
+            }
+        }
+        .Pick(i) => {
+            s.show(i, now)
+            s.list.reveal(row_id(i), now)
+            c.focus(draft_id())
+        }
         .Pin(i) => s.chats[i].pinned = !s.chats[i].pinned
         .Mark(i) => s.chats[i].unread = !s.chats[i].unread
         .Quiet(i, x) => s.chats[i].quiet = x
         .Receipts(i, x) => s.chats[i].receipts = x
         .Shared(i, x) => s.chats[i].shared = x
         .Focus(i, x) => s.chats[i].focus = x
-        .Tab(n) => s.tab = n
+        .Tabs(m) => { if s.tabs.on(m, mut c) is .Some(i) { s.tab = i } }
         .Translated(x) => s.chats[s.open].translated = x
-        .Scroll(m) => s.chats[s.open].scroll.on(move m, now)
+        .Talk(m) => s.chats[s.open].scroll.on(move m, now)
+        .ToEnd => s.chats[s.open].scroll.to_end(now)
         .Draft(m) => {
             let i = s.open
             s.picked_in = 0
             let out = c.scope(Msg.Draft) { mut c => s.chats[i].draft.on(move m, mut c) }
-            if out is .Submit {
-                let words = s.chats[i].draft.shown().trim().clone()
-                if !words.is_empty() {
-                    s.chats[i].draft.reset("")
-                    s.send(.Text(move words), mut c)
-                }
-            }
+            if out is .Submit { s.send_draft(mut c) }
         }
+        .Send => s.send_draft(mut c)
+        .Typed(at) => s.typed = .Some(at)
+        .Landed => s.flight = .None
         .Words(id, m) => {
             // A right click on the words is one on the bubble, whose menu has more than Copy.
-            if m.act is .Menu { x, y, .. } { return on(mut s, .Open(.Note(id), at_point(x, y)), move c) }
+            if m.act is .Menu { x, y, .. } { return act(mut s, .Open(.Note(id), at_point(x, y)), move c) }
             if s.picked_in != id {
                 s.picked_in = id
                 s.picked.reset(match s.find(id) { .Some(i) => s.chats[s.open].notes[i].body.words(), .None => "" })
@@ -90,15 +121,16 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         }
         .Open(who, m) => {
             s.menu_of = who
-            let _ = s.menu.on(m, s.items().nodes(), mut c, { m => .Menu(m) })
+            let menu = s.items()
+            let _ = s.menu.on(m, menu.nodes(), mut c, { m => .Menu(m) })
         }
         .Menu(m) => {
             let menu = s.items()
             if s.menu.on(m, menu.nodes(), mut c, { m => .Menu(m) }) is .Some(id) && menu.take(id) is .Some(chosen) {
-                return on(mut s, move chosen, move c)
+                return act(mut s, move chosen, move c)
             }
         }
-        .Tapped(id, tap) => { if s.find(id) is .Some(i) { s.chats[s.open].notes[i].tap = tap } }
+        .Tapped(id, tap) => { if s.find(id) is .Some(i) { s.chats[s.open].notes[i].put_tap(tap) } }
         .Copy(id) => { if s.find(id) is .Some(i) { c.copy_text(s.chats[s.open].notes[i].body.words()) } }
         .Answering(id) => {
             s.answering = id

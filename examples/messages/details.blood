@@ -1,0 +1,140 @@
+/// The details of a chat: who is in it, how to reach them, its settings, and what was sent in it.
+namespace messages
+
+priv const LARGE_FACE: f32 = 64.0
+/// The face of a member before the name.
+priv const MEMBER: f32 = 20.0
+/// The toolbar and the tabs under it.
+priv const BARS: f32 = kit.TOOLBAR_HEIGHT + kit.TAB_ROW + kit.SPACE_S
+
+/// What the details show.
+@derive(Copy, Eq) enum Tab { Info, Backgrounds, Photos, Links, Documents }
+const TABS: [(Tab, str, kit.Symbol); 5] = [
+    (.Info, "Info", .InfoCircle), (.Backgrounds, "Backgrounds", .Custom { name: "paintpalette", width: 18.0 }), (.Photos, "Photos", .PhotoOnRectangle)
+    (.Links, "Links", .Link), (.Documents, "Documents", .DocText)
+]
+
+/// Draws the pane, `w` wide.
+fn State.draw_details(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let c = s.chats[s.open]
+    let wide = std.num.max(1.0, w - kit.SPACE_M * 2.0)
+    let photos = c.photos()
+    let (tab, title, symbol) = TABS[s.tab].clone()
+    let shown = v.open_stack_ix(s.tab, ui.Box { h: .Fill, style: v.style(p.motion().reveal(0, ui.Style {})) })
+    if tab is .Info || tab is .Photos && !photos.is_empty() {
+        let spec = kit.scroll.Spec { pad: ui.Insets.xy(kit.SPACE_M, kit.SPACE_M), over_top: BARS, edge: .Clear, soft: true }
+        kit.scroll.area(mut v, "page", p, ui.Box { h: .Fill }, spec) { mut v =>
+            if tab is .Info { s.draw_info(mut v, c, wide, p) } else { draw_photos(mut v, photos, wide) }
+        }
+    } else {
+        kit.place(mut v, "room", ui.Rect.new(0.0, BARS, w, std.num.max(1.0, v.height() - BARS))) { mut v =>
+            kit.empty_state(mut v, "none", kit.EmptyState { symbol: move symbol, title: "No $title" }, p, .None, .None)
+        }
+    }
+    v.end(move shown)
+    cover(mut v, "cover", BARS)
+    kit.place(mut v, "tabs", ui.Rect.new(kit.SPACE_M, kit.TOOLBAR_HEIGHT, wide, kit.TAB_ROW)) { mut v =>
+        s.tabs.draw(mut v, "Details", [kit.Segment { title: t.1.clone() } for t in TABS], s.tab, wide, p) { m => .Tabs(m) }
+    }
+}
+/// What is under a bar `h` tall can't be pressed.
+fn cover(mut v: ui.View<Msg>, key: str, h: f32) {
+    v.rect(key, ui.Box { h: .Fixed(h) })
+    v.on_input({ (move e) -> ui.Reply<Msg> => match e.kind { .Down { .. } | .Wheel { .. } => .Take, _ => .Pass } })
+    v.moves_window()
+    v.skip_tab()
+    v.keep_focus()
+    v.decorative()
+}
+
+priv const REACH: [(str, str); 4] = [
+    ("Call", "phone.fill"), ("FaceTime", "video.fill"), ("Mail", "envelope.fill"), ("Share Screen", "rectangle.fill.on.rectangle.fill")
+]
+priv fn draw_head(mut v: ui.View<Msg>, c: Chat, w: f32, p: kit.Palette) {
+    v.col("who", ui.Box { h: .Hug, gap: kit.SPACE_M, align: .Center, pad: ui.Insets { bottom: kit.SPACE_L } }) { mut v =>
+        v.stack("face", ui.Box { w: .Fixed(LARGE_FACE), h: .Fixed(LARGE_FACE) }) { mut v => face(mut v, "on", c.face(), 0.0, 0.0, LARGE_FACE) }
+        v.text_box("name", kit.shorten(mut v, c.name, p.font(.Title2), w, .End), .Fill, .Hug, v.style(ui.Style {
+            font: ui.Font { align: .Center, ..p.weight(.Title2, ui.FACE_SEMIBOLD) }, color: .Some(p.label)
+        }))
+        v.describe_heading(1)
+        v.row("reach", ui.Box { w: .Hug, h: .Hug, gap: kit.SPACE_M }) { mut v =>
+            for (label, symbol) in REACH {
+                kit.icon_button(mut v, label, label, .Custom { name: symbol.clone(), width: 18.0 }, kit.IconButton { side: 36.0, size: 14.0 }, p, .Call)
+            }
+        }
+    }
+}
+
+priv fn setting(mut v: ui.View<Msg>, title: str, on: bool, first: bool, w: f32, p: kit.Palette, send: bool -> Msg from {}) {
+    kit.form_row(mut v, title, kit.FormRow { title: title.clone(), first, w }, p) { mut v =>
+        kit.switch(mut v, "switch", title, on, kit.Switch { size: .Mini }, p) { x => send(x) }
+    }
+}
+/// A row with a button at its end.
+priv fn action(mut v: ui.View<Msg>, title: str, verb: str, name: str, first: bool, w: f32, p: kit.Palette) {
+    kit.form_row(mut v, title, kit.FormRow { title: title.clone(), first, w }, p) { mut v =>
+        kit.button(mut v, "button", verb, kit.Button { name: name.clone() }, p, .Call)
+    }
+}
+
+priv fn State.draw_info(s: State, mut v: ui.View<Msg>, c: Chat, w: f32, p: kit.Palette) {
+    let i = s.open
+    draw_head(mut v, c, w, p)
+    kit.form(mut v, "form", w) { mut v =>
+        if c.is_group() {
+            kit.form_group(mut v, "people", "Members", "", w, p) { mut v =>
+                for k in 0..c.people.len() {
+                    let who = c.people[k]
+                    kit.form_row(mut v, full_name(who), kit.FormRow { title: full_name(who), first: k == 0, w }, p) { mut v =>
+                        v.stack("face", ui.Box { w: .Fixed(MEMBER), h: .Fixed(MEMBER) }) { mut v => face(mut v, "on", who, 0.0, 0.0, MEMBER) }
+                    }
+                }
+            }
+        } else {
+            kit.form_group(mut v, "contact", "Contact", "", w, p) { mut v =>
+                kit.form_value(mut v, "mobile", kit.FormRow { title: "Mobile", first: true, w }, phone_of(c.people[0]), p)
+                if !c.sms { kit.form_value(mut v, "home", kit.FormRow { title: "Home", w }, mail_of(c.people[0]), p) }
+                action(mut v, "Contacts", "Show", "Show in Contacts", false, w, p)
+            }
+        }
+        if !c.sms {
+            kit.form_group(mut v, "location", "Location", "", w, p) { mut v =>
+                action(mut v, "My Location", "Send", "Send My Current Location", true, w, p)
+                action(mut v, "Share My Location", "Share", "Share My Location", false, w, p)
+            }
+        }
+        kit.form_group(mut v, "conversation", "Conversation", "", w, p) { mut v =>
+            setting(mut v, "Hide Alerts", c.quiet, true, w, p) { x => .Quiet(i, x) }
+            if !c.sms {
+                setting(mut v, "Send Read Receipts", c.receipts, false, w, p) { x => .Receipts(i, x) }
+                setting(mut v, "Show in Shared with You", c.shared, false, w, p) { x => .Shared(i, x) }
+                setting(mut v, "Share Focus Status", c.focus, false, w, p) { x => .Focus(i, x) }
+            }
+            setting(mut v, "Automatically Translate", c.translated, false, w, p) { x => .Translated(x) }
+        }
+    }
+}
+
+priv fn Chat.photos(c: Chat) -> Vec<str> {
+    let all: Vec<str> = []
+    for n in c.notes { if n.body is .Photo { name, .. } { all.push(name.clone()) } }
+    all
+}
+priv fn draw_photos(mut v: ui.View<Msg>, photos: Vec<str>, room: f32) {
+    let side = ((room - kit.SPACE_S) / 2.0).floor()
+    let tall = (side * 0.75).floor()
+    v.col("grid", ui.Box { h: .Hug, gap: kit.SPACE_S }) { mut v =>
+        for line in 0..(photos.len() + 1) / 2 {
+            v.row_at("line", line, ui.Box { h: .Hug, gap: kit.SPACE_S }) { mut v =>
+                for k in line * 2..std.num.min(line * 2 + 2, photos.len()) {
+                    let look = v.style(ui.Style { radius: kit.RADIUS_ROW, clip_children: true })
+                    v.stack_at("photo", k, ui.Box { w: .Fixed(side), h: .Fixed(tall), style: look }) { mut v =>
+                        v.picture("picture", ui.Size { w: side, h: tall }, ui.Picture { name: "messages:${photos[k]}:whole:300" }, ui.StyleId.none())
+                        v.describe_role(.Image)
+                        v.describe_name("Photo")
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,76 @@
+/// A copy of the Mac's Messages window on made-up chats: ./b messages. It sends nothing. Whatever you write gets one of a
+/// few made-up answers.
+namespace messages
+
+enum Msg {
+    Chrome(giftapfel.ChromeMsg), List(kit.navigation.Msg), Search(str), OnlyUnread(bool)
+    Pick(u64), Pin(u64), Mark(u64), Quiet(u64, bool), Receipts(u64, bool), Shared(u64, bool), Focus(u64, bool)
+    Translated(bool), Tabs(kit.TabRowMsg)
+    Talk(messages.talk.Msg), ToEnd, Words(u64, ui.AreaMsg), Tapped(u64, Option<Tap>), Copy(u64), Answering(Option<u64>)
+    Draft(ui.AreaMsg), Write, Put(str), Send, Attach(str)
+    /// Where the draft is in the composer, for a message to fly from, and that one has arrived.
+    Typed(Launch), Landed
+    Open(Owner, kit.MenuMsg), Menu(kit.MenuMsg), Call, Told(kit.DialogMsg)
+    /// What happens after a message was sent in a chat: it got there, somebody writes, and the answer is there.
+    Got { chat: u64, note: u64 }, Types(u64), Answers(u64)
+}
+
+struct State {
+    chrome: giftapfel.Chrome
+    chats: Vec<Chat>
+    open: u64 = 0
+    /// When another chat was opened.
+    turned: Option<u64> = .None
+    list: kit.navigation.State = kit.navigation.State.new("Chats", kit.navigation.Options { top: LIST_TOP })
+    /// The headings of the list that are closed.
+    folded: Vec<str> = []
+    search: str = ""
+    unread_only: bool = false
+    /// The bubble with a selection in it.
+    picked_in: u64 = 0
+    picked: ui.TextArea = ui.TextArea.of("")
+    answering: Option<u64> = .None
+    typed: Option<Launch> = .None
+    flight: Option<Flight> = .None
+    /// Which of `TABS` the details show.
+    tab: u64 = 0
+    tabs: kit.TabRow = kit.TabRow.new()
+    menu: kit.MenuState = kit.MenuState.new()
+    menu_of: Owner = .New
+    /// Says that nothing here calls anybody.
+    told: kit.Modal = kit.Modal.new()
+    next: u64 = 1_000_000
+}
+fn State.new() -> State {
+    let panes = giftapfel.Panes {
+        side: giftapfel.PaneSize { usual: 300.0, min: 220.0, max: 390.0 }, inspector: giftapfel.PaneSize { usual: 300.0, min: 280.0, max: 400.0 }
+    }
+    let s = State { chrome: giftapfel.Chrome.new(panes), chats: opening_chats() }
+    s.list.hands_typing = true
+    s.show_list(0)
+    move s
+}
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    let p = giftapfel.palette(mut v)
+    // Menus and alerts lie over the window, so all three share a stack.
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        giftapfel.window(mut v, s.chrome, giftapfel.Frame { least: 360.0, bar_face: false }, Msg.Chrome
+            { mut v, w => s.draw_sidebar(mut v, w, p.on_pane()) }
+            { mut v, w => s.draw_chat(mut v, w, p) }
+            { mut v, l, r => s.draw_toolbar(mut v, l, r, p) }
+            { mut v, w => s.draw_details(mut v, w, p.on_pane()) })
+        s.draw_menus(mut v, p)
+        let told = kit.Dialog {
+            title: "${s.chats[s.open].name} is made up", text: "Nothing in this window calls, sends or opens anything.", cancel: "", w: 300.0
+        }
+        kit.dialog(mut v, "told", s.told, told, p, { m => .Told(m) }) { mut _v, _w => () }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, ui.ProbeHost, ui.PaneArrival, ui.PrivateBoard, replay.drive.Socket } {
+        let size = giftapfel.WindowSize { w: 1024.0, h: 768.0, least_w: 620.0, least_h: 420.0 }
+        replay.app.run("Giftapfel Messages", size.spec("Main"), State.new(), draw, on)
+    }
+}

@@ -1,0 +1,76 @@
+/// A message on its way from the composer to its bubble. The words that were typed are the words in the bubble, which
+/// grows around them as they leave.
+///
+/// Where it goes is looked up in every frame, so scrolling and rows that grow carry it along.
+namespace messages
+
+/// Where a message was typed: the top left corner of its first line in the chat, and how it was wrapped, scrolled and
+/// cut off there.
+@derive(Copy, Eq) struct Launch { x: f32, y: f32, w: f32, scroll: f32, room: f32 }
+
+/// Up and across. Across is softer, so the message leaves the composer before it swings to its side.
+priv const RISE: motion.Spring = motion.Spring { duration: 0.42, bounce: 0.12 }
+priv const SWING: motion.Spring = motion.Spring { duration: 0.48, bounce: 0.08 }
+
+struct Flight {
+    note: u64
+    from: Launch
+    /// 0 in the composer, 1 in the bubble.
+    rise: ui.motion.Track = ui.motion.Track.rest(0.0)
+    swing: ui.motion.Track = ui.motion.Track.rest(0.0)
+}
+fn Flight.new(note: u64, from: Launch, now: u64) -> Flight {
+    let f = Flight { note, from }
+    f.rise.retarget(1.0, .Spring(RISE), now)
+    f.swing.retarget(1.0, .Spring(SWING), now)
+    move f
+}
+fn Flight.moves(f: Flight, now: u64) -> bool { f.rise.is_active(now) || f.swing.is_active(now) }
+
+priv fn between(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// The bubble at `x` and `y` of its way. Its size stops at its goal, or it would breathe as it lands.
+fn hull(from: ui.Rect, to: ui.Rect, x: f32, y: f32) -> ui.Rect {
+    let w = between(from.w, to.w, ui.clamp01(x))
+    ui.Rect.new(between(from.right(), to.right(), x) - w, between(from.y, to.y, y), w, between(from.h, to.h, ui.clamp01(y)))
+}
+
+/// Where the message belongs: its bubble in the chat now, and its words there.
+struct Goal { r: ui.Rect, text: str, flow: ui.TextFlow, fill: Fill }
+
+/// Draws it over the composer that it comes from, in a chat `tall` tall.
+fn Flight.draw<M>(f: Flight, mut v: ui.View<M>, g: Goal, tall: f32, p: kit.Palette) {
+    let (x, y) = (f.swing.sample(v.now_ns).x, f.rise.sample(v.now_ns).x)
+    let font = p.font(.Body)
+    let typed = v.text_flow(g.text, font, LINE, f.from.w)
+    let wide: f32 = 0.0
+    for l in typed.lines { wide = std.num.max(wide, l.x + l.w) }
+    let high = std.num.min(typed.height(), f.from.room)
+    let from = ui.Rect.new(f.from.x - PAD_X, f.from.y - PAD_Y, std.num.max(ROUND * 2.0, wide + PAD_X * 2.0), high + PAD_Y * 2.0)
+    let r = hull(from, g.r, x, y)
+    let blue = ui.clamp01(y * 3.0)
+    let ink = ui.Color.mix_srgb(p.label, g.fill.ink(p), blue)
+    let same = [l.start for l in typed.lines] == [l.start for l in g.flow.lines]
+    v.stack("flight", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        // The bubble comes up from the glass under the words.
+        v.stack("bubble", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: blue }) }) { mut v =>
+            g.fill.bubble(r, true, true, 0.0, tall, p.dark).draw(mut v, "on")
+        }
+        kit.place_styled(mut v, "words", r, ui.Style { clip_children: true }) { mut v =>
+            // Words that wrap in another way there give way to those of the bubble.
+            let out = if same { 0.0 } else { 1.0 - ui.clamp01(x / 0.45) }
+            let into = if same { 1.0 } else { ui.clamp01((x - 0.1) / 0.4) }
+            let at_scroll = f.from.scroll * (1.0 - ui.clamp01(y))
+            if into > 0.0 { put(mut v, "new", g.text, g.flow, if same { at_scroll } else { 0.0 }, font, ink.scale_alpha(into)) }
+            if out > 0.0 { put(mut v, "old", g.text, typed, f.from.scroll, font, ink.scale_alpha(out)) }
+        }
+    }
+    v.decorative()
+}
+priv fn put<M>(mut v: ui.View<M>, key: str, text: str, flow: ui.TextFlow, up: f32, font: ui.Font, ink: ui.Color) {
+    for k in 0..flow.lines.len() {
+        let l = flow.lines[k]
+        let r = ui.Rect.new(PAD_X, PAD_Y + k.to_f32() * LINE - up, l.w + 4.0, LINE)
+        kit.place_text(mut v, "$key $k", text[l.start..l.end].clone(), r, font, ink)
+    }
+}

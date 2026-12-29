@@ -37,11 +37,11 @@ test "an answer in another chat makes it unread, and opening it makes it read" {
 struct Window { s: State }
 impl ui.App<Msg> for Window {
     fn draw(b: Window, mut v: ui.View<Msg>) { draw(b.s, mut v) }
-    fn on(mut b: Window, m: Msg, mut c: ui.Cmds<Msg>) { let _ = on(mut b.s, m.clone(), ui.Cmds.new<Msg>()) }
+    fn on(mut b: Window, m: Msg, mut c: ui.Cmds<Msg>) { c = on(mut b.s, m.clone(), std.mem.replace(mut c, ui.Cmds.new<Msg>())) }
 }
 priv fn top_of(d: kit.testing.Desk<Window, Msg>, note: u64) -> f32 {
     let content = ui.key("root").child("chrome").child("window").child("middle").child("content")
-    (d.scene.rect_of(content.child("transcript").child("rows").index(note)) ?? ui.Rect.zero()).y
+    (d.scene.rect_of(content.child("chat").child("transcript").child("rows").index(note)) ?? ui.Rect.zero()).y
 }
 
 test "a chat keeps to its end, and one that was scrolled away from it is where it was" {
@@ -54,10 +54,10 @@ test "a chat keeps to its end, and one that was scrolled away from it is where i
     assert !d.page.s.chats[0].scroll.at_end()
     let (near, there) = (last - 3, top_of(d, last - 3))
     assert there > 0.0
-    d.page.s.show(1)
+    d.page.s.show(1, 0)
     d.redraw()
     assert d.page.s.chats[1].scroll.at_end()
-    d.page.s.show(0)
+    d.page.s.show(0, 0)
     d.redraw()
     assert (top_of(d, near) - there).abs() < 0.6
 }
@@ -101,7 +101,7 @@ test "what gives the field the keyboard names a field that is there" {
     let (w, shell) = (ui.Scene.new<Msg>(1024.0, 768.0), ui.FakeShell {})
     let _ = w.step_with(State.new(), mut shell, ui.OutlineText {}, draw)
     let at = w.rect_of(draft_id()) ?? ui.Rect.zero()
-    assert at.w > 300.0 && at.y > 700.0
+    assert at.w > 300.0 && at.y > 640.0
 }
 
 /// The top left corner of the menu that is open.
@@ -113,7 +113,7 @@ priv fn menu_at(d: kit.testing.Desk<Window, Msg>) -> (f32, f32) {
 priv fn near(a: f32, b: f32) -> bool { (a - b).abs() <= 8.0 }
 
 test "a right click opens the menu of a message, of its photo and of a chat at the pointer" {
-    for (x, y) in [(420.0f32, 605.0f32), (850.0, 350.0), (150.0, 400.0)] {
+    for (x, y) in [(420.0f32, 530.0f32), (850.0, 250.0), (150.0, 400.0)] {
         let d = kit.testing.Desk.open(1024.0, 768.0, Window { s: State.new() })
         d.right_click_at(x, y)
         d.frames(3)
@@ -144,4 +144,55 @@ test "a choice from a menu does what it says, and calling opens an alert" {
     assert [c.pinned for c in d.page.s.chats] != pinned
     d.click("FaceTime")
     assert d.page.s.told.is_open()
+}
+
+priv fn window() -> kit.testing.Desk<Window, Msg> { kit.testing.Desk.open(1024.0, 768.0, Window { s: State.new() }) }
+priv fn row_y(d: kit.testing.Desk<Window, Msg>, chat: u64) -> f32 { (d.page.s.list.rect(row_id(chat), d.scene.now_ns) ?? ui.Rect.zero()).y }
+
+test "a chat with a new message opens at the top of the others, which make room bit by bit" {
+    let d = window()
+    let first = row_y(d, 3)
+    d.say(.Types(7))
+    d.say(.Answers(7))
+    d.redraw()
+    assert row_y(d, 7) == first && row_y(d, 3) < first + 30.0
+    d.wait(80)
+    let mid = row_y(d, 3)
+    assert mid > first && mid < first + 60.0
+    d.wait(1000)
+    assert row_y(d, 7) == first && row_y(d, 3) == first + 60.0
+}
+
+test "a heading closes over its chats, and the arrow keys and typing work from the list" {
+    let d = window()
+    d.click("Pinned")
+    assert d.page.s.folded == ["pins"]
+    d.wait(600)
+    assert d.page.s.list.item(row_id(1)) is .None
+    d.click_at(150.0, 200.0)
+    let open = d.page.s.open
+    assert open >= 3
+    d.key(.Down)
+    assert d.page.s.open != open
+    d.kind("h")
+    assert d.page.s.chats[d.page.s.open].draft.shown() == "h"
+}
+
+test "what was typed flies to its bubble, and is in it once" {
+    let d = window()
+    d.page.s.chats[0].draft.reset("On my way")
+    d.redraw()
+    d.say(.Send)
+    let note = d.page.s.tail_of(0)
+    assert note.body.words() == "On my way" && d.page.s.flight is .Some(_)
+    d.redraw()
+    let content = ui.key("root").child("chrome").child("window").child("middle").child("content")
+    let words = content.child("flight").child("words").child("at")
+    let from = d.scene.rect_of(words) ?? ui.Rect.zero()
+    assert from.y > 600.0 && from.x < 420.0
+    d.wait(150)
+    let mid = d.scene.rect_of(words) ?? ui.Rect.zero()
+    assert mid.y < from.y && mid.right() > from.right()
+    d.wait(1500)
+    assert d.page.s.flight is .None && d.scene.rect_of(words) is .None
 }

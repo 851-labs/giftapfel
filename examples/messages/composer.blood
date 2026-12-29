@@ -1,0 +1,164 @@
+/// The composer: a glass panel with an editor that grows, a menu of what can be added, one of emoji, and a round button
+/// that sends.
+namespace messages
+
+/// The panel at rest, and the most it grows to.
+priv const REST: f32 = 104.0
+priv const MOST: f32 = 212.0
+priv const TEXT_X: f32 = 16.0
+priv const TEXT_Y: f32 = 14.0
+/// Everything in the panel that is not the editor.
+priv const AROUND: f32 = 64.0
+priv const CORNER: f32 = 24.0
+/// The controls keep this far from the panel's sides, and their row this far from its lower edge.
+priv const EDGE: f32 = 12.0
+priv const FOOT: f32 = 11.0
+priv const BUTTON: f32 = 26.0
+priv const SEND: f32 = 30.0
+/// The line with the message that is answered.
+priv const ANSWERED: f32 = 24.0
+
+/// Below the composer, and between it and the end of the chat.
+const UNDER: f32 = 20.0
+const CLEAR: f32 = 6.0
+/// How far under the composer the chat goes until it is gone.
+priv const GONE: f32 = 62.0
+/// The widest that messages and the composer get.
+priv const COLUMN: f32 = 736.0
+
+/// Where the composer is in a chat, now and once it has the height of its text. The messages have the same column.
+struct Panel { x: f32, w: f32, y: f32, h: f32, to: f32, above: f32, flow: ui.TextFlow }
+
+fn draft_id() -> ui.Id {
+    let content = ui.key("root").child("chrome").child("window").child("middle").child("content")
+    content.child("composer").child("at").child("panel").child("on").child("all").child("edit").child("area").child("text")
+}
+priv fn has_words(c: Chat) -> bool { !c.draft.shown().trim().is_empty() }
+
+priv fn look(c: Chat, p: kit.Palette) -> ui.AreaLook {
+    ui.AreaLook {
+        font: p.font(.Body), line_h: p.line(.Body), color: p.ink(1.0), caret: p.accent, bar: p.ink(0.4)
+        selection: p.text_selection, behind: p.text_selection_quiet, front: p.key, label: "Message", hint: hint(c)
+    }
+}
+priv fn hint(c: Chat) -> str { if c.sms { "Text Message" } else { "iMessage" } }
+
+fn State.panel(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) -> Panel {
+    let c = s.chats[s.open]
+    let wide = std.num.max(120.0, std.num.min(COLUMN, w - UNDER * 2.0))
+    let flow = c.draft.flow(look(c, p), wide - TEXT_X * 2.0, mut v)
+    let answers = if s.answering is .Some(_) { ANSWERED } else { 0.0 }
+    let to = std.num.clamp(flow.height() + AROUND, REST, MOST) + answers
+    let h = v.spring("composer height", to, p.moves(kit.GROW), wide)
+    let above = v.spring("composer above", answers, p.moves(kit.GROW))
+    Panel { x: ((w - wide) / 2.0).floor(), w: wide, y: v.height() - UNDER - h, h, to: to - answers, above, flow: move flow }
+}
+
+fn State.draw_composer(s: State, mut v: ui.View<Msg>, a: Panel, p: kit.Palette) {
+    let c = s.chats[s.open]
+    let view_h = a.to - AROUND
+    let from = Launch {
+        x: a.x + TEXT_X, y: a.y + TEXT_Y + a.above, w: a.w - TEXT_X * 2.0, scroll: c.draft.offset(a.flow, view_h), room: a.h - AROUND - a.above
+    }
+    if s.typed != .Some(from) { v.tell(.Typed(from)) }
+    let empty = c.draft.shown().is_empty()
+    let hinted = ui.clamp01(v.spring("composer hint", if empty { 1.0 } else { 0.0 }, p.moves(motion.SETTLE)))
+    kit.place(mut v, "composer", ui.Rect.new(a.x, a.y, a.w, a.h)) { mut v =>
+        v.on_input { move e => match e.kind { .Down { .. } => .Send(.Write), .Wheel { .. } => .Take, _ => .Pass } }
+        v.skip_tab()
+        v.glass_box("panel", p.glass(p.corner(CORNER)), ui.Box { w: .Fixed(a.w), h: .Fixed(a.h) }) { mut v =>
+            v.stack("all", ui.Box { h: .Fill }) { mut v =>
+                // The hint goes at once, as text takes its place, and fades back in.
+                if empty {
+                    let at = ui.Rect.new(TEXT_X, TEXT_Y + a.above, a.w - TEXT_X * 2.0, p.line(.Body))
+                    kit.place_text(mut v, "hint", hint(c), at, p.font(.Body), p.on_glass().secondary.scale_alpha(hinted))
+                }
+                if s.answering is .Some(id) && s.find(id) is .Some(i) { draw_answered(mut v, c.notes[i], a.w, p) }
+                s.draw_controls(mut v, a, p)
+                v.col("edit", ui.Box { h: .Fill, pad: ui.Insets { left: TEXT_X, top: TEXT_Y + a.above } }) { mut v =>
+                    v.scope("area", Msg.Draft) { mut v => c.draft.draw("text", a.flow, look(c, p), from.room, view_h, mut v) }
+                }
+            }
+        }
+    }
+}
+
+/// Whom and what the message answers, with a button to let that be.
+priv fn draw_answered(mut v: ui.View<Msg>, n: Note, w: f32, p: kit.Palette) {
+    let quiet = p.on_glass().secondary
+    let pad = ui.Insets { left: TEXT_X, right: EDGE, top: TEXT_Y - kit.SPACE_XS }
+    let look = v.style(ui.Style { fade_enter: true, fade_exit: true })
+    v.row("answered", ui.Box { h: .Hug, gap: kit.SPACE_XS, align: .Center, pad, style: look }) { mut v =>
+        v.system_symbol("arrow", "arrowshape.turn.up.left", 16.0, 11.0, 0u8, .Color { color: quiet })
+        let font = p.font(.Subheadline)
+        let words = kit.shorten(mut v, "${first_name(n.from)}: ${n.body.words()}", font, w - TEXT_X - EDGE - 48.0, .End)
+        v.text_box("words", words, .Fill, .Fixed(p.line(.Subheadline)), v.style(ui.Style { font, color: .Some(quiet) }))
+        kit.icon_button(mut v, "stop", "Don’t Reply", .Xmark, kit.IconButton { side: 18.0, size: 9.0 }, p, .Answering(.None))
+    }
+}
+
+priv fn State.draw_controls(s: State, mut v: ui.View<Msg>, a: Panel, p: kit.Palette) {
+    let foot = ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: EDGE, right: EDGE, bottom: FOOT } }
+    v.col("controls", foot) { mut v =>
+        v.row("row", ui.Box { h: .Fixed(SEND), gap: kit.SPACE_S, align: .Center }) { mut v =>
+            s.opener(mut v, "plus", "Add", .Plus, .Plus, p)
+            s.opener(mut v, "emoji", "Emoji", .Custom { name: "face.smiling", width: 16.0 }, .Emoji, p)
+            v.stack("space", ui.Box { h: .Fill }) { mut _v => }
+            draw_send(mut v, has_words(s.chats[s.open]), p)
+        }
+    }
+}
+
+/// How the quiet controls look on the glass.
+priv fn plate(p: kit.Palette, dark: f32, light: f32) -> ui.Color { p.ink(ui.clamp01(p.m.fill * if p.dark { dark } else { light })) }
+
+priv fn State.opener(s: State, mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, who: Owner, p: kit.Palette) {
+    let id = kit.anchor(v, key)
+    // It stays down as long as its menu is open.
+    let down = plate(p, 0.23, 0.154)
+    let rest = kit.Quiet { rest: p.on_glass().secondary, full: p.ink(1.0), off: p.tertiary, hover: plate(p, 0.13, 0.071), down, m: p.m }
+    let q = if s.menu.is_open_at(id) { kit.Quiet { rest: rest.full, fill: down, hover: down, ..rest } } else { rest }
+    kit.quiet(mut v, key, BUTTON, BUTTON, q) { mut v, mark =>
+        kit.quiet_press(mut v, label, true, .Open(who, .Toggle(id)))
+        v.keep_focus()
+        kit.place(mut v, "icon", ui.Rect.new(3.0, 3.0, 20.0, 20.0)) { mut v =>
+            v.system_symbol_styled("s", symbol.name(), 20.0, 14.0, 0u8, .StyleInk, mark)
+        }
+    }
+}
+
+priv fn draw_send(mut v: ui.View<Msg>, on: bool, p: kit.Palette) {
+    let lit = ui.clamp01(v.spring("lit", if on { 1.0 } else { 0.0 }, p.moves(motion.SNAP)))
+    let fill = ui.Color.mix_srgb(plate(p, 0.065, 0.034), p.accent, lit)
+    let mark = ui.Color.mix_srgb(p.on_glass().secondary, ui.Color.from_rgb(0xFFFFFF, 1.0), lit)
+    let look = ui.Style {
+        corners: .Circle, clip_children: true, bg: .Some(fill), focus_for: v.scope_id().child("send")
+        pressed_bg: .Some(if on { ui.Color.over_srgb(fill, p.full, 0.15) } else { fill })
+    }
+    v.stack("send", ui.Box { w: .Fixed(SEND), h: .Fixed(SEND), style: v.style(look) }) { mut v =>
+        if on { v.on_click(.Send) }
+        v.describe_role(.Button)
+        v.describe_name("Send")
+        v.describe(if on { 0u8 } else { ui.DISABLED }, "")
+        v.keep_focus()
+        kit.place(mut v, "arrow", ui.Rect.new(5.0, 5.0, 20.0, 20.0)) { mut v =>
+            v.system_symbol("s", kit.Symbol.ArrowUp.name(), 20.0, 13.0, 0u8, .Color { color: mark })
+        }
+    }
+}
+
+/// What of the chat is under the composer fades into the page, so nothing of it comes out below.
+fn draw_end(mut v: ui.View<Msg>, a: Panel, w: f32, p: kit.Palette) {
+    kit.place(mut v, "end", ui.Rect.new(0.0, a.y, w, a.h + UNDER)) { mut v =>
+        // What can't be seen can't be pressed.
+        v.on_input { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }
+        v.skip_tab()
+        v.keep_focus()
+        v.decorative()
+        v.col("fade", ui.Box { h: .Fill }) { mut v =>
+            let ramp = ui.Gradient { from: p.content.with_alpha(0.0), to: p.content, vertical: true }
+            v.rect("ramp", ui.Box { h: .Fixed(GONE), style: v.style(ui.Style { gradient: .Some(ramp) }) })
+            v.rect("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) })
+        }
+    }
+}

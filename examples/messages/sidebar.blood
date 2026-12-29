@@ -1,0 +1,120 @@
+/// The chats: pinned ones, the others from the newest, and what is looked for in one list.
+namespace messages
+
+priv const SEARCH_H: f32 = 36.0
+/// The first row is below the search field.
+const LIST_TOP: f32 = giftapfel.BAR + SEARCH_H + kit.SPACE_S
+priv const CHAT: str = "chat:"
+priv const PINS: str = "pins"
+priv const RECENT: str = "recent"
+/// A name and two lines of the last message.
+priv const ROW_H: f32 = 60.0
+priv const FACE: f32 = 36.0
+
+/// The chats that show for what is looked for, pinned ones and others, the newest first.
+fn State.found(s: State, pinned: bool) -> Vec<u64> {
+    let want = std.text.lower(s.search)
+    let all: Vec<u64> = []
+    for i in 0..s.chats.len() {
+        let c = s.chats[i]
+        // What is looked for shows as one list.
+        if want.is_empty() && c.pinned != pinned || !want.is_empty() && pinned { continue }
+        if s.unread_only && !c.unread { continue }
+        if !want.is_empty() && !std.text.lower(c.name).contains(want) && !std.text.lower(c.preview()).contains(want) { continue }
+        // Pinned ones keep their places.
+        all.push(i)
+        let at = all.len() - 1
+        while !pinned && at > 0 && s.chats[all[at - 1]].last() < c.last() {
+            all[at] = all[at - 1]
+            all[at - 1] = i
+            at -= 1
+        }
+    }
+    all
+}
+
+/// The chat that a row of the list is for.
+fn chat_of(row: str) -> Option<u64> {
+    if !row.starts_with(CHAT) { return .None }
+    .Some(std.num.parse_u64(row[CHAT.len()..]) ?? return .None)
+}
+fn row_id(i: u64) -> str { "$CHAT$i" }
+
+priv fn State.rows_in(s: State, mut rows: Vec<kit.navigation.Item>, heading: str, title: str, chats: Vec<u64>) {
+    if chats.is_empty() { return }
+    let is_open = !s.folded.contains(heading)
+    rows.push(kit.navigation.Item { expanded: .Some(is_open), ..kit.navigation.Item.heading(heading, title) })
+    if is_open { for i in chats { rows.push(kit.navigation.Item { parent: .Some(heading.clone()), ..s.chats[i].row(i) }) } }
+}
+priv fn Chat.row(c: Chat, i: u64) -> kit.navigation.Item {
+    let state = if c.unread { ", unread" } else { "" }
+    kit.navigation.Item {
+        height: ROW_H, subtitle: c.preview(), detail: row_words(c.last()), accessibility_label: "${c.name}, ${row_words(c.last())}$state"
+        indicator: if c.unread { .Dot(.Accent) } else { .None }, trailing_symbol: if c.quiet { .Custom { name: "bell.slash.fill", width: 12.0 } } else { .None }
+        ..kit.navigation.Item.new(row_id(i), c.name, .None)
+    }
+}
+/// Shows the chats as they are now.
+fn State.show_list(mut s: State, now: u64) {
+    let rows: Vec<kit.navigation.Item> = []
+    if s.search.is_empty() {
+        s.rows_in(mut rows, PINS, "Pinned", s.found(true))
+        s.rows_in(mut rows, RECENT, "Recent", s.found(false))
+    } else { for i in s.found(false) { rows.push(s.chats[i].row(i)) } }
+    s.list.apply(move rows, .Some(row_id(s.open)), .None, now)
+}
+
+fn State.draw_sidebar(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let h = v.height()
+    if s.list.items().is_empty() {
+        let none = if s.search.is_empty() { kit.EmptyState { symbol: .Custom { name: "message", width: 20.0 }, title: "No Unread Messages" } } else {
+            kit.EmptyState { symbol: .Magnifyingglass, title: "No Results" }
+        }
+        kit.place(mut v, "room", ui.Rect.new(0.0, LIST_TOP, w, std.num.max(1.0, h - LIST_TOP))) { mut v =>
+            kit.empty_state(mut v, "none", none, p, .None, .None)
+        }
+    } else {
+        v.scope("list", { (move m: kit.navigation.Msg) -> Msg => .List(move m) }) { mut v =>
+            s.list.draw_own(p, mut v, w, h, .None) { mut v, f => s.draw_row(mut v, f, p) }
+        }
+        kit.scroll.over_pane(mut v, "edge", LIST_TOP, s.list.above(v.now_ns), p, false)
+    }
+    kit.place_at(mut v, "search", kit.SPACE_M, giftapfel.BAR) { mut v =>
+        kit.toolbar_search(mut v, "find", s.search, kit.Search { w: w - kit.SPACE_M * 2.0 }, SEARCH_H, p) { move t => .Search(move t) }
+    }
+}
+
+/// A face, the name with the time, and two lines of the last message.
+priv fn State.draw_row(s: State, mut v: ui.View<kit.navigation.Msg>, f: kit.navigation.Face, p: kit.Palette) -> bool {
+    let .Some(i) = chat_of(f.item.id) else { return false }
+    let c = s.chats[i]
+    let quiet = f.ink(p, p.secondary)
+    let from = f.pad + kit.SPACE_S
+    let x = from + FACE + kit.SPACE_S
+    let end = f.w - f.pad - kit.SPACE_S
+    let (body, small) = (p.line(.Body), p.line(.Subheadline))
+    let (bold, plain) = (p.weight(.Body, ui.FACE_SEMIBOLD), p.font(.Subheadline))
+    // The end of the lines is for the signs under the time.
+    let words = end - x - kit.SPACE_L
+    let flow = v.text_flow(f.item.subtitle, plain, small, words)
+    let count = std.num.min(flow.lines.len(), 2)
+    let y = ((f.h - body - small * std.num.max(count, if c.quiet { 2 } else { 1 }).to_f32()) / 2.0).floor()
+
+    let time = v.measure_text(f.item.detail, plain).ceil()
+    kit.place_text(mut v, "time", f.item.detail, ui.Rect.new(end - time, y + body - small, time + 1.0, small), plain, quiet)
+    let room = end - x - time - kit.SPACE_S
+    kit.place_text(mut v, "name", kit.shorten(mut v, c.name, bold, room, .End), ui.Rect.new(x, y, room + 2.0, body), bold, f.ink(p, p.label))
+    for k in 0..count {
+        let line = flow.lines[k]
+        let text = f.item.subtitle[line.start..(if k == 1 { f.item.subtitle.len() } else { line.end })].clone()
+        let r = ui.Rect.new(x, y + body + k.to_f32() * small, words + 2.0, small)
+        kit.place_text(mut v, "line $k", kit.shorten(mut v, text, plain, words, .End), r, plain, quiet)
+    }
+    face(mut v, "face", c.face(), from, (f.h - FACE) / 2.0, FACE)
+    if c.unread { sign(mut v, "unread", ui.Rect.new(end - small, y + body, small, small), .CircleFill, 8.0, f.ink(p, p.accent)) }
+    if c.quiet { sign(mut v, "quiet", ui.Rect.new(end - small, y + body + small, small, small), f.item.trailing_symbol, 9.0, quiet) }
+    true
+}
+priv fn sign<M>(mut v: ui.View<M>, key: str, r: ui.Rect, symbol: kit.Symbol, size: f32, ink: ui.Color) {
+    kit.place(mut v, key, r) { mut v => v.system_symbol("s", symbol.name(), r.h, size, 0u8, .Color { color: ink }) }
+}

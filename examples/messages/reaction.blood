@@ -1,0 +1,36 @@
+/// The reaction on a bubble's upper corner: a small thought with a face in it.
+namespace messages
+
+priv const SIDE: f32 = 28.0
+priv const OUT: f32 = 12.0
+
+/// Draws the reaction of `n`, whose bubble is at `r`. It springs out of the corner, and back into it.
+fn draw_tap(mut v: ui.View<Msg>, n: Note, r: ui.Rect, p: kit.Palette) {
+    let grown = v.spring("tap ${n.id}", if n.tap is .Some(_) { 1.0 } else { 0.0 }, p.moves(kit.SWAP))
+    if grown < 0.01 { return }
+    let mine = n.from == ME
+    let out: f32 = if mine { -1.0 } else { 1.0 }
+    let (cx, cy) = (if mine { r.x - OUT + SIDE / 2.0 } else { r.right() + OUT - SIDE / 2.0 }, r.y - TAP_OVER + SIDE / 2.0)
+    let fill = Fill.Gray.at(0.0, 1.0, p.dark)
+    // It grows from its smallest circle, which points at the bubble.
+    let from = ui.canvas.Pt.new(cx + 14.4 * out, cy + 19.0)
+    let spots: [(f32, f32, f32); 3] = [(0.0, 0.0, SIDE / 2.0), (9.4 * out, 12.7, 3.9), (14.4 * out, 19.0, 2.0)]
+    let look = ui.Style { blocks_input: false, opacity: ui.clamp01(grown * 2.0) }
+    // It reaches over the top of its row, where only paint can go.
+    v.stack("tap", ui.Box { h: .Fill, style: v.style(look) }) { mut v =>
+        // The page shows as a thin line between the thought and the bubble.
+        for (more, ink) in [(1.0f32, p.content), (0.0, fill)] {
+            for (x, y, half) in spots {
+                let spot = grown_from(from, cx + x, cy + y, half + more, grown)
+                let _ = v.paint_rect(ui.PaintRect { at: spot, fill: ink, radius: spot.w / 2.0 })
+            }
+        }
+        let font = ui.Font.aligned(std.num.max(1.0, 13.0 * grown), ui.FACE_REGULAR, .Center)
+        let _ = v.paint_text(n.last_tap.face(), ui.PaintText { at: grown_from(from, cx, cy, 14.0, grown), color: ui.Color.from_rgb(0xFFFFFF, 1.0), font })
+    }
+    v.decorative()
+}
+/// The box of a circle around (`x`, `y`) that is `t` of the way out of the point `from`.
+priv fn grown_from(from: ui.canvas.Pt, x: f32, y: f32, half: f32, t: f32) -> ui.Rect {
+    ui.Rect.new(from.x + (x - from.x - half) * t, from.y + (y - from.y - half) * t, half * 2.0 * t, half * 2.0 * t)
+}

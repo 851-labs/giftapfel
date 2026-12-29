@@ -2,7 +2,7 @@
 namespace messages
 
 /// Whose menu it is: that of a chat in the sidebar, of a message, or of a button.
-@derive(Copy, Eq) enum Owner { Chat(u64), Note(u64), New, Filter, Plus, Emoji, Translate }
+@derive(Copy, Eq) enum Owner { Chat(u64), Note(u64), New, Filter, Plus, Emoji }
 
 fn State.items(s: State) -> ui.Menu<Msg> {
     match s.menu_of {
@@ -12,17 +12,17 @@ fn State.items(s: State) -> ui.Menu<Msg> {
         .Filter => choice_menu([("All Messages", .OnlyUnread(false)), ("Unread Messages", .OnlyUnread(true))], if s.unread_only { 1 } else { 0 })
         .Plus => plus_menu()
         .Emoji => emoji_menu()
-        .Translate => choice_menu([("Off", .Translated(false)), ("On", .Translated(true))], if s.chats[s.open].translated { 1 } else { 0 })
     }
 }
 
 /// At the end of the window's root.
-fn draw_menus(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
+fn State.draw_menus(s: State, mut v: ui.View<Msg>, p: kit.Palette) {
     let (name, min_w): (str, f32) = match s.menu_of {
         .Chat(i) => (s.chats[i].name.clone(), 120.0), .Note(_) => ("Message", 120.0), .New => ("New Message", 120.0), .Filter => ("Filter", 120.0)
-        .Plus => ("Add", 120.0), .Emoji => ("Emoji", 44.0), .Translate => ("Automatically Translate", 60.0)
+        .Plus => ("Add", 120.0), .Emoji => ("Emoji", 44.0)
     }
-    kit.drawn_menu(mut v, "menu", s.menu, s.items().nodes(), kit.DrawnMenu { name, min_w, top: 0.0 }, p) { m => .Menu(m) }
+    let menu = s.items()
+    kit.drawn_menu(mut v, "menu", s.menu, menu.nodes(), kit.DrawnMenu { name, min_w, top: 0.0 }, p) { m => .Menu(m) }
 }
 
 /// A right click on the node just closed opens the menu of `who` at the pointer. The point is one of the window, so the

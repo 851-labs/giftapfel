@@ -1,0 +1,66 @@
+/// What stands on the toolbar: a button for a new message and one for the filter, who this chat is with, and a button to
+/// call. Over the details, buttons to close and to edit them.
+namespace messages
+
+priv const Y: f32 = (giftapfel.BAR - giftapfel.GLASS) / 2.0
+priv const HEAD: f32 = 24.0
+priv const EDIT_W: f32 = 52.0
+
+fn State.draw_toolbar(s: State, mut v: ui.View<Msg>, left: f32, right: f32, p: kit.Palette) {
+    let c = s.chats[s.open]
+    let (vw, side) = (v.width(), giftapfel.GLASS)
+    let filters = left >= giftapfel.LIGHTS + side * 2.0 + kit.SPACE_S * 2.0
+    let new_x = std.num.max(left - kit.SPACE_M - side, giftapfel.LIGHTS)
+    if filters {
+        opener(mut v, "filter", new_x - kit.SPACE_S - side, "Filter", .Custom { name: "line.3.horizontal.decrease", width: 17.0 }, .Filter)
+    }
+    opener(mut v, "new", new_x, "New Message", .SquareAndPencil, .New)
+    let call = vw - right - kit.SPACE_M - side
+    kit.place_at(mut v, "call", call, Y) { mut v =>
+        giftapfel.glass_button(mut v, "button", "FaceTime", .Custom { name: "video", width: 21.0 }, .Call)
+    }
+    if right > 200.0 {
+        kit.place_at(mut v, "close", vw - right + kit.SPACE_M, Y) { mut v =>
+            giftapfel.glass_button(mut v, "button", "Close", .Xmark, .Chrome(.ToggleInspector))
+        }
+        kit.place_at(mut v, "edit", vw - kit.SPACE_M - EDIT_W, Y) { mut v =>
+            kit.glass_button(mut v, "button", "Edit", kit.GlassButton { w: EDIT_W, h: side }, p, .Call)
+        }
+    }
+
+    // In the middle of the chat, unless a button is there.
+    let font = p.weight(.Body, ui.FACE_SEMIBOLD)
+    let from = std.num.max(left, new_x + side) + kit.SPACE_M
+    let to = call - kit.SPACE_M
+    let around = kit.SPACE_XS + HEAD + kit.SPACE_S + kit.SPACE_L + kit.SPACE_S
+    let name = kit.shorten(mut v, c.name, font, std.num.max(40.0, to - from - around), .End)
+    let words = v.measure_text(name, font).ceil()
+    let w = words + around
+    let x = std.num.clamp((left + (vw - left - right - w) / 2.0).round(), from, std.num.max(from, to - w))
+    kit.place_at(mut v, "who", x, Y) { mut v =>
+        giftapfel.glass_box(mut v, "glass", .Fixed(w), side) { mut v =>
+            let q = kit.Quiet { rest: p.label, ..p.quiet(true) }
+            kit.quiet(mut v, "on", w, side, q) { mut v, ink =>
+                kit.quiet_press(mut v, "${c.name}, details", true, .Chrome(.ToggleInspector))
+                v.keep_focus()
+                let top = (side - p.line(.Body)) / 2.0
+                kit.place_text(mut v, "name", name, ui.Rect.new(kit.SPACE_XS + HEAD + kit.SPACE_S, top, words + 2.0, p.line(.Body)), font, p.label)
+                face(mut v, "face", c.face(), (side - HEAD) / 2.0, (side - HEAD) / 2.0, HEAD)
+                kit.place(mut v, "more", ui.Rect.new(w - kit.SPACE_L - kit.SPACE_XS, (side - 16.0) / 2.0, 16.0, 16.0)) { mut v =>
+                    v.system_symbol_styled("s", kit.Symbol.ChevronRight.name(), 16.0, 9.0, ui.SYMBOL_SEMIBOLD, .StyleInk, ink)
+                    v.decorative()
+                }
+            }
+        }
+    }
+}
+
+/// A round glass button at `x` that opens the menu of `who`.
+priv fn opener(mut v: ui.View<Msg>, key: str, x: f32, label: str, symbol: kit.Symbol, who: Owner) {
+    kit.place_at(mut v, key, x, Y) { mut v =>
+        let msg = Msg.Open(who, .Toggle(giftapfel.glass_anchor(v, "button")))
+        giftapfel.glass_group(mut v, "button", label, [
+            giftapfel.GlassItem { symbol: symbol.clone(), label: label.clone(), menu: true, arrow: false, msg: move msg }
+        ])
+    }
+}

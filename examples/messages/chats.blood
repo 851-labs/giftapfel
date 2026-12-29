@@ -10,16 +10,16 @@ priv fn Pen.add(mut p: Pen, from: u64, at: i64, move body: Body) {
 }
 priv fn Pen.say(mut p: Pen, from: u64, at: i64, text: str) { p.add(from, at, .Text(text.clone())) }
 priv fn Pen.photo(mut p: Pen, from: u64, at: i64, name: str, w: f32, h: f32) { p.add(from, at, .Photo { name: name.clone(), w, h }) }
-priv fn Pen.tap(mut p: Pen, tap: Tap) { p.notes[p.notes.len() - 1].tap = .Some(tap) }
+priv fn Pen.tap(mut p: Pen, tap: Tap) { p.notes[p.notes.len() - 1].put_tap(.Some(tap)) }
 priv fn Pen.answers(mut p: Pen, back: u64) { let n = p.notes.len(); p.notes[n - 1].reply = .Some(p.notes[n - 1 - back].id) }
 priv fn Pen.sent(mut p: Pen, sent: Sent) { p.notes[p.notes.len() - 1].sent = sent }
 
 priv fn pen(chat: u64) -> Pen { Pen { next: chat * 1000 + 1 } }
 priv fn chat(who: u64, move p: Pen) -> Chat {
-    Chat { name: full_name(who), people: [who], notes: move p.notes, draft: ui.TextArea.of(""), scroll: kit.transcript.State.new() }
+    Chat { name: full_name(who), people: [who], notes: move p.notes, draft: ui.TextArea.of(""), scroll: messages.talk.State.new() }
 }
 priv fn group(who: u64, move people: Vec<u64>, move p: Pen) -> Chat {
-    Chat { name: full_name(who), people: move people, group: who, notes: move p.notes, draft: ui.TextArea.of(""), scroll: kit.transcript.State.new() }
+    Chat { name: full_name(who), people: move people, group: who, notes: move p.notes, draft: ui.TextArea.of(""), scroll: messages.talk.State.new() }
 }
 
 fn opening_chats() -> Vec<Chat> {

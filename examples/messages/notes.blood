@@ -27,11 +27,18 @@ struct Note {
     at: i64
     body: Body
     tap: Option<Tap> = .None
+    /// The one it has or had, which still shows as it goes.
+    last_tap: Tap = .Heart
     /// The note this one answers.
     reply: Option<u64> = .None
     sent: Sent = .Quiet
-    /// When it came into the open window, and 0 for what was there before.
+    /// When it was written in this window, and 0 for what was there before.
     born: u64 = 0
+}
+
+fn Note.put_tap(mut n: Note, tap: Option<Tap>) {
+    n.tap = tap
+    if tap is .Some(t) { n.last_tap = t }
 }
 
 /// Who writes now, since when, and the id that the answer will have.
@@ -54,7 +61,7 @@ struct Chat {
     translated: bool = false
     draft: ui.TextArea
     /// Where it is scrolled to. A chat that is opened again is where it was left.
-    scroll: kit.transcript.State
+    scroll: messages.talk.State
     dots: Option<Dots> = .None
     answers: u64 = 0
 }
