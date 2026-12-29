@@ -1,0 +1,69 @@
+/// The music. None of these people or records exist.
+namespace music
+
+/// A record as it is written down here. `design` and the three colors say what its cover looks like, see `art/covers.m`.
+priv struct Seed {
+    title: str, artist: str, genre: str, year: u32, design: u32, colors: [u32; 3], songs: str
+}
+
+priv const SEEDS: [Seed; 24] = [
+    Seed { title: "Paper Lanterns", artist: "Oda Lindqvist", genre: "Indie Pop", year: 2025, design: 0, colors: [0xF2542D, 0xF5DFBB, 0x0E9594]
+        songs: "Lantern Street|Eleven Umbrellas|The Tide Clerk|Soft Machinery|Marmalade Weather|A Room With No Clocks|Postcards to Myself|Hollow Bicycle|Slow Parade|Goodnight, Harbor" }
+    Seed { title: "Night Swim Club", artist: "Velvet Tundra", genre: "Electronic", year: 2026, design: 5, colors: [0x3A0CA3, 0xF72585, 0x4CC9F0]
+        songs: "Chlorine Moon|Lane Seven|Towel Weather|Deep End Etiquette|Lifeguard on the Radio|Neon Goggles|Underwater Telephone|Last One Out" }
+    Seed { title: "Gravel & Honey", artist: "The Tin Orchard", genre: "Americana", year: 2023, design: 10, colors: [0xE9C46A, 0x9C6644, 0x283618]
+        songs: "Gravel and Honey|Fencepost Choir|Two Dollar Sunrise|Mule Named Thursday|Porchlight Arithmetic|Rust Season|Creek Don’t Argue|The Long Way to Supper|Barn Swallow Waltz|Old Dog, New Moon|Almost Ohio" }
+    Seed { title: "Circles in Transit", artist: "Mio Farrow Trio", genre: "Jazz", year: 2024, design: 4, colors: [0xD62828, 0xF1E3C8, 0x1D3557]
+        songs: "Transfer at Nine|Circles in Transit|Blue Turnstile|Platform for Two|Conductor’s Nap|Ellipsis Avenue|Closing Doors" }
+    Seed { title: "Static Bloom", artist: "Kestrel Hours", genre: "Alternative", year: 2025, design: 8, colors: [0x5A189A, 0xFFB5A7, 0xFCD5CE]
+        songs: "Static Bloom|Petal Logic|Glasshouse Fever|Weeds in Stereo|Pollen Count|Root System|Seventeen Greens|Overgrown|Pressed Flower" }
+    Seed { title: "Low Orbit", artist: "Station Nine Choir", genre: "Ambient", year: 2022, design: 7, colors: [0x03071E, 0xE85D04, 0xFFBA08]
+        songs: "Launch Window|Low Orbit|Ninety Minutes a Day|Solar Laundry|Telemetry Lullaby|Dark Side Picnic|Re-entry" }
+    Seed { title: "BIG SOFT", artist: "Juno Pascal", genre: "Pop", year: 2026, design: 2, colors: [0xFF006E, 0xFFBE0B, 0xFFFFFF]
+        songs: "Big Soft|Velcro Heart|Say It in Glitter|Pillow Fort Politics|Bubble Wrap|Cheap Perfume, Good Idea|Karaoke Alibi|Sugar on the Dashboard|Double Text|Outro for the Shy" }
+    Seed { title: "Salt Ledger", artist: "Harbor & Finch", genre: "Folk", year: 2021, design: 3, colors: [0x014F86, 0xA9D6E5, 0xF8F4E3]
+        songs: "Salt Ledger|Nets at Morning|The Cartographer’s Daughter|Seven Knots|Lighthouse Rent|Driftwood Hymn|Foghorn Sonata|Gull Economy|Moored" }
+    Seed { title: "Parallel Lines Meet", artist: "Ada Quill", genre: "Classical", year: 2020, design: 1, colors: [0xF4F1DE, 0x3D405B, 0xE07A5F]
+        songs: "I. Two Rulers|II. A Slight Angle|III. Convergence|IV. The Vanishing Point|V. Beyond the Page" }
+    Seed { title: "Concrete Garden", artist: "Blok Sede", genre: "Hip-Hop", year: 2025, design: 9, colors: [0x111111, 0xD9ED92, 0x52B69A]
+        songs: "Tenth Floor Tomatoes|Concrete Garden|Elevator Pitch|Watering Can|Block Botany|Rooftop Taxes|Compost Flow|Sidewalk Seeds|Grandma’s Balcony|Harvest Day" }
+    Seed { title: "Halftone Summer", artist: "The Polaroid Thieves", genre: "Rock", year: 2024, design: 11, colors: [0xFFD166, 0xEF476F, 0x073B4C]
+        songs: "Halftone Summer|Overexposed|Drive-In Ghosts|Sunburned Atlas|Ice Cream Getaway|Motel Pool Philosophy|Shutter Speed|Three Chords and a Map|August Is a Verb" }
+    Seed { title: "Diagonal", artist: "Rue Cardinal", genre: "Electronic", year: 2023, design: 6, colors: [0x2B2D42, 0xEF233C, 0xEDF2F4]
+        songs: "Diagonal|Escalator Etude|Crosswalk Disco|Obtuse|Sharp Left|Hypotenuse|Forty-Five Degrees|Level Again" }
+    Seed { title: "Moss Cathedral", artist: "Fern Abbott", genre: "Folk", year: 2024, design: 10, colors: [0x95D5B2, 0x2D6A4F, 0x081C15]
+        songs: "Moss Cathedral|Lichen Letters|Rain Has Opinions|Stag at the Crossing|Mushroom Ring|Under Every Stone|Green Silence|Kindling" }
+    Seed { title: "Satellite Diner", artist: "Velvet Tundra", genre: "Electronic", year: 2024, design: 0, colors: [0x7209B7, 0xFFC8DD, 0xF72585]
+        songs: "Open All Orbit|Satellite Diner|Gravity Pancakes|Bottomless Coffee|Jukebox Eclipse|Milky Waitress|Check, Please|Parking Lot Aurora" }
+    Seed { title: "Tenderly, Machine", artist: "Coda Ishikawa", genre: "Electronic", year: 2026, design: 1, colors: [0x0B132B, 0x5BC0BE, 0xF2F4F3]
+        songs: "Boot Sequence|Tenderly, Machine|Warm Circuit|Error in A Minor|Copy of a Copy|The Patient Robot|Sleep Mode" }
+    Seed { title: "Red Kite, Blue Hour", artist: "Oda Lindqvist", genre: "Indie Pop", year: 2022, design: 6, colors: [0x1D3557, 0xE63946, 0xF1FAEE]
+        songs: "Red Kite|Blue Hour|String Theory for Beginners|Tail Wind|Hill With a View|Tangled Again|Let Out More Line|Down by Dinner" }
+    Seed { title: "Yesterday’s Tomatoes", artist: "Blok Sede", genre: "Hip-Hop", year: 2023, design: 4, colors: [0xF94144, 0xF9C74F, 0x277DA1]
+        songs: "Yesterday’s Tomatoes|Corner Store Sonnet|Paprika|Half Price Halo|Receipt|Loose Change Gospel|Closing Time Cousins|Bag It Up" }
+    Seed { title: "Small Hours, Large Moon", artist: "Isolde Marchetti", genre: "Jazz", year: 2021, design: 7, colors: [0x14213D, 0xE5E5E5, 0xFCA311]
+        songs: "Small Hours|Large Moon|Smoke Without Fire Escape|Waltz for the Night Baker|Velvet Rope|Second Set|Last Train Improvisation" }
+    Seed { title: "Wildflower Index", artist: "Kestrel Hours", genre: "Alternative", year: 2023, design: 8, colors: [0x006D77, 0xFFDDD2, 0xE29578]
+        songs: "Aster|Bluebell Alarm|Clover Leaf Loop|Daisy, Daisy, Diesel|Evening Primrose|Foxglove Compartment|Goldenrod|Hyssop" }
+    Seed { title: "Loud Quiet Loud", artist: "The Polaroid Thieves", genre: "Rock", year: 2022, design: 9, colors: [0xE63946, 0xFFFFFF, 0x1D1D1D]
+        songs: "Loud|Quiet|Loud Again|Feedback Loop Romance|Amp on Fire|Whisper Campaign|Earplugs|Encore Politics" }
+    Seed { title: "Aurora Department", artist: "Station Nine Choir", genre: "Ambient", year: 2025, design: 5, colors: [0x003049, 0x2EC4B6, 0xCBF3F0]
+        songs: "Aurora Department|Form 12-B|Waiting Room Snowfall|Hold Music for Angels|Polar Paperwork|Approved" }
+    Seed { title: "Undertow Etiquette", artist: "Harbor & Finch", genre: "Folk", year: 2024, design: 3, colors: [0xFB8500, 0xFFB703, 0x023047]
+        songs: "Undertow Etiquette|Mind the Waves|Sandbar Sermon|Copper Tide|Message in a Thermos|High Water Marks|Dry Land Blues" }
+    Seed { title: "Encore, Encore", artist: "Juno Pascal", genre: "Pop", year: 2024, design: 11, colors: [0x8338EC, 0x3A86FF, 0xFFBE0B]
+        songs: "Encore, Encore|Mirrorball Math|Front Row Feelings|Confetti in My Coat|Backstage Weather|One More Chorus|Stage Left|Taxi After Midnight" }
+    Seed { title: "First Light Studies", artist: "Ada Quill", genre: "Classical", year: 2023, design: 2, colors: [0xF6BD60, 0xF7EDE2, 0xF28482]
+        songs: "Study No. 1 in Grey|Study No. 2 in Rose|Study No. 3 in Gold|Study No. 4 in Blue|Study No. 5 in Full Sun" }
+]
+
+/// A name, what is under it, which songs it has and its cover: design and colors.
+priv const LISTS: [(str, str, u64, u32, [u32; 3]); 7] = [
+    ("Sunday, Slowly", "Coffee first. Everything else can wait.", 3, 20, [0xF4A261, 0xE76F51, 0xFFF1E6])
+    ("Deep Focus Cabin", "No words, few drums, one window.", 5, 21, [0x264653, 0x2A9D8F, 0xE9F5F2])
+    ("Kitchen Disco", "For stirring and spinning.", 7, 22, [0xFF006E, 0x8338EC, 0xFFFFFF])
+    ("Rain on the Skylight", "Grey outside, gold inside.", 11, 23, [0x4A5759, 0xB0C4B1, 0xF7E1D7])
+    ("Long Drive North", "Four hours and one gas station.", 13, 20, [0x023E8A, 0x48CAE4, 0xFFFFFF])
+    ("Running, Badly", "Tempo to be ashamed to.", 17, 21, [0xD00000, 0xFFBA08, 0xFFFFFF])
+    ("Songs for Cassettes", "Side A only.", 19, 22, [0x606C38, 0xDDA15E, 0xFEFAE0])
+]

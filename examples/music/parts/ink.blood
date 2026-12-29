@@ -1,0 +1,66 @@
+/// The colors and the words of the window.
+namespace music
+
+/// How far a page's content is from both of its edges.
+const MARGIN: f32 = 40.0
+/// What the floating player covers of a page, with the room around it.
+const UNDER_PLAYER: f32 = 96.0
+
+/// The Mac's colors with the red of the app, which is not the accent of the Mac.
+fn palette(mut v: ui.View<Msg>) -> kit.Palette {
+    let p = giftapfel.palette(mut v)
+    kit.Palette { accent: ui.Color.from_rgb(if p.dark { 0xFF4E6B } else { 0xFA233B }, 1.0), on_accent: ui.Color.from_rgb(0xFFFFFF, 1.0), ..p }
+}
+/// Every other row of a list of songs, a row under the pointer, and a chosen one.
+fn stripe(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.045 } else { 0.034 }) }
+fn hover(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.10 } else { 0.075 }) }
+fn chosen(p: kit.Palette) -> ui.Color { p.ink(if p.dark { 0.17 } else { 0.13 }) }
+
+fn regular(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_REGULAR) }
+fn semibold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_SEMIBOLD) }
+fn bold(size: f32) -> ui.Font { ui.Font.sized(size, ui.FACE_BOLD) }
+
+/// One line of words in `w` points, with an ellipsis if they don't fit.
+fn line(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color, w: f32) {
+    let words = kit.shorten(mut v, text, font, w, .End)
+    v.text_box(key, words, .Fixed(w), .Hug, v.style(ui.Style { font, color: .Some(color) }))
+}
+/// The same, at the right end or in the middle of `w`.
+fn line_at(mut v: ui.View<Msg>, key: str, text: str, font: ui.Font, color: ui.Color, w: f32, align: ui.TextAlign) {
+    let words = kit.shorten(mut v, text, font, w, .End)
+    v.text_box(key, words, .Fixed(w), .Hug, v.style(ui.Style { font, color: .Some(color), text_align: .Some(align) }))
+}
+
+/// A symbol that isn't pressed.
+fn symbol(mut v: ui.View<Msg>, key: str, name: str, box: f32, size: f32, weight: u8, color: ui.Color) {
+    v.system_symbol_styled(key, name, box, size, weight, .StyleInk, v.style(ui.Style { color: .Some(color) }))
+    v.decorative()
+}
+
+/// An SF Symbol by its name.
+fn sf(name: str) -> kit.Symbol { .Custom { name: name.clone(), width: 18.0 } }
+
+/// How a button with one symbol looks.
+@derive(Copy) struct Tap { h: f32 = 28.0, size: f32 = 15.0, ink: ui.Color, menu: bool = false }
+
+/// A round button with one symbol. Its ground shows under the pointer.
+fn tap(mut v: ui.View<Msg>, key: str, label: str, name: str, t: Tap, move msg: Msg) {
+    let p = kit.Palette { label: t.ink, secondary: t.ink, ..palette(mut v) }
+    kit.icon_button(mut v, key, label, sf(name), kit.IconButton { role: .Ghost, side: t.h, size: t.size, menu: t.menu }, p, move msg)
+}
+/// Three dots that open the menu of `from`.
+fn dots(mut v: ui.View<Msg>, key: str, t: Tap, from: Source) {
+    let id = kit.anchor(v, key)
+    tap(mut v, key, "More", "ellipsis", Tap { menu: true, ..t }, .Open(.Songs(from), .Toggle(id)))
+}
+
+/// A small button of glass on a picture.
+fn on_picture(mut v: ui.View<Msg>, key: str, move a: kit.ToolbarAction, p: kit.Palette, msg: Msg) {
+    let name = a.name.clone()
+    kit.toolbar_group(mut v, key, name, [move a], kit.ToolbarGroup { w: 30.0, h: 30.0 }, p) { _ => msg.clone() }
+}
+
+/// A button in the app's red with a symbol and a word, for Play and Shuffle.
+fn push(mut v: ui.View<Msg>, key: str, label: str, name: str, w: f32, p: kit.Palette, move msg: Msg) {
+    kit.button(mut v, key, label, kit.Button { role: .Primary, symbol: sf(name), w, h: 32.0 }, p, move msg)
+}

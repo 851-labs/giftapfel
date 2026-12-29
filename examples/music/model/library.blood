@@ -1,0 +1,105 @@
+/// The library: albums, songs, artists and playlists, by their places in it.
+namespace music
+
+pub struct Song { pub title: str, pub album: u64, pub number: u64, pub seconds: u32, pub plays: u32 }
+pub struct Album {
+    pub title: str, pub artist: str, pub genre: str, pub year: u32
+    /// The name of the picture of its cover, and its colors.
+    pub cover: str, pub colors: [u32; 3]
+    pub first: u64, pub count: u64
+}
+pub struct Playlist { pub title: str, pub about: str, pub cover: str, pub colors: [u32; 3], pub songs: Vec<u64> }
+
+pub struct Library { pub albums: Vec<Album>, pub songs: Vec<Song>, pub lists: Vec<Playlist>, pub artists: Vec<str> }
+
+/// Numbers that look like chance and are the same every time.
+pub fn mix(n: u64) -> u64 { std.hash.mix64(n ^ 0x9E37_79B9) }
+
+/// The name under which `art/covers.m` paints a cover: its design, colors and words.
+priv fn cover_name(design: u32, c: [u32; 3], seed: u64, title: str, artist: str) -> str {
+    "cover|${design}|${c[0]}|${c[1]}|${c[2]}|${seed}|${title}|${artist}"
+}
+
+/// The picture of an artist, in the colors of an album: how many people are on it stands in the title's place.
+pub fn portrait_name(artist: str, c: [u32; 3], seed: u64) -> str {
+    let band = ["The ", "Trio", "Choir", "Hours", "Tundra"].any({ w => artist.contains(w) })
+    let people: u32 = if artist.contains(" & ") { 2 } else if band { 3 } else { 1 }
+    "cover|30|${c[0]}|${c[1]}|${c[2]}|${seed}|${people}|${artist}"
+}
+
+pub fn Library.made_up() -> Library {
+    let l = Library { albums: [], songs: [], lists: [], artists: [] }
+    for i in 0..SEEDS.len {
+        let s: view Seed = SEEDS[i]
+        let first = l.songs.len()
+        for title in s.songs.split("|") {
+            let n = l.songs.len()
+            let long = if s.genre == "Classical" || s.genre == "Ambient" { 250 } else { 148 }
+            let seconds = (long + mix(n) % 125).to_u32()
+            l.songs.push(Song { title: title.clone(), album: i, number: n - first + 1, seconds, plays: (mix(n + 900) % 97).to_u32() })
+        }
+        l.albums.push(Album {
+            title: s.title.clone(), artist: s.artist.clone(), genre: s.genre.clone(), year: s.year
+            cover: cover_name(s.design, s.colors, i, s.title, s.artist), colors: s.colors, first, count: l.songs.len() - first
+        })
+        if !l.artists.any({ a => a == s.artist }) { l.artists.push(s.artist.clone()) }
+    }
+    l.artists.sort_by { a, b => sort_key(a).cmp(sort_key(b)) }
+    for i in 0..LISTS.len {
+        let (title, about, seed, design, colors) = LISTS[i]
+        let songs: Vec<u64> = []
+        for k in 0..(12 + mix(seed) % 9) {
+            let n = mix(seed * 1000 + k) % l.songs.len()
+            if !songs.contains(n) { songs.push(n) }
+        }
+        l.lists.push(Playlist { title: title.clone(), about: about.clone(), cover: cover_name(design, colors, i, title, ""), colors, songs: move songs })
+    }
+    l
+}
+
+pub fn Library.album_of(l: Library, song: u64) -> view Album { l.albums[l.songs[song].album] }
+
+/// The songs of an album, in order.
+pub fn Library.album_songs(l: Library, album: u64) -> Vec<u64> {
+    let a = l.albums[album]
+    [n for n in a.first..a.first + a.count]
+}
+pub fn Library.seconds_of(l: Library, songs: [u64]) -> u64 {
+    let all: u64 = 0
+    for n in songs { all += l.songs[n].seconds.to_u64() }
+    all
+}
+
+/// How a name is sorted: without "The", and in small letters.
+pub fn sort_key(name: str) -> str {
+    let low = name.lower()
+    if low.starts_with("the ") { low[4..].clone() } else { low }
+}
+
+/// Whether what a person typed is in `text`.
+pub fn has_words(text: str, typed: str) -> bool { text.lower().contains(typed.trim().lower()) }
+
+test "Every album has songs, a cover of its own and an artist" {
+    let l = Library.made_up()
+    assert l.albums.len() == 24
+    let seen: u64 = 0
+    for a in l.albums {
+        assert a.first == seen && a.count >= 5
+        assert l.artists.any({ x => x == a.artist })
+        seen += a.count
+    }
+    assert seen == l.songs.len()
+    assert l.album_of(l.album_songs(3)[2]).title == l.albums[3].title
+}
+test "A playlist has no song twice" {
+    let l = Library.made_up()
+    for p in l.lists {
+        assert p.songs.len() >= 8
+        for i in 0..p.songs.len() { for j in 0..i { assert p.songs[i] != p.songs[j] } }
+    }
+}
+test "Names are sorted without The" {
+    assert sort_key("The Tin Orchard") == "tin orchard"
+    assert sort_key("Theodora") == "theodora"
+    assert has_words("Paper Lanterns", " lant")
+}

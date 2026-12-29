@@ -1,0 +1,281 @@
+/// What the window knows, what can happen, and what then changes.
+namespace music
+
+/// A page.
+@derive(Copy, Eq) pub enum Route {
+    Home, New, Radio, Recent, Artists, Albums, Songs, Lists, Search, Album(u64), List(u64), Artist(u64)
+}
+/// Where songs come from.
+@derive(Copy, Eq) pub enum Source { Album(u64), List(u64), Artist(u64), Table, Found, One(u64) }
+/// What a menu is about.
+@derive(Copy, Eq) pub enum Topic { Songs(Source), Sort }
+@derive(Copy, Eq) pub enum Side { Queue, Lyrics }
+@derive(Copy, Eq) pub enum Column { Title, Time, Artist, Album, Genre, Plays }
+@derive(Copy, Eq) pub enum AlbumSort { Title, Artist, Year }
+
+enum Msg {
+    Chrome(giftapfel.ChromeMsg)
+    Go(Route), Back, Ahead, Typed(str)
+    Play(Source, u64), Shuffled(Source), PlayOrPause, Next, Previous, Shuffle, Repeat, Jump(u64)
+    Add { from: Source, next: bool }, TakeOut(u64), ClearQueue
+    Drag(f32), Seek(f32), Volume(f32), Mute
+    Tick(u64), Side(Side), Full(bool), Words
+    Shelf(u64, ShelfMsg), Sort(Column), SortAlbums(AlbumSort), Pick(u64), Love(u64)
+    /// Opens the menu about something, and what then happens in it.
+    Open(Topic, kit.MenuMsg), Menu(kit.MenuMsg), Nothing
+}
+
+struct State {
+    library: Library
+    chrome: giftapfel.Chrome
+    player: Player = Player {}
+    /// Where what plays came from.
+    source: Source = .Album(0)
+    route: Route = .Home
+    behind: Vec<Route> = []
+    ahead: Vec<Route> = []
+    typed: str = ""
+    side: Side = .Queue
+    full: bool = false
+    /// The words show in the full window.
+    words: bool = true
+    /// The scrubber is held there, from 0 to 1.
+    held: Option<f32> = .None
+    /// The volume before it was turned off.
+    loud: f32 = 0.62
+    shelves: Vec<(u64, Shelf)> = []
+    column: Column = .Title
+    down: bool = false
+    table: Vec<u64> = []
+    albums: Vec<u64> = []
+    album_sort: AlbumSort = .Title
+    picked: Option<u64> = .None
+    loved: Vec<u64> = []
+    topic: Topic = .Sort
+    menu: kit.MenuState = kit.MenuState.new()
+}
+
+fn State.new() -> State {
+    let panes = giftapfel.Panes {
+        side: giftapfel.PaneSize { usual: 220.0, min: 190.0, max: 320.0 }
+        inspector: giftapfel.PaneSize { usual: 300.0, min: 260.0, max: 380.0 }
+    }
+    let s = State { library: Library.made_up(), chrome: giftapfel.Chrome.new(panes) }
+    s.sort_table()
+    s.sort_albums()
+    s.player.queue.play(s.library.album_songs(0), 0, 1)
+    s.player.load(s.library, 0)
+    s.player.seek(73.0, 0)
+    s
+}
+
+fn State.song(s: State) -> Option<u64> { s.player.queue.now() }
+
+fn State.songs_of(s: State, from: Source) -> Vec<u64> {
+    match from {
+        .Album(i) => s.library.album_songs(i)
+        .List(i) => s.library.lists[i].songs.clone()
+        .Artist(i) => {
+            let all: Vec<u64> = []
+            for a in s.albums_by(i) { all.append_move(s.library.album_songs(a)) }
+            all
+        }
+        .Table => s.table.clone()
+        .Found => s.found_songs()
+        .One(n) => [n]
+    }
+}
+fn State.albums_by(s: State, artist: u64) -> Vec<u64> {
+    let name: view str = s.library.artists[artist]
+    let all = [i for i in 0..s.library.albums.len() if s.library.albums[i].artist == name]
+    all.sort_by { a, b => s.library.albums[b].year.cmp(s.library.albums[a].year) }
+    all
+}
+fn State.found_songs(s: State) -> Vec<u64> {
+    if s.typed.trim().is_empty() { return [] }
+    [n for n in 0..s.library.songs.len() if has_words(s.library.songs[n].title, s.typed) || has_words(s.library.album_of(n).artist, s.typed)]
+}
+fn State.found_albums(s: State) -> Vec<u64> {
+    if s.typed.trim().is_empty() { return [] }
+    [i for i in 0..s.library.albums.len() if has_words(s.library.albums[i].title, s.typed) || has_words(s.library.albums[i].artist, s.typed)]
+}
+
+fn State.sort_table(mut s: State) {
+    let l: view Library = s.library
+    let (by, down) = (s.column, s.down)
+    let all = [n for n in 0..l.songs.len()]
+    all.sort_by { a, b =>
+        let (x, y): (view Song, view Song) = (l.songs[a], l.songs[b])
+        let (p, q): (view Album, view Album) = (l.albums[x.album], l.albums[y.album])
+        let way = match by {
+            .Title => sort_key(x.title).cmp(sort_key(y.title))
+            .Time => x.seconds.cmp(y.seconds)
+            .Artist => sort_key(p.artist).cmp(sort_key(q.artist))
+            .Album => sort_key(p.title).cmp(sort_key(q.title))
+            .Genre => p.genre.cmp(q.genre)
+            .Plays => x.plays.cmp(y.plays)
+        }
+        let way = if down { way.reverse() } else { way }
+        if way is .Equal { a.cmp(b) } else { way }
+    }
+    s.table = move all
+}
+fn State.sort_albums(mut s: State) {
+    let l: view Library = s.library
+    let by = s.album_sort
+    let all = [n for n in 0..l.albums.len()]
+    all.sort_by { a, b =>
+        let (p, q): (view Album, view Album) = (l.albums[a], l.albums[b])
+        match by {
+            .Title => sort_key(p.title).cmp(sort_key(q.title))
+            .Artist => sort_key(p.artist).cmp(sort_key(q.artist))
+            .Year => q.year.cmp(p.year)
+        }
+    }
+    s.albums = move all
+}
+
+fn State.go(mut s: State, to: Route) {
+    if s.route == to { return }
+    s.behind.push(s.route)
+    s.ahead.clear()
+    s.route = to
+    s.picked = .None
+}
+fn State.shelf(s: State, key: u64) -> Shelf {
+    for (k, x) in s.shelves { if k == key { return x } }
+    Shelf {}
+}
+
+/// Takes the last page out.
+priv fn last_of(mut all: Vec<Route>) -> Option<Route> {
+    if all.is_empty() { return .None }
+    .Some(all.pop() ?? .Home)
+}
+
+/// Runs the clock while something plays.
+priv fn State.wind(s: State, mut c: ui.Cmds<Msg>) {
+    if s.player.playing { c.after(std.time.millis(if s.full { 33 } else { 250 }), .Tick(s.player.run)) }
+}
+priv fn State.start(mut s: State, from: Source, songs: [u64], at: u64, mut c: ui.Cmds<Msg>) {
+    let now = c.now()
+    if songs.is_empty() { return }
+    s.source = from
+    s.player.queue.play(songs, at, mix(now))
+    s.player.load(s.library, now)
+    if !s.player.playing {
+        s.player.set_playing(true, now)
+        s.wind(mut c)
+    }
+}
+
+fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let now = c.now()
+    match move m {
+        .Chrome(m) => s.chrome.on(m, now)
+        .Go(to) => {
+            // The page would stay hidden under the full player.
+            s.full = false
+            s.go(to)
+        }
+        .Back => if last_of(mut s.behind) is .Some(r) {
+            s.ahead.push(s.route)
+            s.route = r
+        }
+        .Ahead => if last_of(mut s.ahead) is .Some(r) {
+            s.behind.push(s.route)
+            s.route = r
+        }
+        .Typed(t) => {
+            s.typed = t
+            if s.typed.is_empty() && s.route is .Search { s.route = last_of(mut s.behind) ?? .Home } else if !s.typed.is_empty() { s.go(.Search) }
+        }
+        .Play(from, at) => {
+            let songs = s.songs_of(from)
+            s.start(from, songs, at, mut c)
+        }
+        .Shuffled(from) => {
+            let songs = s.songs_of(from)
+            s.player.queue.shuffle = true
+            s.start(from, songs, mix(now) % std.num.max(1, songs.len()), mut c)
+        }
+        .PlayOrPause => {
+            s.player.set_playing(!s.player.playing && s.song() is .Some(_), now)
+            s.wind(mut c)
+        }
+        .Next => {
+            if !s.player.queue.forward(false) { s.player.set_playing(false, now) }
+            s.player.load(s.library, now)
+        }
+        .Previous => s.player.back(s.library, now)
+        .Shuffle => s.player.queue.set_shuffle(!s.player.queue.shuffle, mix(now))
+        .Repeat => s.player.queue.repeat = s.player.queue.repeat.next()
+        .Jump(n) => {
+            s.player.queue.jump(n)
+            s.player.load(s.library, now)
+            if !s.player.playing {
+                s.player.set_playing(true, now)
+                s.wind(mut c)
+            }
+        }
+        .Add { from, next } => {
+            let songs = s.songs_of(from)
+            s.player.queue.add(songs, next)
+        }
+        .TakeOut(n) => s.player.queue.take_out(n)
+        .ClearQueue => s.player.queue.clear()
+        .Drag(x) => s.held = .Some(x)
+        .Seek(x) => {
+            s.held = .None
+            s.player.seek(x * s.player.long, now)
+        }
+        .Volume(x) => s.player.volume = ui.clamp01(x)
+        .Mute => if s.player.volume > 0.0 {
+            s.loud = s.player.volume
+            s.player.volume = 0.0
+        } else { s.player.volume = s.loud }
+        .Tick(run) => if run == s.player.run && s.player.playing {
+            let _ = s.player.tick(s.library, now)
+            s.wind(mut c)
+        }
+        .Side(x) => {
+            let shows = s.chrome.shows_inspector()
+            if !shows || s.side == x { s.chrome.on(.ToggleInspector, now) }
+            s.side = x
+        }
+        .Full(x) => s.full = x
+        .Words => s.words = !s.words
+        .Shelf(key, m) => {
+            let x = s.shelf(key)
+            x.on(m, now)
+            let known = false
+            for i in 0..s.shelves.len() { if s.shelves[i].0 == key { s.shelves[i].1 = x; known = true } }
+            if !known { s.shelves.push((key, x)) }
+        }
+        .Sort(by) => {
+            s.down = s.column == by && !s.down
+            s.column = by
+            s.sort_table()
+        }
+        .SortAlbums(by) => {
+            s.album_sort = by
+            s.sort_albums()
+        }
+        .Pick(n) => s.picked = .Some(n)
+        .Love(n) => {
+            let was = s.loved.len()
+            s.loved.retain({ x => x != n })
+            if s.loved.len() == was { s.loved.push(n) }
+        }
+        .Open(topic, m) => {
+            s.topic = topic
+            return on(mut s, .Menu(m), move c)
+        }
+        .Menu(m) => {
+            let menu = s.menu_shown()
+            if s.menu.on(m, menu.nodes(), mut c, { m => .Menu(m) }) is .Some(id) && menu.take(id) is .Some(msg) { return on(mut s, move msg, move c) }
+        }
+        .Nothing => {}
+    }
+    c
+}

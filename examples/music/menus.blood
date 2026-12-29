@@ -1,0 +1,79 @@
+/// The menus.
+namespace music
+
+fn State.menu_shown(s: State) -> ui.Menu<Msg> {
+    match s.topic { .Songs(from) => s.menu_of(from), .Sort => s.menu_of_sort() }
+}
+
+/// A right click on the node just closed, which is `id`, opens the menu of `from` there.
+fn right_click(mut v: ui.View<Msg>, id: ui.Id, from: Source) {
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e =>
+        if e.kind is .Down { button, .. } && kit.opens_menu(button, e.mods) { .Send(menu_at(id, e, from)) } else { .Pass }
+    }
+}
+fn menu_at(id: ui.Id, e: ui.InputEvent, from: Source) -> Msg { .Open(.Songs(from), .OpenAt { id, x: e.x, y: e.y }) }
+
+priv fn State.menu_of(s: State, from: Source) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    if from is .One(n) {
+        let i = s.library.songs[n].album
+        let loved = s.loved.contains(n)
+        m.item("Play Next", .Add { from, next: true })
+        m.symbol("text.line.first.and.arrowtriangle.forward")
+        m.item("Play Last", .Add { from, next: false })
+        m.symbol("text.line.last.and.arrowtriangle.forward")
+        m.line()
+        s.lists_menu(mut m)
+        m.item(if loved { "Undo Favorite" } else { "Favorite" }, .Love(n))
+        m.symbol(if loved { "star.slash" } else { "star" })
+        m.line()
+        m.item("Go to Album", .Go(.Album(i)))
+        m.symbol("square.stack")
+        m.item("Go to Artist", .Go(.Artist(s.artist_of(i))))
+        m.symbol("music.microphone")
+        return m
+    }
+    m.item("Play", .Play(from, 0))
+    m.symbol("play")
+    m.item("Shuffle", .Shuffled(from))
+    m.symbol("shuffle")
+    m.line()
+    m.item("Play Next", .Add { from, next: true })
+    m.symbol("text.line.first.and.arrowtriangle.forward")
+    m.item("Play Last", .Add { from, next: false })
+    m.symbol("text.line.last.and.arrowtriangle.forward")
+    m.line()
+    s.lists_menu(mut m)
+    if from is .Album(i) {
+        m.line()
+        m.item("Go to Artist", .Go(.Artist(s.artist_of(i))))
+        m.symbol("music.microphone")
+    }
+    m
+}
+
+/// The playlists are made up and stay as they are, so choosing one changes nothing.
+priv fn State.lists_menu(s: State, mut m: ui.Menu<Msg>) {
+    m.menu_with("Add to Playlist", "text.badge.plus") { mut m =>
+        for p in s.library.lists {
+            m.item(p.title, .Nothing)
+            m.symbol("music.note.list")
+        }
+    }
+}
+
+priv fn State.menu_of_sort(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.header("Sort By")
+    for (name, by) in [("Title", AlbumSort.Title), ("Artist", .Artist), ("Year", .Year)] {
+        m.item(name, .SortAlbums(by))
+        m.checked(s.album_sort == by)
+    }
+    m
+}
+
+fn State.artist_of(s: State, album: u64) -> u64 {
+    let name: view str = s.library.albums[album].artist
+    for i in 0..s.library.artists.len() { if s.library.artists[i] == name { return i } }
+    0
+}

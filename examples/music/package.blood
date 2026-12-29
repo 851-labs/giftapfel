@@ -1,0 +1,14 @@
+/// A copy of the Mac's Music window with made-up music. It plays no sound.
+Package {
+    name: "music"
+    entry: "music.main"
+    caps: [.Fs, .Process, .Env, .Stdio, .Clock]
+    deps: [
+        Dep { name: "giftapfel", allow_ffi: true }, Dep { name: "kit", allow_ffi: true }, Dep { name: "motion", source: .Blood }
+        Dep { name: "replay", allow_ffi: true }, Dep { name: "ui", allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: []
+        macos: Link { c_sources: ["art/covers.m", "art/backdrop.m"], c_flags: ["-std=gnu23", "-fobjc-arc"], frameworks: ["AppKit", "CoreGraphics"] }
+    }
+}
