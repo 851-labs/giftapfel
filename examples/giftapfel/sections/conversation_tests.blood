@@ -31,5 +31,5 @@ test "an answer is written bit by bit to its end, and the next question waits fo
     assert d.page.inner.asked == 1
 }
 test "a letter of an answer is one byte, so it can be cut anywhere" {
-    for (_, _, answer) in TURNS { for b in answer.bytes() { assert b < 128 } }
+    for (_, _, answer) in TURNS { for i in 0..answer.len() { assert answer.byte(i) < 128 } }
 }

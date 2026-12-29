@@ -98,10 +98,10 @@ priv fn actions(s: State, mut v: ui.View<Msg>, w: f32) {
     }
 }
 
-priv fn State.shown(s: State) -> Vec<u64> {
+fn State.shown(s: State) -> Vec<u64> {
     [i for i in 0..s.all.len() if s.folder == ALL || s.all[i].folder == s.folder]
 }
-priv fn State.chosen(s: State) -> Option<view Note> {
+fn State.chosen(s: State) -> Option<view Note> {
     let i = s.all.find_index({ n => n.id == s.note })?
     .Some(s.all[i])
 }
