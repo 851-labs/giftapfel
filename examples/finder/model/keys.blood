@@ -1,0 +1,89 @@
+/// The keyboard of the Finder.
+namespace finder
+
+/// Whether the files take a key. The rest is for the window.
+fn State.takes(s: State, key: ui.KeyIn, m: ui.Mods) -> bool {
+    if m.ctrl { return false }
+    match key {
+        .Up | .Down | .Left | .Right => true
+        .Home | .End | .Enter => !m.cmd
+        .Backspace => m.cmd
+        .Escape => s.searching
+        .Char { ch } => m.cmd && !m.opt && (if m.shift { ch == 'n' || ch == 'N' } else {
+            ch == 'a' || ch == 'f' || ch == 'd' || ch == '[' || ch == ']' || ch >= '1' && ch <= '4'
+        })
+        _ => false
+    }
+}
+
+fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods, mut c: ui.Cmds<Msg>) {
+    match key {
+        .Up => if m.cmd { s.rise(mut c) } else { s.step(-(if s.mode is .Icons { s.across.to_i64() } else { 1 }), m, mut c) }
+        .Down => if m.cmd { s.open_chosen(mut c) } else { s.step(if s.mode is .Icons { s.across.to_i64() } else { 1 }, m, mut c) }
+        .Left => s.sideways(false, m, mut c)
+        .Right => s.sideways(true, m, mut c)
+        .Home | .End => {
+            let order = s.order()
+            if order.is_empty() { return }
+            let id = if key is .Home { order[0] } else { order[order.len() - 1] }
+            if m.shift { s.choice.stretch(id, order) } else { s.choice.only(id) }
+            s.show(id, mut c)
+        }
+        .Enter => s.act(.Rename, mut c)
+        .Backspace => s.act(.Trash, mut c)
+        .Escape => c.send(.EndSearch)
+        .Char { ch } => {
+            if ch == 'a' { s.act(.SelectAll, mut c) }
+            if ch == 'd' { s.act(.Duplicate, mut c) }
+            if ch == 'f' { c.send(.BeginSearch) }
+            if ch == 'n' || ch == 'N' { s.act(.NewFolder, mut c) }
+            if ch == '[' || ch == ']' { c.send(.Turn(ch == '[')) }
+            if ch >= '1' && ch <= '4' { c.send(.Show(MODES[(ch - '1').to_u64()])) }
+        }
+        _ => {}
+    }
+}
+priv fn State.step(mut s: State, by: i64, m: ui.Mods, mut c: ui.Cmds<Msg>) {
+    if s.choice.step(by, m.shift, s.order()) is .Some(id) { s.show(id, mut c) }
+}
+/// Left and Right open and close folders in the list, and go through the columns and the icons.
+priv fn State.sideways(mut s: State, right: bool, m: ui.Mods, mut c: ui.Cmds<Msg>) {
+    match s.mode {
+        .Icons | .Gallery => s.step(if right { 1 } else { -1 }, m, mut c)
+        .List => {
+            if right {
+                for i in s.choice.ids.clone() { s.fold(i, true) }
+                return
+            }
+            let shut = [i for i in s.choice.ids if s.open.contains(i)]
+            if shut.is_empty() {
+                // A closed one goes to the folder around it.
+                if s.choice.one() is .Some(i) && place(s.order(), s.files.all[i].up) is .Some(_) {
+                    let up = s.files.all[i].up
+                    s.choice.only(up)
+                    s.show(up, mut c)
+                }
+                return
+            }
+            for i in shut { s.fold(i, false) }
+        }
+        .Columns => {
+            let .Some(at) = s.choice.at else { return s.step(1, m, mut c) }
+            if right {
+                if !s.files.is_folder(at) || !s.has_columns() { return }
+                let kids = s.files.sorted(s.files.inside(at), s.sort)
+                if !kids.is_empty() { s.choice.only(kids[0]); s.show(kids[0], mut c) }
+            } else if s.files.all[at].up != s.root() {
+                s.choice.only(s.files.all[at].up)
+                s.show(s.files.all[at].up, mut c)
+            }
+        }
+    }
+}
+/// Goes to the folder around this one.
+priv fn State.rise(mut s: State, mut c: ui.Cmds<Msg>) {
+    let .Folder(i) = s.trail.now else { return }
+    if i == TOP { return }
+    s.go(.Folder(s.files.all[i].up), mut c)
+    if s.mode is .List || s.mode is .Icons { s.choice.only(i) }
+}

@@ -1,0 +1,91 @@
+/// The toolbar: glass with symbols, the title, and the search field.
+namespace finder
+
+priv const BAR_TOP: f32 = (giftapfel.BAR - giftapfel.GLASS) / 2.0
+
+fn toolbar(s: State, left: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let w = v.width()
+    let start = std.num.max(giftapfel.LIGHTS + 4.0, left + BETWEEN)
+    let face = font(15.0, SEMIBOLD)
+    let plan = bar_plan(w, start, v.measure_text(s.heading(), face), s.searching)
+    let field = kit.field_id(v.scope_id().child("search").child("words"))
+    if s.search_at != field { v.tell(.SearchAt(field)) }
+    if plan.nav {
+        kit.place_at(mut v, "nav", start, BAR_TOP) { mut v =>
+            giftapfel.glass_group(mut v, "ways", "Back and Forward", [
+                giftapfel.GlassItem { symbol: .ChevronBackward, label: "Back", enabled: s.trail.can(true), msg: Msg.Turn(true) }
+                giftapfel.GlassItem { symbol: .ChevronForward, label: "Forward", enabled: s.trail.can(false), msg: Msg.Turn(false) }
+            ], NAV / 2.0)
+        }
+    }
+    let over = plan.over(w)
+    let title_w = (if plan.items > 0 { plan.first } else { over }) - plan.title - 12.0
+    if title_w > 24.0 {
+        kit.place_at(mut v, "title", plan.title, 0.0) { mut v =>
+            v.stack("words", ui.Box { w: .Fixed(title_w), h: .Fixed(giftapfel.BAR), style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+                words(mut v, s.heading(), 0.0, 31.0, title_w, face, if p.active { p.ink(if p.dark { 0.87 } else { 0.7 }) } else { p.tertiary })
+            }
+            v.describe_heading(1)
+            v.describe_name(s.heading())
+        }
+    }
+    let x = plan.first
+    if plan.items > 0 {
+        if plan.one_view {
+            kit.place_at(mut v, "view", x, BAR_TOP) { mut v => menu_button(mut v, symbol(MODE_SYMBOLS[s.mode.place()]), "View", true, ARROWED, .Modes) }
+            x += ARROWED + BETWEEN
+        } else {
+            kit.place_at(mut v, "views", x, BAR_TOP) { mut v =>
+                giftapfel.glass_group(mut v, "modes", "View", [
+                    giftapfel.GlassItem { symbol: symbol(MODE_SYMBOLS[i]), label: MODE_NAMES[i].clone(), on: s.mode == MODES[i], msg: Msg.Show(MODES[i]) } for i in 0..MODES.len
+                ], VIEWS / 4.0)
+            }
+            x += VIEWS + BETWEEN
+        }
+    }
+    if plan.items > 1 {
+        kit.place_at(mut v, "groups", x, BAR_TOP) { mut v => menu_button(mut v, symbol("square.grid.3x1.below.line.grid.1x2"), "Group", true, ARROWED, .Groups) }
+        x += ARROWED + BETWEEN
+    }
+    if plan.items > 2 {
+        kit.place_at(mut v, "actions", x, BAR_TOP) { mut v => action_buttons(plan.items - 2, !s.choice.ids.is_empty(), mut v) }
+    }
+    if plan.items < 5 {
+        kit.place_at(mut v, "over", over, BAR_TOP) { mut v =>
+            menu_button(mut v, symbol("chevron.right.2"), "More", false, TOOL, .Hidden { items: plan.items, nav: plan.nav })
+        }
+    }
+    kit.place_at(mut v, "search", w - BETWEEN - plan.field, BAR_TOP) { mut v => search(s, plan.field, p, mut v) }
+    if s.searching { v.key(.Escape, ui.Mods {}, .EndSearch) }
+}
+fn State.heading(s: State) -> str {
+    if s.is_finding() { "Searching “${if s.everywhere { "This Mac" } else { s.title() }}”" } else { s.title() }
+}
+
+fn Mode.place(m: Mode) -> u64 { match m { .Icons => 0, .List => 1, .Columns => 2, .Gallery => 3 } }
+/// Each button here says how wide it is, so the symbol's own width doesn't count.
+priv fn symbol(name: str) -> kit.Symbol { .Custom { name: name.clone(), width: 18.0 } }
+
+/// Share, Tags and More: the first `n` of them. The first two are for what is chosen, of which there is `some`.
+priv fn action_buttons(n: u64, some: bool, mut v: ui.View<Msg>) {
+    let at = [giftapfel.glass_anchor(v, "buttons", i) for i in 0..3]
+    let items: Vec<giftapfel.GlassItem<Msg>> = [
+        giftapfel.GlassItem { symbol: .SquareAndArrowUp, label: "Share", enabled: some, menu: true, arrow: false, msg: Msg.Open { which: .Share, at: .Toggle(at[0]) } }
+        giftapfel.GlassItem { symbol: .Tag, label: "Edit Tags", enabled: some, menu: true, arrow: false, msg: Msg.Open { which: .Tags, at: .Toggle(at[1]) } }
+        giftapfel.GlassItem { symbol: .Ellipsis, label: "Action", menu: true, arrow: false, msg: Msg.Open { which: .More, at: .Toggle(at[2]) } }
+    ]
+    items.truncate(n)
+    giftapfel.glass_group(mut v, "buttons", "Actions", move items, TOOL)
+}
+
+/// A button of glass that opens a menu, as wide as the Finder's.
+priv fn menu_button(mut v: ui.View<Msg>, symbol: kit.Symbol, label: str, arrow: bool, w: f32, which: Which) {
+    let msg: Msg = .Open { which, at: .Toggle(giftapfel.glass_anchor(v, "button")) }
+    giftapfel.glass_group(mut v, "button", label, [giftapfel.GlassItem { symbol: symbol.clone(), label: label.clone(), menu: true, arrow, msg }], w)
+}
+
+/// The search field, or its button in a small window.
+priv fn search(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    if w <= TOOL { return giftapfel.glass_button(mut v, "field", "Search", .Magnifyingglass, .BeginSearch) }
+    kit.toolbar_search(mut v, "words", s.search, kit.Search { w, escape: false }, giftapfel.GLASS, p) { move t => .Search(move t) }
+}

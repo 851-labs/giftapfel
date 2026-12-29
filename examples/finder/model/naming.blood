@@ -1,0 +1,41 @@
+/// Editing a name in place.
+namespace finder
+
+struct Naming { id: u64, field: ui.TextField, seen: bool = false }
+enum NameMsg { Edit(ui.FieldChange), Seen, Done(bool) }
+
+/// Opens the field with the name chosen up to its ending.
+fn State.begin_name(mut s: State, id: u64, mut c: ui.Cmds<Msg>) {
+    let field = ui.TextField {}
+    field.set(s.files.all[id].name)
+    field.select(0, s.files.all[id].stem())
+    s.naming = .Some(Naming { id, field: move field })
+    s.show(id, mut c)
+    c.focus_caret(s.name_id(id))
+}
+/// Where the field of `id` is.
+fn State.name_id(s: State, id: u64) -> ui.Id { s.row_id(id).child("rename").child("name") }
+fn State.is_named(s: State, id: u64) -> bool { s.naming is .Some(n) && n.id == id }
+
+/// Ends the editing. A name that can't be is dropped.
+fn State.finish_name(mut s: State, keep: bool) {
+    let .Some(n) = s.naming else { return }
+    let (id, name) = (n.id, n.field.value.trim().clone())
+    s.naming = .None
+    if keep && s.files.problem(id, name).is_empty() { s.files.all[id].name = name.clone() }
+}
+fn State.name_on(mut s: State, move m: NameMsg, mut c: ui.Cmds<Msg>) {
+    match move m {
+        .Edit(change) => {
+            let .Some(n) = std.mem.replace(mut s.naming, .None) else { return }
+            let _ = n.field.apply_change(change)
+            s.naming = .Some(move n)
+        }
+        .Seen => {
+            let .Some(n) = std.mem.replace(mut s.naming, .None) else { return }
+            n.seen = true
+            s.naming = .Some(move n)
+        }
+        .Done(keep) => { s.finish_name(keep); c.focus(s.keys) }
+    }
+}

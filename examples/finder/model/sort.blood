@@ -1,0 +1,59 @@
+/// The order of a folder's rows.
+namespace finder
+
+@derive(Copy, Eq) enum Column { Name, Date, Size, Kind }
+const COLUMNS: [Column; 4] = [.Name, .Date, .Size, .Kind]
+fn Column.title(c: Column) -> str { match c { .Name => "Name", .Date => "Date Modified", .Size => "Size", .Kind => "Kind" } }
+
+@derive(Copy, Eq) struct Sort { by: Column = .Name, up: bool = true }
+
+/// A click on a header: the same one turns the order around. Dates and sizes begin with the newest and the largest.
+fn Sort.press(s: Sort, c: Column) -> Sort { if s.by == c { Sort { up: !s.up, ..s } } else { Sort { by: c, up: c is .Name | .Kind } } }
+
+fn Files.sorted(f: Files, move rows: Vec<u64>, s: Sort) -> Vec<u64> {
+    rows.sort_by({ a, b => f.order(a, b, s) })
+    rows
+}
+fn Files.order(f: Files, a: u64, b: u64, s: Sort) -> std.Ordering {
+    let (x, y): (view Node, view Node) = (f.all[a], f.all[b])
+    let first = match s.by {
+        .Name => by_name(x.name, y.name)
+        .Date => number(x.changed, y.changed)
+        // Folders have no size, which is less than none.
+        .Size => number(if x.kind is .Folder { 0 } else { x.bytes + 1 }, if y.kind is .Folder { 0 } else { y.bytes + 1 })
+        .Kind => by_name(x.kind.words(), y.kind.words())
+    }
+    if first is .Equal { return by_name(x.name, y.name) }
+    if s.up { first } else { back(first) }
+}
+priv fn number(a: u64, b: u64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+priv fn back(o: std.Ordering) -> std.Ordering { match o { .Less => .Greater, .Greater => .Less, .Equal => .Equal } }
+
+/// As people sort names: whatever the case, and "Apple 2" before "Apple 10".
+fn by_name(one: str, other: str) -> std.Ordering {
+    let (a, b) = (std.text.lower(one), std.text.lower(other))
+    let (i, k): (u64, u64) = (0, 0)
+    while i < a.len() && k < b.len() {
+        if digit(a.byte(i)) && digit(b.byte(k)) {
+            let (x, i2) = read_number(a, i)
+            let (y, k2) = read_number(b, k)
+            if x != y { return number(x, y) }
+            i = i2
+            k = k2
+            continue
+        }
+        if a.byte(i) != b.byte(k) { return if a.byte(i) < b.byte(k) { .Less } else { .Greater } }
+        i += 1
+        k += 1
+    }
+    number(a.len() - i, b.len() - k)
+}
+priv fn digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn read_number(s: str, from: u64) -> (u64, u64) {
+    let (n, i): (u64, u64) = (0, from)
+    while i < s.len() && digit(s.byte(i)) && n < 1_000_000_000_000 {
+        n = n * 10 + (s.byte(i) - '0').to_u64()
+        i += 1
+    }
+    (n, i)
+}

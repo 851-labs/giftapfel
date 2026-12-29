@@ -1,0 +1,54 @@
+/// How the Finder writes sizes and dates.
+namespace finder
+
+/// "--" for folders, and three digits at most: "4 KB", "1.2 MB".
+fn size_words(n: Node) -> str { if n.kind is .Folder { "--" } else { bytes_words(n.bytes) } }
+
+fn bytes_words(bytes: u64) -> str {
+    if bytes == 0 { return "Zero KB" }
+    if bytes < 1000 { return "$bytes bytes" }
+    if bytes < 1_000_000 { return "${(bytes + 500) / 1000} KB" }
+    // One digit after the point for megabytes, two for gigabytes.
+    if bytes < 1_000_000_000 { return "${tenths((bytes + 50_000) / 100_000)} MB" }
+    let part = (bytes + 5_000_000) / 10_000_000
+    let rest = part % 100
+    if rest == 0 { return "${part / 100} GB" }
+    if rest % 10 == 0 { return "${part / 100}.${rest / 10} GB" }
+    "${part / 100}.${if rest < 10 { "0" } else { "" }}$rest GB"
+}
+priv fn tenths(n: u64) -> str { if n % 10 == 0 { "${n / 10}" } else { "${n / 10}.${n % 10}" } }
+
+priv const MONTHS: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// "Today at 9:05 AM", "Nov 3, 2026 at 2:40 PM".
+fn date_words(minutes: u64) -> str {
+    let (day, today) = (minutes / 1440, NOW / 1440)
+    let when = if day == today { "Today" } else if day + 1 == today { "Yesterday" } else { day_words(day) }
+    "$when at ${clock_words(minutes % 1440)}"
+}
+/// The same beside a file's preview, with the month in full.
+fn long_date_words(minutes: u64) -> str {
+    let short = date_words(minutes)
+    for i in 0..MONTHS.len { if short.starts_with(MONTHS[i]) { return "${FULL_MONTHS[i]}${short[MONTHS[i].len()..]}" } }
+    short
+}
+priv const FULL_MONTHS: [str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+/// A narrow space that doesn't break stands before AM and PM.
+priv fn clock_words(minute: u64) -> str {
+    let (h, m) = (minute / 60, minute % 60)
+    let hour = if h % 12 == 0 { 12 } else { h % 12 }
+    "$hour:${if m < 10 { "0" } else { "" }}$m ${if h < 12 { "AM" } else { "PM" }}"
+}
+/// The day of the Gregorian calendar, `days` after 1 January 1970.
+priv fn day_words(days: u64) -> str {
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z % 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 }
+    "${MONTHS[m - 1]} $d, $y"
+}

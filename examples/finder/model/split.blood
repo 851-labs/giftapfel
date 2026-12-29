@@ -1,0 +1,17 @@
+/// Names on two lines.
+namespace finder
+
+/// Where the second line of `name` begins: after the last space that leaves a first line which `fits`, or after the last
+/// letter that does. The whole length when all of it fits.
+fn split_at(name: str, fits: |str| -> bool) -> u64 {
+    if fits(name) { return name.len() }
+    let (letter, space): (u64, u64) = (0, 0)
+    for i in 1..name.len() {
+        // Only between whole letters.
+        if name.byte(i) & 0xC0 == 0x80 { continue }
+        if !fits(name[0..i].clone()) { break }
+        letter = i
+        if name.byte(i - 1) == ' ' { space = i }
+    }
+    if space > 0 { space } else if letter > 0 { letter } else { name.len() }
+}

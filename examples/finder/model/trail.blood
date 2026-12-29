@@ -1,0 +1,29 @@
+/// Where the window is, and where it was: the back and forward buttons.
+namespace finder
+
+@derive(Copy, Eq) enum Place { Folder(u64), Recents, Shared, AirDrop, Network, Tag(u64) }
+
+struct Trail { back: Vec<Place> = [], now: Place = .Folder(DOCUMENTS), forward: Vec<Place> = [] }
+
+/// Goes somewhere else, which forgets what was ahead. Says whether it is somewhere else.
+fn Trail.go(mut t: Trail, to: Place) -> bool {
+    if t.now == to { return false }
+    t.back.push(t.now)
+    t.now = to
+    t.forward = []
+    true
+}
+fn Trail.can(t: Trail, back: bool) -> bool { if back { !t.back.is_empty() } else { !t.forward.is_empty() } }
+fn Trail.turn(mut t: Trail, back: bool) -> bool {
+    if !t.can(back) { return false }
+    if back {
+        t.forward.push(t.now)
+        t.now = t.back[t.back.len() - 1]
+        t.back.truncate(t.back.len() - 1)
+    } else {
+        t.back.push(t.now)
+        t.now = t.forward[t.forward.len() - 1]
+        t.forward.truncate(t.forward.len() - 1)
+    }
+    true
+}

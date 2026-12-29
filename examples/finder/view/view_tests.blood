@@ -1,0 +1,57 @@
+/// The window as a person uses it: with the pointer and the wheel.
+namespace finder
+
+priv fn state(mode: Mode) -> State {
+    let s = State { chrome: giftapfel.Chrome.new(giftapfel.Panes { side: giftapfel.PaneSize { usual: 168.0, min: 140.0, max: 320.0 } }), files: made_up() }
+    s.mode = mode
+    s
+}
+
+test "a click in a column chooses its file, and a swipe sideways brings the columns before it back" {
+    let s = state(.Columns)
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<Msg>(64u64, 640.0, 600.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let order = s.order()
+    w.input_with(mut s, .Down { x: 300.0, y: 117.0 }, draw, on)
+    w.input_with(mut s, .Up { x: 300.0, y: 117.0 }, draw, on)
+    assert s.choice.one() == .Some(order[2])
+    // A column of 245 and a preview of 240 are 13 wider than what is right of the sidebar.
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.pan == 0.0
+    w.input_with(mut s, .Wheel { x: 300.0, y: 300.0, dx: 8.0, dy: 1.0 }, draw, on)
+    assert s.pan == 8.0
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Wheel { x: 500.0, y: 300.0, dx: 50.0, dy: 1.0 }, draw, on)
+    assert s.pan == 13.0
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Wheel { x: 300.0, y: 300.0, dx: -50.0, dy: 1.0 }, draw, on)
+    assert s.pan == 0.0
+    // A swipe that goes down more than sideways belongs to the column.
+    w.input_with(mut s, .Wheel { x: 300.0, y: 300.0, dx: 8.0, dy: 30.0 }, draw, on)
+    assert s.pan == 0.0
+}
+
+test "a path without room keeps the last name, then the folder around it, and shows the others as icons" {
+    let full = [40.0f32, 50.0, 60.0, 70.0]
+    assert path_names(full, 340.0) == [40.0f32, 50.0, 60.0, 70.0]
+    assert path_names(full, 300.0) == [0.0f32, 50.0, 60.0, 70.0]
+    assert path_names(full, 220.0) == [0.0f32, 0.0, 40.0, 70.0]
+    assert path_names(full, 160.0) == [0.0f32, 0.0, 0.0, 55.0]
+}
+
+test "a press on a button of the toolbar opens its menu, and letting go leaves it open" {
+    let s = state(.List)
+    let sh = ui.Window.headless(.Dark)
+    let w = ui.Scene.open<Msg>(64u64, 1060.0, 640.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Down { x: 713.0, y: 26.0 }, draw, on)
+    assert s.which is .Groups
+    assert s.menu.is_open()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    w.input_with(mut s, .Up { x: 713.0, y: 26.0 }, draw, on)
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert s.menu.is_open()
+}

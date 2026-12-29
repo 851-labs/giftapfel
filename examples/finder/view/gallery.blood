@@ -1,0 +1,63 @@
+/// One file large, and all of them in a strip below. What is known of it is in the inspector.
+namespace finder
+
+priv const STRIP: f32 = 59.0
+priv const CELL: f32 = 59.0
+/// The gray shape around a chosen one.
+priv const HELD: f32 = 54.0
+
+fn gallery(s: State, w: f32, h: f32, bottom: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let top = s.top()
+    let ids = s.order()
+    let front = s.has_keys(p, mut v)
+    let at: Option<u64> = match s.choice.at { .Some(i) => place(ids, i), .None => .None }
+    let high = h - top - bottom - STRIP
+    v.stack("gallery", ui.Box { h: .Fill }) { mut v =>
+        if ids.is_empty() { nothing(s, w, top, h - top - bottom, p, mut v) }
+        if at is .Some(i) {
+            let id = ids[i]
+            let (aw, ah) = (std.num.max(40.0, w - 64.0), std.num.max(40.0, high - 48.0))
+            // A folder is only its icon, and that isn't larger than it is.
+            let own = if s.files.is_folder(id) { std.num.min(ah, 256.0) } else { ah }
+            kit.place_at(mut v, "large", 32.0, top + (high - own) / 2.0) { mut v => v.stack("art", ui.Box { w: .Fixed(aw), h: .Fixed(own) }) { mut v => art(mut v, "file", s.files.all[id], id, aw, own) } }
+        }
+        // The strip moves so that what is chosen is in its middle, as far as there is more to see.
+        let long = ids.len().to_f32() * CELL
+        let want = w / 2.0 - ((at ?? 0).to_f32() + 0.5) * CELL
+        let to = if long <= w - 16.0 { (w - long) / 2.0 } else { std.num.clamp(want, w - 8.0 - long, 8.0) }
+        let from = v.spring("strip", to, STRIP_MOVES)
+        kit.place_at(mut v, "strip", 0.0, top + high) { mut v =>
+            let base = v.scope_id().child("rows")
+            v.stack("rows", ui.Box { w: .Fixed(w), h: .Fixed(STRIP), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                if s.base != base { v.tell(.Placed { keys: s.keys, base, across: 1 }) }
+                for i in 0..ids.len() {
+                    let x = from + i.to_f32() * CELL
+                    // `place_at` can't put a box left of its stack, so the strip begins with a whole one.
+                    if x >= 0.0 && x < w { strip_cell(s, ids[i], x, s.choice.has(ids[i]), front, p, mut v) }
+                }
+            }
+            v.on_input { move e =>
+                let x = e.x - from
+                let i = if x < 0.0 { ids.len() } else { (x / CELL).floor().to_u64() }
+                pointer(e, if i < ids.len() { .Some(ids[i]) } else { .None }, base)
+            }
+            v.keep_focus()
+        }
+    }
+    bar_ground(mut v, false, top, bar_line(p), p)
+}
+priv const STRIP_MOVES: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.25, bounce: 0.0 }, exit: motion.Spring { duration: 0.25, bounce: 0.0 }
+}
+priv fn strip_cell(s: State, id: u64, x: f32, on: bool, front: bool, p: kit.Palette, mut v: ui.View<Msg>) {
+    let n: view Node = s.files.all[id]
+    let hold = kit.open_at(mut v, "at $id", x, 0.0)
+    let g = v.open_stack_ix(id, ui.Box { w: .Fixed(CELL), h: .Fixed(STRIP) })
+    if on { kit.fill(mut v, ui.Rect.new((CELL - HELD) / 2.0, 0.0, HELD, HELD), if front { chosen(p, true) } else { grey(p, 0xD0D0D2, 0x5A5C61) }, 6.0) }
+    kit.place_at(mut v, "art", 5.5, 3.0) { mut v => v.stack("box", ui.Box { w: .Fixed(48.0), h: .Fixed(48.0) }) { mut v => art(mut v, "file", n, id, 48.0, 48.0) } }
+    v.end(move g)
+    v.describe_role(.ListItem)
+    v.describe_name(n.name)
+    v.describe(if on { ui.SELECTED } else { 0u8 }, n.kind.words())
+    v.end(move hold)
+}
