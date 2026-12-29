@@ -92,7 +92,8 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
         let short = if fits { label.clone() } else { shorten(mut v, label, font, room, .Middle) }
         let text = v.measure_text(short, font)
         // AppKit puts a centered title on the nearest pixel.
-        line(mut v, short, std.f32.round(w - text + lead) / 2.0, text + 4.0, font, ink)
+        let x = std.f32.round(w - text + lead) / 2.0
+        line(mut v, short, x, text + 4.0, font, ink)
         let name = if !b.name.is_empty() { b.name } else { label }
         touch(mut v, name, b.use, move msg)
         if !b.help.is_empty() && b.use.enabled { v.describe_help(name, b.help) }
@@ -100,7 +101,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, key: str, label: str, b: Button, p: Pale
             let half = (beside - SYMBOL_GAP) / 2.0
             symbol_at(
                 mut v, "symbol", b.symbol,
-                if label.is_empty() { w / 2.0 } else if b.symbol_after { w - pad - half } else { pad + half },
+                if label.is_empty() { w / 2.0 } else if b.symbol_after { x + text + SYMBOL_GAP + half } else { x - SYMBOL_GAP - half },
                 p.m.title_size(b.size), 0u8, ink
             )
         }
