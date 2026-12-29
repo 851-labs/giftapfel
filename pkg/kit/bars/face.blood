@@ -7,7 +7,8 @@
 /// // in `on`:
 /// match kit.bars.answer(move m, mut cmds) {
 ///     .Some(.Item(id)) => …
-///     .Some(.More(hidden)) => cmds.pull_down(kit.bars.more_tools(s.tools, hidden) { move id => .Tool(move id) })
+///     // Its menu is `kit.bars.more_tools(s.tools, hidden) { move id => .Tool(move id) }`.
+///     .Some(.More(hidden)) => s.hidden = hidden, and s.menu gets .Toggle(kit.bars.more_id(bar))
 ///     .None => {}
 /// }
 /// ```
@@ -22,9 +23,9 @@ namespace kit.bars
 }
 @derive(Eq) pub enum Pick {
     Item(str)
-    /// The button for what doesn't fit. Answer with `cmds.pull_down` and a menu of these.
+    /// The button for what doesn't fit. Answer with a menu of these at `more_id`.
     More(Vec<str>)
-    /// A right click on an item of a bar that has menus, see `Path.menus`. Answer with `cmds.context_menu`.
+    /// A right click on an item of a bar that has menus, see `Path.menus`. Answer with a menu at `item_id`.
     Menu(str)
 }
 
@@ -48,6 +49,9 @@ priv const ARROW: f32 = 11.0
 const MORE: str = "more"
 
 fn item_key(id: str) -> str { "item $id" }
+/// The item `id` of the bar `bar`, and its button for what doesn't fit: where their menus open.
+pub fn item_id(bar: ui.Id, id: str) -> ui.Id { kit.touch_id(bar.child(item_key(id))) }
+pub fn more_id(bar: ui.Id) -> ui.Id { kit.touch_id(bar.child(MORE)) }
 
 /// How a part answers.
 @derive(Copy, Eq) enum Acts { Button, Menu, Toggle, Choice, Nothing }

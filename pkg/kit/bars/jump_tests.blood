@@ -36,7 +36,7 @@ priv fn steps() -> Vec<kit.bars.Step> {
 priv fn icons() -> kit.tree.Icons { kit.tree.Icons { icon: { _name, _kind => kit.Symbol.DocText } } }
 impl ui.App<Msg> for Page {
     fn draw(s: Page, mut v: ui.View<Msg>) {
-        let p = kit.THEMES[if s.drawn { 1 } else { 0 }].palette(v.look())
+        let p = kit.Theme { metrics: kit.Metrics { draws_menus: s.drawn }, ..kit.MAC }.palette(v.look())
         let w = v.vw
         v.stack("root", ui.Box { h: .Fill }) { mut v =>
             kit.place(mut v, "path", ui.Rect.new(0.0, 100.0, w, kit.bars.PATH_H)) { mut v =>
