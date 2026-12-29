@@ -50,6 +50,12 @@ fn State.marks(s: State, item: Item, m: Metrics, w: f32) -> Marks {
     Marks { x: s.pad() + (if s.snug { 9.0 } else { 10.0 }) + m.indent, mid, end: w - s.pad() - 10.0 }
 }
 
+/// Whether a row looks selected. One that folds away with its group does so until it is gone.
+priv fn State.is_chosen(s: State, item: Item, live: bool) -> bool {
+    if live { return s.is_active(item) }
+    s.selection is .Some(id) && id == item.id && !s.layout.index.contains(id)
+}
+
 fn State.draw_row(
     s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f: Frame, own: (mut ui.View<Msg>, Face) -> bool
 ) {
@@ -66,7 +72,7 @@ fn State.draw_row(
     let editing = match s.rename { .Some(r) => r.id == item.id, .None => false }
     let points = hovered || s.acts_beside && f.front && live && s.is_active(item)
     let l = Look {
-        item, m: row.m, w: f.w, selected: live && s.is_active(item), front: f.front, hovered
+        item, m: row.m, w: f.w, selected: s.is_chosen(item, live), front: f.front, hovered
         acting: points && !editing && s.row_actions && !item.actions.is_empty()
         last: row.slot + 1 == s.layout.slots.len(), turning: f.turning
     }
