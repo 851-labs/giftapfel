@@ -9,7 +9,7 @@ pub struct ToolbarAction {
     pub enabled: bool = true
     /// It is the choice that holds, such as the way a folder is shown.
     pub chosen: bool = false
-    /// It opens a menu, and has a small arrow that says so.
+    /// It opens a menu, and has a small arrow that says so. Without a symbol and a title the arrow is all there is.
     pub opens: bool = false
     /// Leaves out that arrow, for a symbol that everybody knows to have a menu, such as three dots.
     pub bare: bool = false
@@ -153,10 +153,11 @@ pub fn toolbar_group_menus<Msg>(
                             v.decorative()
                         }
                         if arrow {
+                            let alone = actions[i].symbol.is_none() && actions[i].title.is_empty()
                             let (arrow, size): (Symbol, f32) = if actions[i].picks {
                                 (.ChevronUpChevronDown, 9.5)
                             } else { (.ChevronDown, 8.0) }
-                            symbol_at(mut v, "arrow", arrow, mid + ARROW_AWAY, size, ui.SYMBOL_BOLD, ink)
+                            symbol_at(mut v, "arrow", arrow, if alone { shine.x + shine.w / 2.0 } else { mid + ARROW_AWAY }, size, ui.SYMBOL_BOLD, ink)
                         }
                     }
                 }
