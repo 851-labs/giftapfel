@@ -2013,6 +2013,7 @@ pub fn InputMask.difference(m: ui.InputMask, other: ui.InputMask) -> ui.InputMas
 /// (wrap a `scroll` in a `col` or `stack` to intercept its input).
 ///
 /// Uncaptured `Move` reaches the hit control and its enclosing handlers, innermost first.
+/// A `Wheel` that a handler passes on goes to the ones around it too, and then to the scroll views.
 /// Buttons and drag handles keep their own visual hover and left-button actions.
 /// A `Down` returning `.Send` or `.Take` captures the pointer until `Up` or `Cancel` and moves
 /// keyboard focus to the node. Non-left presses never click or drag a control and go to the

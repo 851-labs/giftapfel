@@ -1935,7 +1935,8 @@ priv enum ProbeRole {
     MoveHover { target: InputTarget, x: f32, y: f32 }
     UpCaptured { target: InputTarget, button: ui.Button, started_on_top: bool, x: f32, y: f32 }
     CancelCaptured
-    Wheel { x: f32, y: f32 }
+    /// `target` is who was asked.
+    Wheel { target: InputTarget, x: f32, y: f32 }
     Key
     Composing { key: u64, empty: bool }
     CommitText { key: u64 }
@@ -2260,6 +2261,8 @@ priv fn local_pt(x: f32, y: f32, rect: ui.Rect) -> (f32, f32) {
         (0.0, 0.0)
     }
 }
+
+priv fn input_target(p: ui.authority.Pick) -> InputTarget { InputTarget { owner: p.target.owner, window: p.target.window, epoch: p.target.epoch } }
 
 priv fn make_pos_ev(move kind: ui.InputKind, x: f32, y: f32, rect: ui.Rect, mods: ui.Mods, time_ns: u64) -> ui.InputEvent {
     let (lx, ly) = local_pt(x, y, rect)
@@ -3360,7 +3363,7 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
         ui.Input.Wheel { x, y, dy, dx, precise, phase, momentum_phase } => {
             if w.pick_wheel(x, y) is .Some((p, rect)) {
                 w.input_stashed = .Some(clone_input(ev))
-                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Wheel { dx, dy, precise, phase, momentum: momentum_phase }, x, y, rect, meta.mods, meta.time_ns))
+                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { target: input_target(p), x, y }, make_pos_ev(.Wheel { dx, dy, precise, phase, momentum: momentum_phase }, x, y, rect, meta.mods, meta.time_ns))
                 return (move d, move pr)
             }
             let plan = ui.input_begin(mut w, ev, serial)
@@ -3370,7 +3373,7 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
         ui.Input.Pan { x, y, dy } => {
             if w.pick_wheel(x, y) is .Some((p, rect)) {
                 w.input_stashed = .Some(clone_input(ev))
-                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Wheel { dx: 0.0, dy, precise: true, phase: .None, momentum: .None }, x, y, rect, meta.mods, meta.time_ns))
+                let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { target: input_target(p), x, y }, make_pos_ev(.Wheel { dx: 0.0, dy, precise: true, phase: .None, momentum: .None }, x, y, rect, meta.mods, meta.time_ns))
                 return (move d, move pr)
             }
             let plan = ui.input_begin(mut w, ev, serial)
@@ -3381,7 +3384,7 @@ fn InputDriver.start_input<Msg: std.Clone>(mut w: ui.Scene<Msg>, ev: ui.Input, s
             // Only a node with `on_input` does something with it.
             let .Some((p, rect)) = w.pick_wheel(x, y) else { return (move d, .Done) }
             w.input_stashed = .Some(clone_input(ev))
-            let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { x, y }, make_pos_ev(.Pinch { by }, x, y, rect, meta.mods, meta.time_ns))
+            let pr = start_probe(mut d, mut w, p.target.owner.key, .Wheel { target: input_target(p), x, y }, make_pos_ev(.Pinch { by }, x, y, rect, meta.mods, meta.time_ns))
             return (move d, move pr)
         }
         ui.Input.Key { .. } | ui.Input.Preedit { .. } | ui.Input.Commit { .. } | ui.Input.Select { .. } => {
@@ -3708,7 +3711,13 @@ priv fn InputDriver.go_on<Msg: std.Clone>(mut d: InputDriver, mut w: ui.Scene<Ms
                         return .On { msg: move msg }
                     }
                 }
-                .Wheel { x, y } => {
+                .Wheel { target, x, y } => {
+                    // Who passes a wheel on leaves it to the handlers around it, and then to the scroll views.
+                    if !handled && w.input_stashed is .Some(ui.Input.Wheel { dx, dy, precise, phase, momentum_phase, .. })
+                        && w.input_around(target, x, y) is .Some((p, rect)) {
+                        let meta = d.input_meta
+                        return start_probe(mut d, mut w, p.target.owner.key, .Wheel { target: input_target(p), x, y }, make_pos_ev(.Wheel { dx, dy, precise, phase, momentum: momentum_phase }, x, y, rect, meta.mods, meta.time_ns))
+                    }
                     if handled {
                         let taken = std.mem.replace(mut w.input_stashed, .None)
                         // The fingers are off, whoever took the event: content they had stretched comes back.

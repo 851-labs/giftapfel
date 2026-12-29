@@ -1056,6 +1056,19 @@ fn Scene.pick_wheel<Msg>(w: Scene<Msg>, x: f32, y: f32) -> Option<(ui.authority.
     }
 }
 
+/// The nearest control around `inner` that hears of input at `(x, y)`, for a wheel that `inner` passed on.
+@budget(max_heap_allocs: 0)
+fn Scene.input_around<Msg>(w: Scene<Msg>, inner: ui.engine.InputTarget, x: f32, y: f32) -> Option<(ui.authority.Pick, ui.Rect)> {
+    let before = w.pointer_routes_len()
+    let inside = false
+    loop {
+        let (p, rect, at) = w.pick_input_below(x, y, before, ui.InputMask.of(.Wheel))?
+        if inside && ui.engine.in_subtree(w.members, inner.owner, p.target.owner) { return .Some((p, rect)) }
+        inside = inside || p.target.owner == inner.owner
+        before = at
+    }
+}
+
 priv fn Scene.right_click_block<Msg>(w: Scene<Msg>) -> Option<u64> {
     if !w.members.has_right_click { return .None }
     if w.routing.pointer_frozen { w.routing.pointer_frame.block } else { w.routing.displayed.block }
