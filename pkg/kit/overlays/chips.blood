@@ -18,6 +18,8 @@ pub struct ChipsField {
     pub w: f32 = 260.0
     /// What is wrong with the choice. It colors the edge, and VoiceOver says it.
     pub problem: str = ""
+    /// Only the chips, for a line of a page. A caret behind them shows that it has the keyboard.
+    pub bare: bool = false
     pub use: Use = Use {}
 }
 
@@ -49,22 +51,27 @@ pub fn chips_on<Msg>(mut s: ComboBox, move m: ChipMsg, menu: ComboMenu, mut c: u
     }
 }
 
+/// Before the first chip.
+priv fn ChipsField.lead(o: ChipsField) -> f32 { if o.bare { 0.0 } else { CHIP_GAP } }
+/// The room at the end of a line of chips.
+priv fn ChipsField.tail(o: ChipsField) -> f32 { if o.bare { 0.0 } else { CHIPS_END } }
+
 /// A chip: what it stands for, and where it is in the field.
 priv struct Chip { id: str, title: str, at: ui.Rect }
 
 priv fn chips_of<Msg>(mut v: ui.View<Msg>, menu: ComboMenu, o: ChipsField, p: Palette) -> Vec<Chip> {
     let out: Vec<Chip> = []
     let .Some(all) = menu.chosen else { return out }
-    let room = o.w - CHIP_GAP - CHIPS_END
-    let (x, y) = (CHIP_GAP, CHIP_GAP)
+    let room = o.w - CHIP_GAP - o.tail()
+    let (x, y) = (o.lead(), CHIP_GAP)
     for id in all {
         let title = id.clone()
         for option in menu.options { if option.id == id { title = option.title.clone() } }
         let font = p.font(.Callout)
         let short = shorten(mut v, title, font, room - CHIP_PAD - CHIP_X - CHIP_GAP, .Middle)
         let w = CHIP_PAD + std.f32.ceil(v.measure_text(short, font)) + CHIP_X + 2.0
-        if x > CHIP_GAP && x + w > room {
-            x = CHIP_GAP
+        if x > o.lead() && x + w > room {
+            x = o.lead()
             y += CHIP_H + CHIP_GAP
         }
         out.push(Chip { id: id.clone(), title: move short, at: ui.Rect.new(x, y, w, CHIP_H) })
@@ -87,7 +94,7 @@ pub fn chips_field<Msg>(
     let h = end + CHIP_GAP
     let id = v.scope_id().child(key)
     let f = feel(mut v, id, o.use, p)
-    let box = v.style(ui.Style { radius: p.m.radii.field, focus_for: id })
+    let box = if o.bare { ui.StyleId.none() } else { v.style(ui.Style { radius: p.m.radii.field, focus_for: id }) }
     v.stack(key, ui.Box { w: .Fixed(o.w), h: .Fixed(h), style: box }) { mut v =>
         let names = std.text.join([chip.title.clone() for chip in chips], ", ")
         let says = ComboVoice {
@@ -96,17 +103,30 @@ pub fn chips_field<Msg>(
         }
         combo_opens(mut v, s, says) { move m => send(.Menu(move m)) }
         if o.use.enabled && !chips.is_empty() { v.on_key(.Backspace, ui.Mods {}, send(.DropLast)) }
-        field_face(mut v, f, o.w, h, p)
+        if !o.bare { field_face(mut v, f, o.w, h, p) }
         field_problem(mut v, o.problem, o.w, h, p)
         if chips.is_empty() {
             let ink = if o.use.enabled { p.secondary } else { p.shade(DIM) }
-            let x = p.field_pad(h).left
-            line(mut v, o.prompt, x, o.w - CHIPS_END - x, p.font(.Body), ink)
+            let x = if o.bare { 0.0 } else { p.field_pad(h).left }
+            line(mut v, o.prompt, x, o.w - o.tail() - x, p.font(.Body), ink)
+        }
+        if o.bare && v.is_focused(id) {
+            let x = if chips.is_empty() { 0.0 } else { let last = chips[chips.len() - 1].at; last.x + last.w + CHIP_GAP }
+            plate(mut v, ui.Rect.new(x, end - CHIP_H + 2.0, 1.0, CHIP_H - 4.0), 0.5, p.accent)
         }
         for chip in chips { draw_chip(mut v, chip, o.use, p, send(.Drop(chip.id.clone()))) }
+        if o.bare { return }
         let ink = if o.use.enabled { p.secondary } else { p.shade(DIM) }
         ornament(mut v, "arrows", ui.Rect.new(o.w - CHIPS_END, 0.0, CHIPS_END, h), ui.Style {}) { mut v =>
             symbol_at(mut v, "symbol", .ChevronUpChevronDown, CHIPS_END / 2.0, 10.0, 0u8, ink)
+        }
+    }
+    if !o.use.enabled { return }
+    // Typing goes on in the search of the menu.
+    v.on_input() { move e =>
+        match move e.kind {
+            .Text { text } => .Send(send(.Menu(.Type { at: id, text: move text })))
+            _ => .Pass
         }
     }
 }

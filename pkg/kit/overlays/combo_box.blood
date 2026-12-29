@@ -13,7 +13,12 @@
 /// ```
 namespace kit
 
-pub struct ComboBox { priv list: ComboState = ComboState {}, priv pop: Pop = .Closed }
+pub struct ComboBox {
+    priv list: ComboState = ComboState {}
+    priv pop: Pop = .Closed
+    /// Typing on the control opened the menu, which closes with the choice, so that the next one can be typed.
+    priv typing: bool = false
+}
 /// A closed one. What is selected is in the owner's `ComboMenu`, not here.
 pub fn ComboBox.new() -> ComboBox { ComboBox {} }
 
@@ -55,11 +60,14 @@ pub fn ComboBox.is_open(s: ComboBox) -> bool { s.pop.is_open() }
 pub fn ComboBox.dismiss<Msg>(mut s: ComboBox, mut c: ui.Cmds<Msg>) {
     s.pop.dismiss(mut c)
     s.list = ComboState {}
+    s.typing = false
 }
 
 pub enum ComboMsg {
     /// The menu opens and closes. `list` is what scrolls in it.
     Pop { to: PopMsg, list: ui.Id }
+    /// `text` was typed on the control `at`. It opens the menu and is looked for there.
+    Type { at: ui.Id, text: str }
     /// In the open menu.
     List(ComboPanelMsg)
 }
@@ -68,8 +76,22 @@ pub enum ComboMsg {
 pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut c: ui.Cmds<Msg>) -> Option<ComboPick> {
     let inner = match move m {
         .Pop { to, list } => {
+            if to is .Shown { back, focus } {
+                s.pop.on(if s.typing { PopMsg.Shown { back, focus: ui.Id.none() } } else { to }, mut c)
+                if s.typing { c.focus_caret(focus) }
+                s.list.show(menu, list, mut c)
+                return .None
+            }
             s.pop.on(to, mut c)
-            if to is .Shown { .. } { s.list.show(menu, list, mut c) } else { s.list = ComboState {} }
+            s.list = ComboState {}
+            s.typing = false
+            return .None
+        }
+        .Type { at, text } => {
+            // More letters can come before the search has the keyboard.
+            if !s.pop.is_open() { s.pop.on(.Toggle(at), mut c) }
+            s.list = ComboState.searching("${s.list.query}$text")
+            s.typing = true
             return .None
         }
         .List(inner) => inner
@@ -83,7 +105,7 @@ pub fn ComboBox.on<Msg>(mut s: ComboBox, move m: ComboMsg, menu: ComboMenu, mut 
         s.list = ComboState { page: move pick.id }
         return .None
     }
-    if menu.chosen is .None { s.dismiss(mut c) }
+    if menu.chosen is .None || s.typing { s.dismiss(mut c) }
     .Some(move pick)
 }
 

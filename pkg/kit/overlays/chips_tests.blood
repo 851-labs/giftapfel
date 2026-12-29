@@ -67,3 +67,21 @@ test "A chip has a button that takes it away, and Backspace takes the last one" 
     d.key(.Backspace)
     assert d.page.chosen.is_empty()
 }
+
+test "Typing on the field looks for a choice" {
+    let d = page()
+    assert d.tab_to("Labels")
+    d.kind("co")
+    d.frames(4)
+    d.kind("nd")
+    assert d.page.box.typed() == "cond"
+    d.key(.Enter)
+    assert d.page.chosen == ["one", "two"]
+    // The keyboard comes back to the field, which looks for something else.
+    d.frames(4)
+    assert !d.page.box.is_open()
+    d.kind("third")
+    d.frames(4)
+    d.key(.Enter)
+    assert d.page.chosen == ["one", "two", "three"]
+}
