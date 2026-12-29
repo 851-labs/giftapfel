@@ -4,4 +4,8 @@ namespace giftapfel
 /// The Mac as it is. The kit can turn small glass light or dark by what lies under it, and Apple's doesn't.
 pub fn theme() -> kit.Theme { kit.Theme { metrics: kit.Metrics { glass_turns: false }, ..kit.MAC } }
 /// Colors, type and motion for this frame. Every control of the kit takes it.
-pub fn palette<Msg>(mut v: ui.View<Msg>) -> kit.Palette { theme().palette(v.look()) }
+pub fn palette<Msg>(mut v: ui.View<Msg>) -> kit.Palette {
+    let p = theme().palette(v.look())
+    if !(v.springs.pref is .Full) { p.reduce_motion = true }
+    p
+}
