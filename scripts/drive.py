@@ -21,7 +21,7 @@ READY_S, ANSWER_S, STOP_S = 30, 60, 8
 
 HELP = """Runs an app without a window, a Dock icon or a permission, and drives it from separate commands.
 
-  ./b drive start pixelbook [SECTION] [--name NAME] [flags]   or any other app that uses pkg/replay
+  ./b drive start giftapfel [SECTION] [--name NAME] [flags]   or any other app that uses pkg/replay
   ./b drive tree [--json] [--full]      what is there, with a number for every control
   ./b drive do 'press #12' 'type hello' 'key cmd+s'
   ./b drive shot OUT.png                a picture of the window at rest

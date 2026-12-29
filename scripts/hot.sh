@@ -5,13 +5,14 @@
 set -eu
 blood=$1
 app=$2
+package=$(sh scripts/package.sh "$app")
 shift 2
 folder="$PWD/build/hot-$app"
 mkdir -p "$folder"
 rm -f "$folder"/*.dylib
 # Before the build, so that a change saved during it is loaded too.
 touch "$folder/built"
-"$blood" build "$app.main" --dev --export-rt -o "build/$app-hot"
+"$blood" build "$package.main" --dev --export-rt -o "build/$app-hot"
 "build/$app-hot" --hot "$folder" "$@" &
 running=$!
 trap 'kill $running 2>/dev/null || true' EXIT INT TERM
@@ -19,7 +20,7 @@ count=0
 while kill -0 $running 2>/dev/null; do
     if [ -n "$(find examples pkg -name '*.blood' -newer "$folder/built" | head -1)" ]; then
         touch "$folder/built"
-        if "$blood" build "$app.hot_reload" --dev --emit dylib --state-type "$app.State" -o "$folder/new.dylib"; then
+        if "$blood" build "$package.hot_reload" --dev --emit dylib --state-type "$package.State" -o "$folder/new.dylib"; then
             count=$((count + 1))
             mv "$folder/new.dylib" "$folder/$count.dylib"
         fi

@@ -1,0 +1,15 @@
+/// The window and every control of the library, on one page that scrolls.
+Package {
+    name: "gallery"
+    entry: "gallery.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
+    deps: [
+        Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }, Dep { name: "text" }, Dep { name: "kit", allow_ffi: true }
+        Dep { name: "giftapfel", allow_ffi: true }, Dep { name: "replay", allow_ffi: true }, Dep { name: "motion", source: .Blood }
+    ]
+    test_deps: [Dep { name: "verify", source: .Blood }]
+    ffi: Ffi {
+        symbols: ["gallery_hot", "gallery_sources"]
+        macos: Link { c_sources: ["parts/sources.c"], c_flags: ["-std=c23"] }
+    }
+}

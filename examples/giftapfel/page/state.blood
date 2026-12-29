@@ -1,0 +1,58 @@
+/// What the window holds and what can happen to it.
+namespace gallery
+
+/// The frame with the sidebar open or closed.
+fn frame_of(side: bool) -> giftapfel.Chrome {
+    giftapfel.Chrome.new(giftapfel.Panes {
+        side: giftapfel.PaneSize { usual: 256.0, min: 200.0, max: 344.0 }, side_open: side
+    })
+}
+
+enum Msg {
+    Start
+    /// The window or the column of the page has another width.
+    Size(f32, bool), Column(f32)
+    List(kit.navigation.Msg)
+    Filter(str), OpenFirst, EndSearch, Find
+    /// Shows the section with this number, and the one before or after.
+    Go(u64), Step(i64)
+    /// Shows it at once.
+    Show(u64)
+    /// The keyboard goes to the list.
+    ToList
+    Chrome(giftapfel.ChromeMsg)
+    /// The other look.
+    Turn
+    /// Asks which theme, takes one, or takes the one after this.
+    PickTheme(kit.MenuMsg), Theme(u64), NextTheme
+    /// What a frame showed.
+    Saw(Sight), Measure, Measured(Vec<f32>)
+    Live(LiveMsg)
+    ToggleHud, Key(kit.commands.StrokeMsg)
+}
+
+struct State {
+    /// Follows the Mac unless told otherwise.
+    look: ui.Appearance = .System
+    wide: f32 = 1240.0
+    chrome: giftapfel.Chrome = frame_of(true)
+    themes: kit.MenuState = kit.MenuState.new()
+    list: kit.navigation.State = kit.navigation.State.new("Sections", top: kit.navigation.UNDER_SEARCH)
+    query: str = ""
+    /// The packages whose sections the list hides.
+    folded: Vec<str> = []
+    map: kit.commands.Keymap = kit.commands.Keymap.new(commands())
+    strokes: kit.commands.Strokes = kit.commands.Strokes.new()
+    page: Page = Page {}
+    live: Live = Live {}
+    /// The section to start at.
+    first: u64 = 0
+    /// The window has just opened.
+    arriving: bool = true
+    /// What the window looks like now.
+    dark: bool = false
+    look_set: ui.Appearance = .System
+    /// `--pictures`: the sections left to draw, each in one look.
+    poses: Vec<(u64, ui.Appearance)> = []
+    tools: replay.tools.Tools = replay.tools.Tools.new()
+}

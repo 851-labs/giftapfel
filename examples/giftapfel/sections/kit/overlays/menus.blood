@@ -1,0 +1,126 @@
+/// Menus under a button, over a value and where a right click was, and the panels of macOS for files.
+namespace gallery.menus
+
+pub enum Msg {
+    Menu(Which, kit.MenuMsg), Chose(str), Pick(u64), Toggle
+    Open, Save
+    /// A panel is done. `Cmds.paths` has what was picked.
+    Files
+}
+
+@derive(Copy) pub enum Which { Actions, Mode }
+
+pub struct State {
+    said: str = ""
+    mode: u64 = 0
+    wraps: bool = true
+    /// Only one is ever open.
+    menu: kit.MenuState = kit.MenuState.new()
+    asked: Which = .Actions
+}
+
+priv const MODES: [str; 3] = ["Fast", "Balanced", "Thorough"]
+
+pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Part<Msg>>) {
+    let room = r.shelf()
+    let said = if s.said == "" { "Opens on the press" } else { "Chose ${s.said}" }
+    gallery.group(mut v, "Pull-down", said, 28.0, r, p) { mut v =>
+        let open: Msg = .Menu(.Actions, .Toggle(kit.anchor(v, "actions")))
+        kit.icon_button(mut v, "actions", "Actions", .Ellipsis, kit.IconButton { menu: true }, p, open)
+    }
+    gallery.group(mut v, "Pop-up", "", 24.0, r, p) { mut v =>
+        let wide = kit.popup_width(mut v, MODES[2], kit.Popup {}, p.m)
+        let open: Msg = .Menu(.Mode, gallery.opens_over(v, "mode", s.mode))
+        kit.popup(mut v, "mode", "Mode", MODES[s.mode], kit.Popup { w: wide }, p, open)
+    }
+    gallery.group(mut v, "Context menu", "", 72.0, r, p) { mut v =>
+        let wide = std.f32.min(room, 420.0)
+        let open: Msg = .Menu(.Actions, .OpenHere(kit.anchor(v, "area")))
+        v.button_box(
+            "area", "Area with a menu", .Fixed(wide), .Fixed(72.0),
+            v.style(ui.Style {
+                bg: .Some(p.fill_weak), color: .Some(ui.Color.clear()), radius: p.m.radii.panel, squircle: true
+                focus_for: v.scope_id().child("area")
+            }),
+            open.clone()
+        )
+        v.on_input { move e => match e.kind {
+            .Down { button, .. } if kit.opens_menu(button, e.mods) => .Menu(open.clone()), _ => .Pass
+        } }
+        kit.place_styled(
+            mut v, "words", ui.Rect.new(16.0, 28.0, wide - 32.0, 16.0), ui.Style { blocks_input: false }
+        ) { mut v =>
+            gallery.say(
+                mut v, "text",
+                if s.wraps { "Right-click here. Lines wrap." } else { "Right-click here. Lines don’t wrap." }, 0.0,
+                p.font(.Body), p.secondary
+            )
+        }
+    }
+    gallery.group(mut v, "Files", "", 24.0, r, p) { mut v =>
+        v.row("buttons", ui.Box { gap: 8.0 }) { mut v =>
+            kit.button(mut v, "open", "Choose Folder…", kit.Button {}, p, .Open)
+            kit.button(mut v, "save", "Save As…", kit.Button {}, p, .Save)
+        }
+    }
+}
+
+/// Over the window, at the end of its root.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    let which = s.asked
+    gallery.menu_over(mut v, "menu", s.menu, s.shown(), "Menu", p) { m => .Menu(which, m) }
+}
+priv fn State.shown(s: State) -> ui.Menu<Msg> {
+    match s.asked { .Actions => actions(s), .Mode => gallery.choices(MODES[..], s.mode) { i => .Pick(i) } }
+}
+/// With a bit of everything.
+priv fn actions(s: State) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    m.header("Conversation")
+    m.item("Rename…", .Chose("Rename"))
+    kit.menu_symbol(mut m, .Pencil)
+    m.item("Duplicate", .Chose("Duplicate"))
+    kit.menu_symbol(mut m, .PlusSquareOnSquare)
+    m.key(ui.cmd("d"))
+    m.item("Archive", .Chose("Archive"))
+    kit.menu_symbol(mut m, .Archivebox)
+    m.enabled(false)
+    m.line()
+    kit.submenu(mut m, "Move To", .Folder) { mut m =>
+        m.item("Work", .Chose("Work"))
+        m.item("Home", .Chose("Home"))
+        m.menu("Other") { mut m => for name in ["Travel", "Garden", "Kitchen"] { m.item(name, .Chose(name.clone())) } }
+    }
+    m.item("Wrap Lines", .Toggle)
+    m.checked(s.wraps)
+    m.key(ui.alt("z"))
+    m.line()
+    m.item("Delete  ⌘K ⌘D", .Chose("Delete"))
+    kit.menu_symbol(mut m, .Trash)
+    m.destructive()
+    move m
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Menu(which, m) => {
+            s.asked = which
+            gallery.choose(mut s.menu, m, s.shown(), mut cmds) { m => .Menu(which, m) }
+        }
+        .Chose(what) => s.said = move what
+        .Pick(i) => {
+            s.mode = i
+            s.said = MODES[i].clone()
+        }
+        .Toggle => s.wraps = !s.wraps
+        .Open => cmds.open_files(
+            ui.FilePanel { message: "Nothing in it is read.", prompt: "Choose", files: false, folders: true }, .Files
+        )
+        .Save => cmds.save_file(ui.FilePanel { name: "Transcript.md", types: ["md"] }, .Files)
+        .Files => s.said = if cmds.paths().is_empty() {
+            "Cancel"
+        } else {
+            std.path.file_name(cmds.paths()[0]) ?? "nothing"
+        }
+    }
+}

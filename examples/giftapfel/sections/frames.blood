@@ -1,0 +1,95 @@
+/// A whole window in a small one: sidebar, inspector, dividers and toolbar, all working.
+namespace gallery.frames
+
+pub enum Msg { Chrome(giftapfel.ChromeMsg), Pick(u64) }
+pub struct State {
+    chrome: giftapfel.Chrome = giftapfel.Chrome.new(giftapfel.Panes {
+        side: giftapfel.PaneSize { usual: 170.0, min: 130.0, max: 260.0 }
+        inspector: giftapfel.PaneSize { usual: 180.0, min: 150.0, max: 260.0 }, inspector_open: true
+    })
+    picked: u64 = 0
+}
+
+const PLACES: [(str, kit.Symbol); 4] = [
+    ("Orchard", .RectangleStack), ("Apples", .Tag), ("Letters", .TextBubble), ("Cellar", .Archivebox)
+]
+const TALL: f32 = 400.0
+
+pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Part<Msg>>) {
+    gallery.large(mut v, "A window", "Drag the lines beside the panes, double-click them, hover the toolbar, and scroll", r, p) { mut v =>
+        edge(mut v, r.wide(), p) { mut v, w => inside(s, mut v, w, p) }
+    }
+}
+/// The line around a window in the page.
+fn edge<M>(mut v: ui.View<M>, w: f32, p: kit.Palette, body: (mut ui.View<M>, f32) -> ()) {
+    let look = v.style(ui.Style {
+        border: .Some(p.separator), border_w: 1.0, radius: giftapfel.INSIDE_CORNER + 1.0, squircle: true
+        pad: ui.Insets.all(1.0)
+    })
+    v.stack("edge", ui.Box { w: .Fixed(w), h: .Fixed(TALL + 2.0), style: look }) { mut v => body(mut v, w - 2.0) }
+}
+
+priv fn inside(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let frame = giftapfel.Frame { scroll: giftapfel.content_id(v, "list"), least: 240.0, inside: .Some((w, TALL)) }
+    giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
+        { mut v, w => places(mut v, s.picked, w, p) { i => .Pick(i) } }, { mut v, w => apples(mut v, w, p) }
+        { mut v, l, r => toolbar(s, mut v, w, l, r) }, { mut v, w => facts(s, mut v, w, p) })
+}
+
+/// The rows of a sidebar.
+fn places<M: std.Clone>(mut v: ui.View<M>, picked: u64, w: f32, p: kit.Palette, pick: u64 -> M) {
+    let p = p.on_pane()
+    v.col("places", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, right: 10.0, top: giftapfel.BAR } }) { mut v =>
+        for i in 0..PLACES.len {
+            let (name, symbol) = PLACES[i].clone()
+            let bg: Option<ui.Color> = if i == picked { .Some(p.fill_strong) } else { .None }
+            let look = v.style(ui.Style { bg, radius: 8.0, squircle: true, focus_for: kit.touch_id(kit.anchor(v, name)) })
+            v.stack(name, ui.Box { h: .Fixed(30.0), style: look }) { mut v =>
+                kit.line(mut v, name, 32.0, w - 60.0, p.font(.Body), p.label)
+                kit.icon_at(mut v, "symbol", symbol, kit.IconLook { x: 18.0, pt: 14.0, ink: p.accent }, p)
+                kit.touch(mut v, name, kit.Use {}, pick(i))
+                if i == picked { v.describe(ui.SELECTED, "") }
+            }
+        }
+    }
+}
+/// The rows of a page, or of a list.
+fn apples<M>(mut v: ui.View<M>, w: f32, p: kit.Palette) {
+    let inks: [ui.Color; 5] = [p.red, p.orange, p.yellow, p.green, p.blue]
+    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: 12.0 } }) { mut v =>
+        for i in 0..40 {
+            v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 20.0 } }) { mut v =>
+                v.rect("dot", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: v.style(ui.Style { bg: .Some(inks[i % 5]), radius: 10.0 }) })
+                gallery.say(mut v, "name", "Apple ${i + 1}", w - 60.0, p.font(.Body), p.label)
+            }
+        }
+    }
+}
+
+priv fn toolbar(s: State, mut v: ui.View<Msg>, w: f32, left: f32, right: f32) {
+    // There are no buttons of a window at its left.
+    let pad = ui.Insets { left: left + 10.0, right: 10.0 }
+    let through = v.style(ui.Style { blocks_input: false })
+    v.row("row", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad, style: through }) { mut v =>
+        giftapfel.glass_button(mut v, "side", "Toggle the Example’s Sidebar", .SidebarLeft, .Chrome(.ToggleSide))
+        // The title keeps clear of the inspector.
+        let room = std.f32.max(1.0, w - left - std.f32.max(right, 46.0) - 66.0)
+        giftapfel.bar_title(mut v, "title", PLACES[s.picked].0, "40 apples", room)
+        giftapfel.glass_button(mut v, "inspector", "Toggle the Example’s Inspector", .SidebarRight, .Chrome(.ToggleInspector))
+    }
+}
+priv fn facts(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let p = p.on_pane()
+    v.col("facts", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets { left: 16.0, right: 16.0, top: giftapfel.BAR + 6.0 } }) { mut v =>
+        for (name, value) in [("Place", PLACES[s.picked].0.clone()), ("Apples", "40"), ("Poisoned", "1")] {
+            v.row(name, ui.Box { w: .Fixed(w - 32.0), justify: .SpaceBetween }) { mut v =>
+                gallery.say(mut v, "name", name, 0.0, p.font(.Subheadline), p.secondary)
+                gallery.say(mut v, "value", value, 0.0, p.font(.Subheadline), p.label)
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg { .Chrome(m) => s.chrome.on(m, cmds.now()), .Pick(i) => s.picked = i }
+}

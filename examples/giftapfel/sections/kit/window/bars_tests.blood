@@ -1,0 +1,62 @@
+/// What the keyboard and a narrow window do with an editor's bars.
+namespace gallery.bars
+
+priv struct Page { inner: State, codes: gallery.Codes = gallery.Codes {} }
+impl ui.App<gallery.Part<Msg>> for Page {
+    fn draw(s: Page, mut v: ui.View<gallery.Part<Msg>>) {
+        let p = kit.palette_of(v.look())
+        let r = gallery.Room { w: v.vw, id: "", codes: s.codes }
+        v.col("page", ui.Box {}) { mut v => draw(s.inner, r, p, mut v) }
+        v.scope("own", { (move m: Msg) -> gallery.Part<Msg> => .Own(move m) }) { mut v => draw_over(s.inner, p, mut v) }
+    }
+    fn on(mut s: Page, msg: gallery.Part<Msg>, mut cmds: ui.Cmds<gallery.Part<Msg>>) {
+        cmds.scope({ (move m: Msg) -> gallery.Part<Msg> => .Own(move m) }) { mut c =>
+            if msg is .Own(m) { on(mut s.inner, m.clone(), mut c) }
+        }
+    }
+}
+priv fn rig(share: f32) -> kit.testing.Desk<Page, gallery.Part<Msg>> {
+    let inner = start()
+    inner.share = share
+    kit.testing.Desk.open(900.0, 600.0, Page { inner: move inner })
+}
+
+test "a rail is one stop for Tab, and the arrow keys go along it and around" {
+    let d = rig(1.0)
+    assert d.tab_to("Files")
+    assert kit.testing.ring_fault(d.scene) is .None
+    d.key(.Down)
+    assert d.focus().starts_with("Search")
+    d.key(.Up)
+    d.key(.Up)
+    assert d.focus().starts_with("Settings")
+    d.click("Changes, 12 changes")
+    assert d.page.inner.view == "changes"
+    d.click("Changes, 12 changes")
+    assert d.page.inner.view.is_empty()
+}
+
+test "the arrow keys walk the tools past those that are off" {
+    let d = rig(1.0)
+    assert d.tab_to("Run")
+    d.key(.Right)
+    assert d.focus().starts_with("Scheme")
+    d.click("Italic")
+    assert d.page.inner.tools[7].on
+}
+
+test "a narrow window keeps what matters and puts the rest in a menu" {
+    let d = rig(0.0)
+    assert d.scene.place_named("Run") is .Some(_)
+    assert d.scene.place_named("Split Editor") is .None
+    assert d.scene.place_named("divider.blood") is .Some(_)
+    assert d.scene.place_named("Branch main") is .Some(_) && d.scene.place_named("Spaces: 4") is .None
+    // Around the start of the row.
+    assert d.tab_to("Run")
+    d.key(.Left)
+    assert d.focus().starts_with("More")
+    d.key(.Space)
+    d.frames(3)
+    d.click("Release")
+    assert d.page.inner.said == "Tool Release"
+}

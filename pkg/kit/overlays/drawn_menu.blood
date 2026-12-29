@@ -11,8 +11,8 @@
 /// }
 /// ```
 ///
-/// A button opens it with `.Toggle(kit.anchor(v, "its key"))`, and a right click with `.OpenAt` or `.OpenHere`. What macOS carries
-/// out itself, `ui.Menu.standard`, doesn't show in it.
+/// A button opens it with `.Toggle(kit.anchor(v, "its key"))`, and a right click with `.OpenAt`, or `.OpenHere` where
+/// its point isn't known. What macOS carries out itself, `ui.Menu.standard`, doesn't show in it.
 ///
 /// `on` also gives the id of a submenu of `ui.Menu.later` when it opens. The menu stays open then, and shows what its
 /// owner has put into it by the next draw.

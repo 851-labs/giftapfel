@@ -1,0 +1,55 @@
+/// The menus of the sections. The kit draws them, and `draw_over` has them.
+namespace gallery
+
+/// An item for each of `names`, with a check at the chosen one. `send` gets its number.
+pub fn choices<Msg>(names: [str], chosen: u64, send: u64 -> Msg) -> ui.Menu<Msg> {
+    let m = ui.Menu.new<Msg>()
+    for i in 0..names.len() {
+        m.item(names[i], send(i))
+        m.checked(i == chosen)
+    }
+    m
+}
+/// Opens `choices` over the pop-up button `key` in this scope, with the chosen one on its value.
+pub fn opens_over<Msg>(v: ui.View<Msg>, key: str, chosen: u64, lead: f32 = 10.0) -> kit.MenuMsg {
+    .OpenOver { id: kit.anchor(v, key), lead, row: chosen.to_u32() + 1 }
+}
+/// Draws `menu` over the window while it is open. `name` is what VoiceOver calls it.
+pub fn menu_over<Msg: std.Clone>(
+    mut v: ui.View<Msg>, key: str, s: kit.MenuState, menu: ui.Menu<Msg>, name: str, p: kit.Palette
+    send: kit.MenuMsg -> Msg
+) {
+    kit.drawn_menu(mut v, key, s, menu.nodes(), kit.DrawnMenu { name: name.clone() }, p, send)
+}
+/// For `on`: sends what was chosen in `menu`.
+pub fn choose<Msg>(
+    mut s: kit.MenuState, m: kit.MenuMsg, move menu: ui.Menu<Msg>, mut cmds: ui.Cmds<Msg>, send: kit.MenuMsg -> Msg
+) {
+    if s.on(m, menu.nodes(), mut cmds, send) is .Some(id) && menu.take(id) is .Some(msg) { cmds.send(move msg) }
+}
+
+/// The menu of a Markdown text, and what was under the pointer when it opened.
+struct TextMenu { at: kit.MenuState = kit.MenuState.new(), link: Option<u32> = .None }
+
+/// Opens it if the text asks for that.
+pub fn TextMenu.answer<Msg>(
+    mut t: TextMenu, ask: Option<kit.markdown.Ask>, mut cmds: ui.Cmds<Msg>, send: kit.MenuMsg -> Msg
+) {
+    if ask is .Some(.Menu { link, id, x, y }) {
+        t.link = link
+        cmds.send(send(.OpenAt { id, x, y }))
+    }
+}
+pub fn TextMenu.draw<Msg: std.Clone>(
+    t: TextMenu, mut v: ui.View<Msg>, text: kit.markdown.State, p: kit.Palette, send: kit.MenuMsg -> Msg
+) {
+    kit.drawn_menu(mut v, "text menu", t.at, text.menu(t.link).nodes(), kit.DrawnMenu { name: "Text" }, p, send)
+}
+/// For `on`: gives the text what was chosen, through `say`.
+pub fn TextMenu.on<Msg>(
+    mut t: TextMenu, m: kit.MenuMsg, text: kit.markdown.State, mut cmds: ui.Cmds<Msg>, send: kit.MenuMsg -> Msg
+    say: (move kit.markdown.Msg) -> Msg
+) {
+    let menu = text.menu(t.link)
+    if t.at.on(m, menu.nodes(), mut cmds, send) is .Some(id) && menu.take(id) is .Some(msg) { cmds.send(say(move msg)) }
+}

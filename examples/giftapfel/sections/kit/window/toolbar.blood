@@ -1,0 +1,123 @@
+/// What a window's toolbar is made of.
+namespace gallery.toolbar
+
+pub enum Msg { Press(str), Step(i32), Menu(kit.MenuMsg), Views(kit.MenuMsg), Model(u64), Show(u64), Find(str) }
+
+pub struct State {
+    said: str = ""
+    at: i32 = 1
+    model: u64 = 0
+    menu: kit.MenuState = kit.MenuState.new()
+    view: u64 = 1
+    views: kit.MenuState = kit.MenuState.new()
+    find: str = ""
+}
+
+priv const MODELS: [str; 3] = ["Quick", "Everyday", "Most Capable"]
+
+pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Part<Msg>>) {
+    let room = r.shelf()
+    let off = kit.Use { enabled: false }
+    let pages: [str; 4] = ["Inbox", "Today", "Drafts", "Archive"]
+    let said = if s.said == "" { "" } else { "Pressed ${s.said}" }
+    gallery.group(mut v, "Buttons", said, 36.0, r, p) { mut v =>
+        let f = gallery.Flow { w: room, h: 36.0, gap: 10.0 }
+        for (name, symbol) in [
+            ("Toggle Sidebar", kit.Symbol.SidebarLeft), ("New Thread", kit.Symbol.SquareAndPencil)
+            ("Toggle Inspector", kit.Symbol.SidebarRight)
+        ] {
+            f.slot(mut v, 36.0) { mut v =>
+                kit.toolbar_button(mut v, "button", name, symbol, kit.Use {}, p, .Press(name.clone()))
+            }
+        }
+        f.slot(mut v, 36.0) { mut v =>
+            kit.toolbar_button(mut v, "button", "Share, off", .SquareAndArrowUp, off, p, .Press("Share"))
+        }
+    }
+    gallery.group(mut v, "Groups", "", 36.0, r, p) { mut v =>
+        let f = gallery.Flow { w: room, h: 36.0, gap: 10.0 }
+        f.slot(mut v, kit.HISTORY_WIDTH) { mut v =>
+            kit.toolbar_history(
+                mut v, "history", "History", kit.History { can_back: s.at > 0, can_forward: s.at < 3 },
+                p, { (by) -> Msg => .Step(by) }
+            )
+        }
+        let pair: Vec<kit.ToolbarAction> = [
+            kit.ToolbarAction { symbol: .Magnifyingglass, name: "Search" }
+            kit.ToolbarAction { symbol: .SquareAndPencil, name: "New Thread" }
+        ]
+        f.slot(mut v, kit.ACTIONS_WIDTH) { mut v =>
+            kit.toolbar_group(
+                mut v, "actions", "Threads", pair, kit.ToolbarGroup { w: kit.ACTIONS_WIDTH }, p,
+                { (i) -> Msg => .Press(if i == 0 { "Search" } else { "New Thread" }) }
+            )
+        }
+        f.slot(mut v, 140.0) { mut v =>
+            gallery.say(mut v, "page", pages[s.at.to_u64()], 0.0, p.weight(.Large, ui.FACE_SEMIBOLD), p.label)
+        }
+    }
+    gallery.group(mut v, "Picker", "", 36.0, r, p) { mut v =>
+        let f = gallery.Flow { w: room, h: 36.0, gap: 10.0 }
+        let wide = kit.toolbar_picker_width(mut v, MODELS[2], p.m)
+        f.slot(mut v, wide) { mut v =>
+            kit.toolbar_picker(
+                mut v, "model", "Model", MODELS[s.model], kit.ToolbarPicker { w: wide }, p
+                .Menu(gallery.opens_over(v, "model", s.model, 12.0))
+            )
+        }
+        f.slot(mut v, wide) { mut v =>
+            kit.toolbar_picker(
+                mut v, "off", "Model, off", MODELS[s.model], kit.ToolbarPicker { w: wide, use: off }, p,
+                .Menu(.Dismiss)
+            )
+        }
+    }
+    gallery.group(mut v, "Views and search", "", 36.0, r, p) { mut v =>
+        let f = gallery.Flow { w: room, h: 36.0, gap: 10.0 }
+        let views: Vec<kit.ToolbarAction> = [
+            kit.ToolbarAction { symbol: .SquareGrid2x2, name: "Icons", chosen: s.view == 0 }
+            kit.ToolbarAction { symbol: .ListBullet, name: "List", chosen: s.view == 1 }
+            kit.ToolbarAction { symbol: .RectangleSplit3x1, name: "Columns", chosen: s.view == 2 }
+        ]
+        f.slot(mut v, 120.0) { mut v =>
+            kit.toolbar_group(
+                mut v, "views", "View", views, kit.ToolbarGroup { w: 120.0, divider: true }, p
+                { (i) -> Msg => .Show(i) }
+            )
+        }
+        let one: Vec<kit.ToolbarAction> = [
+            kit.ToolbarAction { symbol: .SquareGrid2x2, name: "View", opens: true, picks: true }
+        ]
+        f.slot(mut v, 45.0) { mut v =>
+            let opens: Msg = .Views(.Toggle(kit.anchor(v, "one")))
+            kit.toolbar_group(mut v, "one", "View", one, kit.ToolbarGroup { w: 45.0 }, p, { (_i) -> Msg => opens.clone() })
+        }
+        f.slot(mut v, 200.0) { mut v =>
+            let look = kit.Search { name: "Search in the toolbar" }
+            kit.toolbar_search(mut v, "search", s.find, look, p.m.toolbar_control, p) { (move t) -> Msg => .Find(move t) }
+        }
+    }
+}
+
+priv fn models(s: State) -> ui.Menu<Msg> { gallery.choices(MODELS[..], s.model) { i => .Model(i) } }
+priv fn views(s: State) -> ui.Menu<Msg> { gallery.choices(["as Icons", "as List", "as Columns"], s.view) { i => .Show(i) } }
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    gallery.menu_over(mut v, "models", s.menu, models(s), "Model", p) { m => .Menu(m) }
+    gallery.menu_over(mut v, "views", s.views, views(s), "View", p) { m => .Views(m) }
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Press(name) => s.said = move name
+        .Step(by) => {
+            s.at = std.num.clamp(s.at + by, 0, 3)
+            s.said = if by < 0 { "Back" } else { "Forward" }
+        }
+        .Menu(m) => gallery.choose(mut s.menu, m, models(s), mut cmds) { m => .Menu(m) }
+        .Views(m) => gallery.choose(mut s.views, m, views(s), mut cmds) { m => .Views(m) }
+        .Model(i) => s.model = i
+        .Show(i) => s.view = i
+        .Find(words) => s.find = move words
+    }
+}
