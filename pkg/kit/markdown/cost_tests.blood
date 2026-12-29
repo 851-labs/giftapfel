@@ -44,13 +44,3 @@ test "an image is found wherever it is in a reply" {
     let d = Doc.markdown("$line![x](one.png)\n\n$line> ![y](two.png)\n\n$line- ![z](three.png)\n\n![no](four.png) text")
     assert [b.image.clone() for b in d.blocks if !b.image.is_empty()] == ["one.png", "two.png", "three.png"]
 }
-test "a word more in an answer that goes on takes as long as the answer is" {
-    let grew = kit.testing.growth(60) { n =>
-        let s = State.answer_of("")
-        let words = std.text.repeat("Some **bold** text and `code` with a few more words in it.\n\n", n)
-        let from = std.perf.now_ns()
-        for i in 0u64..8u64 { s.write(words[0..words.len() - 40 + i].clone(), 1_000_000_000 + i) }
-        std.perf.now_ns() - from
-    }
-    assert grew < kit.testing.MOST_GROWTH
-}

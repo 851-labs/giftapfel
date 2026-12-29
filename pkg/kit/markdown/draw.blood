@@ -74,7 +74,7 @@ priv fn name_heading<M>(mut v: ui.View<M>, a: Art, index: u64) {
     let at = kit.open_at(mut v, "heading$index", a.x + b.x, top)
     let words = v.open_stack("words", ui.Box { w: .Fixed(b.w), h: .Fixed(tall) })
     v.describe_heading(std.num.min(level, 6).to_u8())
-    v.describe_name(a.doc.words()[a.doc.pieces[b.piece].start.to_u64()..a.doc.pieces[b.piece].end.to_u64()])
+    v.describe_name(a.doc.piece_text(a.doc.pieces[b.piece]))
     v.end(move words)
     v.end(move at)
 }
@@ -111,13 +111,9 @@ priv fn draw_margins<Msg>(mut v: ui.View<Msg>, a: Art) {
     for b in a.laid.bodies {
         let block: view Block = a.doc.blocks[b.block]
         let ink = if block.quote > 0 || block.note > 0 { Ink.Secondary } else { Ink.Label }
-        if block.marker == "•" && a.doc.style is .Answer {
-            let y = a.y + b.y + b.base(0) - 8.0
-            kit.fill(mut v, ui.Rect.new(a.x + block.marker_x, y, 6.0, 6.0), a.p.tone(0.5), 3.0)
-        } else if !block.marker.is_empty() {
-            let font = ui.Font.sized(a.p.size(.Body) + a.doc.style.body() - kit.BODY, a.p.m.type.regular)
+        if !block.marker.is_empty() {
             kit.put_text(
-                mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, font, ink.color(a.p),
+                mut v, block.marker, a.x + block.marker_x, a.y + b.y + b.base(0), 28.0, a.p.font(.Body), ink.color(a.p),
             )
         }
         let above: u64 = if b.block > 0 { a.doc.blocks[b.block - 1].quote } else { 0 }

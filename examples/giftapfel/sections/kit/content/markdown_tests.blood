@@ -23,5 +23,5 @@ test "a right click opens the menu of the text under the pointer" {
     d.frames(4)
     d.click("Select All")
     d.frames(2)
-    assert d.page.inner.texts[1].has_selection() && !d.page.inner.texts[0].has_selection()
+    assert !d.page.inner.texts[1].selected().is_empty() && d.page.inner.texts[0].selected().is_empty()
 }

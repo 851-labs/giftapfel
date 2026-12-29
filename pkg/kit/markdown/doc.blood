@@ -44,40 +44,6 @@ pub struct Doc {
     pub pieces: Vec<Piece> = []
     pub links: Vec<str> = []
     pub notes: Vec<Footnote> = []
-    pub style: Style = .Page
-    /// The text with its headings as they were written, where `text` has them in capitals. Both have the same length.
-    pub written: str = ""
-}
-/// How a text is set. A page has large headings. An answer is read in one go: its type is larger, its headings are
-/// small capitals, its bullets are dots, and its links are words with a thin line under them.
-@derive(Copy, Eq) pub enum Style { Page, Answer }
-fn Style.body(s: Style) -> f32 { if s is .Answer { ANSWER } else { kit.BODY } }
-/// Code in a line of text, and in a panel.
-fn Style.chip_font(s: Style) -> ui.Font { if s is .Answer { ui.Font.sized(ANSWER - 1.5, ui.FACE_MONO) } else { code_font() } }
-fn Style.code_font(s: Style) -> ui.Font { if s is .Answer { ui.Font.sized(kit.BODY, ui.FACE_MONO) } else { code_font() } }
-priv fn Style.step(s: Style) -> f32 { if s is .Answer { 22.0 } else { 28.0 } }
-/// The words as they were written.
-pub fn Doc.words(d: Doc) -> view str { if d.written.is_empty() { d.text } else { d.written } }
-/// Sets the headings of an answer in capitals. A letter whose capital is longer stays as it is.
-fn Doc.raise_headings(mut d: Doc) {
-    if !(d.style is .Answer) || !d.blocks.any({ b => b.heading > 0 }) { return }
-    let out = ""
-    let at: u64 = 0
-    for b in d.blocks {
-        if b.heading == 0 { continue }
-        let (from, to) = (d.pieces[b.first].start.to_u64(), d.pieces[b.first].end.to_u64())
-        out.push(d.text[at..from])
-        let i = from
-        while i < to {
-            let end = std.num.min(to, std.text.next_grapheme(d.text, i))
-            let high = std.text.upper(d.text[i..end])
-            out.push(if high.len() == end - i { high } else { d.text[i..end].clone() })
-            i = end
-        }
-        at = to
-    }
-    out.push(d.text[at..])
-    d.written = std.mem.replace(mut d.text, move out)
 }
 /// The piece that a footnote starts with, and the number it shows. Those of each text start at 1, also when a
 /// document has more than one text.
@@ -120,23 +86,21 @@ struct Reader {
     linked: Option<u64> = .None
     /// The ink of what has none of its own.
     ink: Ink = .Label
-    style: Style = .Page
 }
 
-pub fn Doc.markdown(source: str, style: Style = .Page) -> Doc {
-    let d = with_notes(source, style)
+pub fn Doc.markdown(source: str) -> Doc {
+    let d = with_notes(source)
     // An address can be written like a link to a note. One without its note leads nowhere, also once
     // other texts with notes are added.
     for i in 0..d.links.len() { if note_of(d.links[i]) is .Some(n) && n > d.notes.len() { d.links[i] = "note:0" } }
-    d.raise_headings()
     move d
 }
-priv fn with_notes(source: str, style: Style) -> Doc {
-    let .Some(Noted { text, notes }) = part_notes(source) else { return read_markdown(source, .Label, style) }
-    let d = read_markdown(text, .Label, style)
+priv fn with_notes(source: str) -> Doc {
+    let .Some(Noted { text, notes }) = part_notes(source) else { return read_markdown(source, .Label) }
+    let d = read_markdown(text, .Label)
     d.blocks.push(Block { kind: .Rule, first: d.pieces.len(), last: d.pieces.len(), before: 14.0 })
     for i in 0..notes.len() {
-        let note = read_markdown(notes[i], .Secondary, style)
+        let note = read_markdown(notes[i], .Secondary)
         // A rule or the address of a link leaves no words. Such a note shows its source, so each has a piece.
         if note.pieces.is_empty() { note = Doc.note(notes[i]) }
         for b in 0..note.blocks.len() {
@@ -159,14 +123,13 @@ priv fn with_notes(source: str, style: Style) -> Doc {
 /// How far in a footnote is, as in a list with numbers.
 priv const NOTE_IN: f32 = 28.0
 
-priv fn read_markdown(source: str, ink: Ink, style: Style) -> Doc {
+priv fn read_markdown(source: str, ink: Ink) -> Doc {
     let parsed = text.MarkdownDocument.parse(source)
-    let r = Reader { units: Units.of(parsed.text), ink, style }
-    r.doc.style = style
+    let r = Reader { units: Units.of(parsed.text), ink }
     r.doc.text = parsed.text.clone()
     let i: u64 = 0
     while i < parsed.blocks.len() {
-        let before = space_before(parsed.blocks, i, style)
+        let before = space_before(parsed.blocks, i)
         if parsed.blocks[i].kind is .TableRow { header, cells } {
             i = r.table(parsed, i, before)
             continue
@@ -246,16 +209,10 @@ pub fn Doc.piece_text(d: Doc, p: Piece) -> view str { d.text[p.start.to_u64()..p
 pub const BESIDE_CODE: f32 = 18.0
 
 /// The space above block `i`. A code block is a panel with its own margins.
-priv fn space_before(blocks: Vec<text.MarkdownBlock>, i: u64, style: Style) -> f32 {
+priv fn space_before(blocks: Vec<text.MarkdownBlock>, i: u64) -> f32 {
     if i == 0 { return 0.0 }
     let block = blocks[i]
     let previous = blocks[i - 1]
-    if style is .Answer {
-        if block.kind is .Heading { .. } { return 20.0 }
-        if previous.kind is .Heading { .. } { return 7.0 }
-        let apart = block.kind is .Code { .. } | .TableRow { .. } || previous.kind is .Code { .. } | .TableRow { .. }
-        return if apart { 14.0 } else { 9.0 }
-    }
     if block.kind is .Code { .. } || previous.kind is .Code { .. } { return BESIDE_CODE }
     if block.kind is .Heading { .. } { return 16.0 }
     if block.list_depth > 0 && previous.list_depth > 0 { return 0.0 }
@@ -270,16 +227,16 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
     let edge = quote.to_f32() * 14.0
     let block = Block { kind: .Rule, first: r.doc.pieces.len(), last: r.doc.pieces.len(), before, indent: edge, quote
         depth: source.list_depth }
-    let base = Base { size: r.style.body(), ink: if source.quote_depth > 0 { .Secondary } else { r.ink } }
+    let base = Base { ink: if source.quote_depth > 0 { .Secondary } else { r.ink } }
     match source.kind {
         .Heading { level } => {
-            base.size = if r.style is .Answer { kit.BODY } else { heading_size(level) }
-            base.face = if r.style is .Answer { ui.FACE_BOLD } else if level == 6 { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }
+            base.size = heading_size(level)
+            base.face = if level == 6 { ui.FACE_MEDIUM } else { ui.FACE_SEMIBOLD }
             block.kind = .Prose(base.size)
             block.heading = level
         }
         .Paragraph => {
-            block.kind = .Prose(base.size)
+            block.kind = .Prose(kit.BODY)
             block.image = r.only_image(parsed, source.range)
         }
         .Code { language, info } => {
@@ -296,16 +253,11 @@ priv fn Reader.block(mut r: Reader, parsed: text.MarkdownDocument, i: u64, befor
         .TableRow { .. } => return
     }
     if source.list_depth > 0 {
-        let step = r.style.step()
-        let offset = edge + (std.num.min(5, source.list_depth) - 1).to_f32() * step
-        block.indent = offset + step
+        let offset = edge + (std.num.min(5, source.list_depth) - 1).to_f32() * 28.0
+        block.indent = offset + 28.0
         if !(source.list_marker is .None) {
             block.marker_x = offset + if source.list_marker is .Bullet { 9.0 } else { 1.0 }
             block.marker = source.marker()
-            // The number of an answer's list ends where those above it do.
-            if r.style is .Answer {
-                block.marker_x = offset - if source.list_marker is .Bullet { 0.0 } else { (block.marker.len().to_f32() - 2.0) * 9.0 }
-            }
         }
     }
     r.styled(parsed, source.range, base)
@@ -406,12 +358,11 @@ priv fn Reader.style(
                     r.linked = .Some(i)
                     r.doc.links.push(destination.clone())
                 }
-                let ink = if r.style is .Answer { base.ink } else { Ink.Link }
-                mark = (mark & 0xF0) | ink.code() | r.doc.links.len().to_u32() * MARK_LINK
+                mark = (mark & 0xF0) | Ink.Link.code() | r.doc.links.len().to_u32() * MARK_LINK
             }
         }
     }
-    if code { return (r.style.chip_font(), mark | MARK_CHIP) }
+    if code { return (code_font(), mark | MARK_CHIP) }
     let heavy = strong || base.face != ui.FACE_REGULAR
     let face = if lean {
         if heavy { ui.FACE_BOLD_ITALIC } else { ui.FACE_ITALIC }
@@ -427,21 +378,21 @@ priv fn Reader.code(mut r: Reader, range: text.Range, language: str) {
     let start = r.units.byte(range.start)
     let end = r.units.byte(range.end())
     let source = r.doc.text[start..end].clone()
-    r.doc.push_piece(start, end, code_spans(source, language, r.style.code_font()))
+    r.doc.push_piece(start, end, code_spans(source, language))
 }
 /// Code in its font, with the colors for `language`.
-fn code_spans(source: str, language: str, font: ui.Font = code_font()) -> Vec<ui.RichSpan> {
+fn code_spans(source: str, language: str) -> Vec<ui.RichSpan> {
     let units = Units.of(source)
     let spans: Vec<ui.RichSpan> = []
     let at: u64 = 0
     for h in text.highlight(source, language) {
         let from = units.byte(h.range.start)
         let to = units.byte(h.range.end())
-        if from > at { spans.push(ui.RichSpan { end: from.to_u32(), font }) }
-        spans.push(ui.RichSpan { end: to.to_u32(), font, mark: role_ink(h.role).code() })
+        if from > at { spans.push(ui.RichSpan { end: from.to_u32(), font: code_font() }) }
+        spans.push(ui.RichSpan { end: to.to_u32(), font: code_font(), mark: role_ink(h.role).code() })
         at = to
     }
-    if at < source.len() { spans.push(ui.RichSpan { end: source.len().to_u32(), font }) }
+    if at < source.len() { spans.push(ui.RichSpan { end: source.len().to_u32(), font: code_font() }) }
     move spans
 }
 
