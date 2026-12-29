@@ -25,6 +25,8 @@ priv fn pin_face(box: ui.Rect) -> ui.Rect {
 
 fn State.draw_pins(s: State, mut v: ui.View<kit.navigation.Msg>, f: kit.navigation.Face, p: kit.Palette) -> bool {
     let all = s.found(true)
+    // A new line of faces shows only as far as there is room for it yet.
+    let room = v.open_stack("pins", ui.Box { h: .Fixed(f.h), style: v.style(ui.Style { clip_children: true }) })
     for k in 0..all.len() {
         let i = all[k]
         let c = s.chats[i]
@@ -59,6 +61,7 @@ fn State.draw_pins(s: State, mut v: ui.View<kit.navigation.Msg>, f: kit.navigati
         v.keep_focus()
         v.end(move hold)
     }
+    v.end(move room)
     true
 }
 
