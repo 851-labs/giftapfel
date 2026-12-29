@@ -65,9 +65,6 @@ fn State.draw_composer(s: State, mut v: ui.View<Msg>, a: Panel, p: kit.Palette) 
     let empty = c.draft.shown().is_empty()
     let hinted = ui.clamp01(v.spring("composer hint", if empty { 1.0 } else { 0.0 }, p.moves(motion.SETTLE)))
     kit.place(mut v, "composer", ui.Rect.new(a.x, a.y, a.w, a.h)) { mut v =>
-        v.on_input { move e => match e.kind { .Down { .. } => .Send(.Write), .Wheel { .. } => .Take, _ => .Pass } }
-        v.skip_tab()
-        v.keep_focus()
         v.glass_box("panel", p.glass(p.corner(CORNER)), ui.Box { w: .Fixed(a.w), h: .Fixed(a.h) }) { mut v =>
             v.stack("all", ui.Box { h: .Fill }) { mut v =>
                 // The hint goes at once, as text takes its place, and fades back in.
@@ -81,6 +78,9 @@ fn State.draw_composer(s: State, mut v: ui.View<Msg>, a: Panel, p: kit.Palette) 
                     v.scope("area", Msg.Draft) { mut v => c.draft.draw("text", a.flow, look(c, p), from.room, view_h, mut v) }
                 }
             }
+            v.on_input { move e => match e.kind { .Down { .. } => .Send(.Write), .Wheel { .. } => .Take, _ => .Pass } }
+            v.skip_tab()
+            v.keep_focus()
         }
     }
 }
@@ -152,15 +152,15 @@ priv fn draw_send(mut v: ui.View<Msg>, on: bool, p: kit.Palette) {
 /// What of the chat is under the composer fades into the page, so nothing of it comes out below.
 fn draw_end(mut v: ui.View<Msg>, a: Panel, w: f32, p: kit.Palette) {
     kit.place(mut v, "end", ui.Rect.new(0.0, a.y, w, a.h + UNDER)) { mut v =>
-        // What can't be seen can't be pressed.
-        v.on_input { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }
-        v.skip_tab()
-        v.keep_focus()
-        v.decorative()
         v.col("fade", ui.Box { h: .Fill }) { mut v =>
             let ramp = ui.Gradient { from: p.content.with_alpha(0.0), to: p.content, vertical: true }
             v.rect("ramp", ui.Box { h: .Fixed(GONE), style: v.style(ui.Style { gradient: .Some(ramp) }) })
             v.rect("page", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(p.content) }) })
         }
+        // What can't be seen can't be pressed.
+        v.on_input { move e => if e.kind is .Down { .. } { .Take } else { .Pass } }
+        v.skip_tab()
+        v.keep_focus()
+        v.decorative()
     }
 }
