@@ -6,7 +6,7 @@ test "an answer says Re once and goes to who wrote" {
     assert(titled("Re: ", "Barn keys") == "Re: Barn keys" && titled("Re: ", "RE: Barn keys") == "RE: Barn keys")
     let (m, who) = (letter(4), people())
     let d = draft(.Reply, m, who)
-    assert(d.to == who[m.from].name && d.cc.is_empty() && d.subject == titled("Re: ", m.subject))
+    assert(d.to == [who[m.from].address.clone()] && d.cc.is_empty() && d.subject == titled("Re: ", m.subject))
     assert(d.text.text.is_empty() && d.answers == 4)
 }
 
@@ -17,10 +17,9 @@ test "an answer to all leaves out the one who answers" {
     for i in m.cc { assert(i == 0 || to.contains(i)) }
 }
 
-test "names and addresses find people, and nobody else is made up" {
+test "addresses find people, and nobody else is made up" {
     let who = people()
-    assert(found("${who[1].name},  ${who[2].address} , nobody", who) == [1, 2])
-    assert(split_names(" , ,").is_empty())
+    assert(found([who[1].address.clone(), "nobody@example.com", who[2].address.clone()], who) == [1, 2])
 }
 
 test "what is sent lies in Sent and in its thread" {
@@ -29,7 +28,7 @@ test "what is sent lies in Sent and in its thread" {
     let m = d.letter(all, who, .Sent)
     assert(m.thread == letter(4).thread && m.quotes == 4 && m.from == 0 && m.folder is .Sent)
     for one in all { assert(one.id != m.id) }
-    let new = Draft { to: who[3].name.clone() }.letter(all, who, .Sent)
+    let new = Draft { to: [who[3].address.clone()] }.letter(all, who, .Sent)
     assert(new.thread == new.id && new.subject == "No Subject")
 }
 
@@ -99,7 +98,7 @@ test "the title counts the unread rows of its mailbox, also while something is l
 test "a draft with something in it asks before it closes" {
     let c = ui.Cmds.new<DraftMsg>()
     let empty = Draft {}
-    assert(empty.on(.Close, mut c) is .Dropped)
+    assert(empty.on(.Close, people(), mut c) is .Dropped)
     let d = Draft { subject: "Barn keys" }
-    assert(d.on(.Close, mut c) is .Stays && d.asks.is_open())
+    assert(d.on(.Close, people(), mut c) is .Stays && d.asks.is_open())
 }

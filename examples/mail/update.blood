@@ -189,7 +189,7 @@ priv fn State.do_act(mut s: State, thread: u64, act: Act, now: u64) {
 /// What happens in the window of one draft. It closes once the draft is gone.
 priv fn State.draft_on(mut s: State, id: u64, move m: DraftMsg, mut c: ui.Cmds<Msg>) {
     let .Some(at) = s.drafts.find_index({ d => d.id == id }) else { return }
-    let end = c.scope({ move m => Msg.Draft(id, move m) }) { mut c => s.drafts[at].on(move m, mut c) }
+    let end = c.scope({ move m => Msg.Draft(id, move m) }) { mut c => s.drafts[at].on(move m, s.people, mut c) }
     if end is .Goes(folder) {
         let one = s.drafts[at].letter(s.all, s.people, folder)
         s.all.push(move one)

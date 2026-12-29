@@ -2,18 +2,27 @@
 namespace mail
 
 const LETTER: giftapfel.WindowSize = giftapfel.WindowSize { w: 660.0, h: 560.0, least_w: 420.0, least_h: 400.0 }
+/// From the edges of the window to the words.
+priv const SIDE: f32 = kit.SPACE_XL
+/// Puts the first word of the bar, which has room around it, over the other words.
+priv const IN: f32 = SIDE - 14.0
+/// The least height of a line over the text.
+priv const LINE: f32 = 36.0
 priv const FONTS: [str; 2] = ["System", "Monospaced"]
 priv const POINTS: [u64; 7] = [11, 12, 13, 15, 18, 24, 32]
 
-fn letter_window(d: Draft, mut v: ui.View<DraftMsg>) {
+fn letter_window(d: Draft, people: Vec<Person>, mut v: ui.View<DraftMsg>) {
     let p = giftapfel.palette(mut v)
     // The menus and the alert lie over the window, so all share a stack.
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        giftapfel.plain_window(mut v, { mut v => written(d, p, mut v) }, { mut v => top(d, p, mut v) })
+        giftapfel.plain_window(mut v, { mut v => written(d, people, p, mut v) }, { mut v => top(d, p, mut v) })
         if d.can_go() && !d.asks.is_open() { v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Send) }
         let which = d.choice
         let menu = kit.DrawnMenu { name: if which is .Font { "Font" } else { "Size" }, min_w: 60.0 }
-        kit.drawn_menu(mut v, "menu", d.choices, d.items(which).nodes(), menu, p) { m => .Choose(which, m) }
+        kit.drawn_menu(mut v, "menu", d.menus, d.items(which).nodes(), menu, p) { m => .Choose(which, m) }
+        for one in [Field.To, .Cc] {
+            kit.chips_menu(mut v, "${one.name()} menu", d.box(one), d.choices(one, people), kit.Combo { prompt: "Search people…", top: giftapfel.BAR }, p) { move m => .Who(one, move m) }
+        }
         let ask = kit.Dialog { title: "Save this message as a draft?", text: "You can find it in Drafts and go on with it later.", confirm: "Save", other: "Don’t Save" }
         kit.dialog(mut v, "ask", d.asks, ask, p, { m => .Asked(m) }) { mut _v, _w => () }
     }
@@ -46,24 +55,28 @@ priv fn top(d: Draft, p: kit.Palette, mut v: ui.View<DraftMsg>) {
     }
 }
 
-priv fn written(d: Draft, p: kit.Palette, mut v: ui.View<DraftMsg>) {
-    let w = v.width() - kit.SPACE_L * 2.0
-    let pad = ui.Insets { left: kit.SPACE_L, top: kit.SPACE_XS, right: kit.SPACE_L, bottom: kit.SPACE_L }
-    v.col("all", ui.Box { h: .Fill, gap: kit.SPACE_M, pad }) { mut v =>
-        let to = kit.field_id(v.scope_id().child("who").child("rows").child("To").child("line").child("trailing").child("field"))
-        let text = kit.area_id(v.scope_id().child("write").child("text").child("area"))
-        if !d.began { v.tell(.Shown(if d.answers > 0 { text } else { to })) }
-        kit.form_group(mut v, "who", "", "", w, p) { mut v =>
-            field(d.to, "To", .To, w, p, mut v)
-            field(d.cc, "Cc", .Cc, w, p, mut v)
-            field(d.subject, "Subject", .Subject, w, p, mut v)
-            kit.unfold(mut v, "format", d.format, ui.Insets.zero(), p) { mut v => format(d, w, p, mut v) }
+/// A page: the bar with the format, who gets the letter, what it is about, and the text down to the end of the window.
+priv fn written(d: Draft, people: Vec<Person>, p: kit.Palette, mut v: ui.View<DraftMsg>) {
+    let w = v.width() - SIDE * 2.0
+    let pad = ui.Insets { left: SIDE, right: SIDE }
+    v.col("all", ui.Box { h: .Fill }) { mut v =>
+        if !d.began {
+            let (to, text) = (v.scope_id().child("who").child("To").child("chips"), v.scope_id().child("write").child("text").child("area"))
+            v.tell(.Shown(if d.answers > 0 { kit.area_id(text) } else { to }))
+        }
+        kit.unfold(mut v, "format", d.format, ui.Insets.zero(), p) { mut v => format(d, p, mut v) }
+        v.col("who", ui.Box { pad }) { mut v =>
+            line_of(mut v, "To", w, p) { mut v, w => recipients(d, .To, people, w, p, mut v) }
+            line_of(mut v, "Cc", w, p) { mut v, w => recipients(d, .Cc, people, w, p, mut v) }
+            line_of(mut v, "Subject", w, p) { mut v, w =>
+                kit.text_field(mut v, "field", "Subject", d.subject, kit.Field { w, side: 0.0, bare: true }, p) { move t => .Subject(move t) }
+            }
         }
         let id = v.scope_id().child("write")
-        let room = if v.place_of(id) is .Some(at) { at.rect.h } else { 100.0 }
-        v.stack("write", ui.Box { h: .Fill }) { mut v =>
+        let room = if v.place_of(id) is .Some(at) { at.rect.h - kit.SPACE_M } else { 100.0 }
+        v.stack("write", ui.Box { h: .Fill, pad: ui.Insets { top: kit.SPACE_M, ..pad } }) { mut v =>
             v.scope("text", DraftMsg.Text) { mut v =>
-                kit.text_area(mut v, "area", "Message", d.text, kit.Area { w, h: room, prompt: "Message", font: .Some(d.font()) }, p)
+                kit.text_area(mut v, "area", "Message", d.text, kit.Area { w, h: room, font: .Some(d.font()), bare: true }, p)
             }
         }
     }
@@ -74,24 +87,45 @@ priv fn Draft.font(d: Draft) -> ui.Font {
     ui.Font.sized(d.size.to_f32(), face)
 }
 
-priv fn field(value: str, label: str, which: Field, w: f32, p: kit.Palette, mut v: ui.View<DraftMsg>) {
-    kit.form_row(mut v, label, kit.FormRow { title: label.clone(), first: which is .To, w }, p) { mut v =>
-        kit.text_field(mut v, "field", label, value, kit.Field { w: kit.form_end(w) }, p) { move t => .Typed(which, move t) }
-    }
+/// A line over the text: its quiet name, what is in it, and a hairline.
+@inline
+priv fn line_of(mut v: ui.View<DraftMsg>, name: str, w: f32, p: kit.Palette, body: (mut ui.View<DraftMsg>, f32) -> ()) {
+    let font = p.font(.Body)
+    let taken = v.measure_text("$name:", font).ceil() + 1.0
+    let g = v.open_row(name, ui.Box { min_h: LINE, gap: kit.SPACE_S, align: .Center, pad: ui.Insets.xy(0.0, kit.SPACE_XS) })
+    v.text_box("name", "$name:", .Fixed(taken), .Hug, v.style(ui.Style { font, color: .Some(p.secondary) }))
+    v.decorative()
+    body(mut v, w - taken - kit.SPACE_S)
+    v.end(move g)
+    kit.divider(mut v, "$name line", p)
 }
 
-priv fn format(d: Draft, w: f32, p: kit.Palette, mut v: ui.View<DraftMsg>) {
-    kit.form_row(mut v, "row", kit.FormRow { title: "Format", w }, p) { mut v =>
-        v.row("controls", ui.Box { w: .Hug, gap: kit.SPACE_S, align: .Center }) { mut v =>
-            let font: u64 = if d.mono { 1 } else { 0 }
-            let size = POINTS[..].find_index({ n => n == d.size }) ?? 0
-            kit.popup(mut v, "font", "Font", FONTS[font], kit.Popup { w: 120.0 }, p, .Choose(.Font, .OpenOver { id: kit.anchor(v, "font"), lead: 10.0, row: font.to_u32() + 1 }))
-            kit.popup(mut v, "size", "Size", "${d.size}", kit.Popup { w: 56.0 }, p, .Choose(.Size, .OpenOver { id: kit.anchor(v, "size"), lead: 10.0, row: size.to_u32() + 1 }))
-            let on: Vec<u64> = []
-            if d.bold { on.push(0) }
-            if d.italic { on.push(1) }
-            let styles = [kit.Segment { symbol: .Bold, name: "Bold" }, kit.Segment { symbol: .Italic, name: "Italic" }]
-            kit.segmented(mut v, "style", "Style", styles, on, kit.Segmented { choosing: .Any, use: kit.Use { enabled: !d.mono } }, p) { i => if i == 0 { .Bold(!d.bold) } else { .Italic(!d.italic) } }
+priv fn recipients(d: Draft, which: Field, people: Vec<Person>, w: f32, p: kit.Palette, mut v: ui.View<DraftMsg>) {
+    let look = kit.ChipsField { label: which.name(), prompt: "", w, bare: true }
+    kit.chips_field(mut v, "chips", d.box(which), d.choices(which, people), look, p) { move m => .Who(which, move m) }
+}
+
+priv fn Draft.tools(d: Draft) -> Vec<kit.bars.Tool> {
+    [
+        kit.bars.Tool { id: "font", label: "Font", words: FONTS[if d.mono { 1 } else { 0 }].clone(), kind: .Menu }
+        kit.bars.Tool { id: "size", label: "Size", words: "${d.size}", kind: .Menu }
+        kit.bars.Tool { kind: .Line }
+        kit.bars.Tool { id: "bold", label: "Bold", symbol: .Bold, kind: .Toggle, on: d.bold, enabled: !d.mono }
+        kit.bars.Tool { id: "italic", label: "Italic", symbol: .Italic, kind: .Toggle, on: d.italic, enabled: !d.mono }
+    ]
+}
+priv fn format(d: Draft, p: kit.Palette, mut v: ui.View<DraftMsg>) {
+    let row = v.open_col("row", ui.Box { pad: ui.Insets { left: IN } })
+    let bar = v.scope_id().child("tools")
+    kit.bars.tool_row(mut v, "tools", kit.bars.Tools { label: "Format", tools: d.tools(), w: v.width() - IN }, p) { move m =>
+        match move m {
+            .Pick(.Item(id)) if id == "font" => .Choose(.Font, .Toggle(kit.bars.item_id(bar, id)))
+            .Pick(.Item(id)) if id == "size" => .Choose(.Size, .Toggle(kit.bars.item_id(bar, id)))
+            .Pick(.Item(id)) if id == "bold" => .Bold(!d.bold)
+            .Pick(.Item(id)) if id == "italic" => .Italic(!d.italic)
+            m => .Tool(move m)
         }
     }
+    v.end(move row)
+    kit.divider(mut v, "line", p)
 }

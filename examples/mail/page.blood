@@ -43,22 +43,27 @@ fn page(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let many = t.letters.len() > 1
     let room = std.num.min(w - kit.SPACE_L * 2.0, WIDE)
     let side = ((w - room) / 2.0).floor()
-    let pad = ui.Insets { left: side, top: kit.SPACE_S, right: side, bottom: kit.SPACE_XL }
-    kit.scroll.area(mut v, s.page_key(), p, ui.Box { h: .Fill }, kit.scroll.Spec { pad, gap: kit.SPACE_M, over_top: giftapfel.BAR }) { mut v =>
+    let sides = ui.Insets { left: side, right: side }
+    let pad = ui.Insets { top: kit.SPACE_S, bottom: kit.SPACE_XL }
+    kit.scroll.area(mut v, s.page_key(), p, ui.Box { h: .Fill }, kit.scroll.Spec { pad, gap: kit.SPACE_M, over_top: giftapfel.BAR, edge: .Opaque, soft: true }) { mut v =>
         if s.landed != t.id {
-            let newest = v.scope_id().child("letter ${s.all[t.letters[0]].id}")
+            let newest = v.scope_id().child("letters").child("letter ${s.all[t.letters[0]].id}")
             v.tell_first(.Landed { thread: t.id, newest: if many { newest } else { ui.Id.none() } })
         }
-        v.col("about", ui.Box { gap: kit.SPACE_XXS }) { mut v =>
+        v.col("about", ui.Box { gap: kit.SPACE_XXS, pad: sides }) { mut v =>
             v.text_box("subject", s.all[t.top].subject, .Fill, .Hug, v.style(ui.Style { font: p.weight(.Title2, ui.FACE_SEMIBOLD), color: .Some(p.label) }))
             v.describe_heading(1)
             if many { v.text_box("count", "${t.letters.len()} messages", .Fill, .Hug, v.style(ui.Style { font: p.font(.Subheadline), color: .Some(p.secondary) })) }
         }
         let fold = kit.Collapsible { open: s.summary, symbol: .Custom { name: "text.append", width: 16.0 } }
-        kit.collapsible(mut v, "summary", "Summary", fold, p, .Summarize) { mut v =>
-            v.text_box("words", s.summed_up(t), .Fill, .Hug, v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) }))
+        v.col("summed up", ui.Box { pad: ui.Insets { left: side - kit.FOLD_LEAD, right: side } }) { mut v =>
+            kit.collapsible(mut v, "summary", "Summary", fold, p, .Summarize) { mut v =>
+                v.text_box("words", s.summed_up(t), .Fill, .Hug, v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) }))
+            }
         }
-        for k in 0..t.letters.len() { s.letter(s.all[t.letters[t.letters.len() - 1 - k]], many, room, p, mut v) }
+        v.col("letters", ui.Box { gap: kit.SPACE_M, pad: sides }) { mut v =>
+            for k in 0..t.letters.len() { s.letter(s.all[t.letters[t.letters.len() - 1 - k]], many, room, p, mut v) }
+        }
     }
 }
 
@@ -79,7 +84,8 @@ priv fn State.letter(s: State, m: Letter, many: bool, w: f32, p: kit.Palette, mu
     let box = ui.Box { pad: ui.Insets.zero() }
     kit.card(mut v, "letter ${m.id}", kit.Card { look: .Outlined, box }, p) { mut v =>
         s.head(m, open, many, room, p, mut v)
-        let pad = ui.Insets { left: kit.SPACE_L, right: kit.SPACE_L, bottom: kit.SPACE_L }
+        // The arrows of what folds line up with the words.
+        let pad = ui.Insets { left: kit.SPACE_L - kit.FOLD_LEAD, right: kit.SPACE_L, bottom: kit.SPACE_L }
         kit.unfold(mut v, "body", open, pad, p) { mut v =>
             v.col("parts", ui.Box { gap: kit.SPACE_M }) { mut v => s.body(m, room, p, mut v) }
         }
@@ -121,6 +127,7 @@ priv fn State.head(s: State, m: Letter, open: bool, many: bool, room: f32, p: ki
 }
 
 priv fn State.body(s: State, m: Letter, room: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let folded = room + kit.FOLD_LEAD - 38.0
     let detail = kit.Collapsible { open: s.details.contains(m.id) }
     kit.collapsible(mut v, "details", "Details", detail, p, .Details(m.id)) { mut v =>
         let facts: Vec<kit.Fact> = [
@@ -128,19 +135,21 @@ priv fn State.body(s: State, m: Letter, room: f32, p: kit.Palette, mut v: ui.Vie
         ]
         if !m.cc.is_empty() { facts.push(kit.Fact { term: "Cc", value: addresses(m.cc, s.people) }) }
         facts.push(kit.Fact { term: "Subject", value: m.subject.clone() })
-        kit.descriptions(mut v, "facts", "Details", facts, room - 38.0, kit.Descriptions {}, p)
+        kit.descriptions(mut v, "facts", "Details", facts, folded, kit.Descriptions {}, p)
     }
-    s.words(m.id, 0, "Message", room, p, mut v)
-    for k in 0..m.art.len() { art(m.art[k], "art $k", std.num.min(room, 560.0), mut v) }
-    if !m.art.is_empty() { s.words(m.id, 1, "Message, continued", room, p, mut v) }
-    for f in m.files {
-        kit.card(mut v, f.name, kit.Card { look: .Filled, box: ui.Box { w: .Fixed(std.num.min(260.0, room)), pad: ui.Insets.xy(kit.SPACE_M, kit.SPACE_S) } }, p) { mut v =>
-            kit.card_head(mut v, "file", kit.CardHead { symbol: .Custom { name: f.symbol.clone(), width: 20.0 }, title: f.name.clone(), detail: f.size.clone() }, p)
+    v.col("said", ui.Box { gap: kit.SPACE_M, pad: ui.Insets { left: kit.FOLD_LEAD } }) { mut v =>
+        s.words(m.id, 0, "Message", room, p, mut v)
+        for k in 0..m.art.len() { art(m.art[k], "art $k", std.num.min(room, 560.0), mut v) }
+        if !m.art.is_empty() { s.words(m.id, 1, "Message, continued", room, p, mut v) }
+        for f in m.files {
+            kit.card(mut v, f.name, kit.Card { look: .Filled, box: ui.Box { w: .Fixed(std.num.min(260.0, room)), pad: ui.Insets.xy(kit.SPACE_M, kit.SPACE_S) } }, p) { mut v =>
+                kit.card_head(mut v, "file", kit.CardHead { symbol: .Custom { name: f.symbol.clone(), width: 20.0 }, title: f.name.clone(), detail: f.size.clone() }, p)
+            }
         }
     }
     if m.quotes == 0 { return }
     let quote = kit.Collapsible { open: s.quotes.contains(m.id) }
-    kit.collapsible(mut v, "quote", "Quoted Text", quote, p, .Quote(m.id)) { mut v => s.words(m.id, 2, "Quoted text", room - 38.0, p, mut v) }
+    kit.collapsible(mut v, "quote", "Quoted Text", quote, p, .Quote(m.id)) { mut v => s.words(m.id, 2, "Quoted text", folded, p, mut v) }
 }
 
 priv fn State.words(s: State, id: u64, part: u64, name: str, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {

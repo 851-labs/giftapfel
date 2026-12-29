@@ -71,7 +71,7 @@ fn draw(id: Win, s: State, mut v: ui.View<Msg>) {
         .Mail => mailboxes(s, mut v)
         .Letter(n) => {
             let .Some(at) = s.drafts.find_index({ d => d.id == n }) else { return }
-            v.scope("letter", { move m => Msg.Draft(n, move m) }) { mut v => letter_window(s.drafts[at], mut v) }
+            v.scope("letter", { move m => Msg.Draft(n, move m) }) { mut v => letter_window(s.drafts[at], s.people, mut v) }
         }
     }
 }
@@ -80,7 +80,7 @@ priv fn mailboxes(s: State, mut v: ui.View<Msg>) {
     let p = giftapfel.palette(mut v)
     // The menus lie over the window, so they share a stack.
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        let frame = giftapfel.ColumnsFrame { list_scrolled: s.list.above(v.now_ns) > 0.0, page: s.page_id(v), least: 400.0 }
+        let frame = giftapfel.ColumnsFrame { list_scrolled: s.list.above(v.now_ns) > 0.0, page_face: false, least: 400.0 }
         let list = s.list.focus_id()
         if !s.began && s.list.view() > 0.0 { v.tell(.Began) }
         giftapfel.columns(mut v, s.columns, frame, Msg.Columns

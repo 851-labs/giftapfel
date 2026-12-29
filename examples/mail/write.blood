@@ -2,11 +2,13 @@
 namespace mail
 
 @derive(Copy, Eq) enum Start { New, Reply, ReplyAll, Forward }
-@derive(Copy, Eq) enum Field { To, Cc, Subject }
+/// The lines with people.
+@derive(Copy, Eq) enum Field { To, Cc }
+fn Field.name(f: Field) -> str { if f is .To { "To" } else { "Cc" } }
 
 /// What a person does in the window of a draft.
 enum DraftMsg {
-    Shown(ui.Id), Typed(Field, str), Text(ui.AreaMsg), FormatRow, Mono(bool), Size(u64), Bold(bool), Italic(bool)
+    Shown(ui.Id), Who(Field, kit.ChipMsg), Subject(str), Text(ui.AreaMsg), FormatRow, Tool(kit.bars.BarMsg), Mono(bool), Size(u64), Bold(bool), Italic(bool)
     Send, Close, Keep, Drop, Asked(kit.DialogMsg), Choose(Choice, kit.MenuMsg)
 }
 /// The menus of the format.
@@ -17,8 +19,11 @@ enum DraftMsg {
 struct Draft {
     /// The number of its window.
     id: u64 = 0
-    to: str = ""
-    cc: str = ""
+    /// The addresses of who gets it, and the menus they are chosen from.
+    to: Vec<str> = []
+    cc: Vec<str> = []
+    to_box: kit.ComboBox = kit.ComboBox.new()
+    cc_box: kit.ComboBox = kit.ComboBox.new()
     subject: str = ""
     text: ui.TextArea = ui.TextArea.of("")
     title: str = "New Message"
@@ -29,15 +34,15 @@ struct Draft {
     bold: bool = false
     italic: bool = false
     mono: bool = false
-    /// The row with the format shows.
-    format: bool = true
+    /// The bar with the format shows.
+    format: bool = false
     /// The keyboard went to it once.
     began: bool = false
     /// Asks whether to keep it.
     asks: kit.Modal = kit.Modal.new()
     /// The menu that is open, or was last.
     choice: Choice = .Font
-    choices: kit.MenuState = kit.MenuState.new()
+    menus: kit.MenuState = kit.MenuState.new()
 }
 
 /// "Re: " once, however often a letter goes to and fro.
@@ -49,13 +54,13 @@ fn draft(start: Start, m: Letter, people: Vec<Person>) -> Draft {
     let answer = Draft { answers: m.id, title: titled("Re: ", m.subject), subject: titled("Re: ", m.subject) }
     match start {
         .New => Draft {}
-        .Reply => Draft { to: people[m.from].name.clone(), ..answer }
+        .Reply => Draft { to: [people[m.from].address.clone()], ..answer }
         .ReplyAll => {
             // Everybody who got it, but not the one who answers.
             let rest: Vec<u64> = []
             for i in m.to { if i != 0 && i != m.from { rest.push(i) } }
             for i in m.cc { if i != 0 && i != m.from { rest.push(i) } }
-            Draft { to: people[m.from].name.clone(), cc: names(rest, people), ..answer }
+            Draft { to: [people[m.from].address.clone()], cc: [people[i].address.clone() for i in rest], ..answer }
         }
         .Forward => {
             let who = people[m.from]
@@ -68,33 +73,40 @@ fn draft(start: Start, m: Letter, people: Vec<Person>) -> Draft {
     }
 }
 
-/// The names in a field, one after another.
-fn split_names(field: str) -> Vec<str> {
-    let out: Vec<str> = []
-    for part in field.split(",") { let one = std.text.trim(part); if !one.is_empty() { out.push(one.clone()) } }
+/// Which people have these addresses.
+fn found(all: Vec<str>, people: Vec<Person>) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for one in all { if people.find_index({ p => p.address == one }) is .Some(i) { out.push(i) } }
     out
 }
-/// Which people these are. A name or an address that nobody has is left out.
-fn found(field: str, people: Vec<Person>) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for one in split_names(field) {
-        let want = std.text.lower(one)
-        for i in 0..people.len() { if std.text.lower(people[i].name) == want || people[i].address == want { out.push(i) } }
+fn Draft.box(d: Draft, which: Field) -> view kit.ComboBox from { d } { if which is .To { d.to_box } else { d.cc_box } }
+/// Everybody that a letter can go to, with a check at those who get it.
+fn Draft.choices(d: Draft, which: Field, people: Vec<Person>) -> kit.ComboMenu {
+    kit.ComboMenu {
+        options: [kit.ComboOption { id: one.address.clone(), title: one.name.clone(), detail: one.address.clone() } for one in people]
+        chosen: .Some(if which is .To { d.to.clone() } else { d.cc.clone() })
     }
-    out
 }
 
-fn Draft.is_empty(d: Draft) -> bool { std.text.trim(d.text.text).is_empty() && d.to.is_empty() && d.subject.is_empty() }
+fn Draft.is_empty(d: Draft) -> bool { std.text.trim(d.text.text).is_empty() && d.to.is_empty() && d.cc.is_empty() && d.subject.is_empty() }
 
 /// It has somebody to go to.
-fn Draft.can_go(d: Draft) -> bool { !split_names(d.to).is_empty() }
+fn Draft.can_go(d: Draft) -> bool { !d.to.is_empty() }
 
-fn Draft.on(mut d: Draft, move m: DraftMsg, mut c: ui.Cmds<DraftMsg>) -> End {
+fn Draft.on(mut d: Draft, move m: DraftMsg, people: Vec<Person>, mut c: ui.Cmds<DraftMsg>) -> End {
     match move m {
         .Shown(id) => { d.began = true; c.focus(id) }
-        .Typed(field, text) => match field { .To => d.to = move text, .Cc => d.cc = move text, .Subject => d.subject = move text }
+        .Who(which, m) => {
+            let menu = d.choices(which, people)
+            match which {
+                .To => if kit.chips_on(mut d.to_box, move m, menu, mut c) is .Some(id) { kit.toggle(mut d.to, id) }
+                .Cc => if kit.chips_on(mut d.cc_box, move m, menu, mut c) is .Some(id) { kit.toggle(mut d.cc, id) }
+            }
+        }
+        .Subject(text) => d.subject = move text
         .Text(m) => { let _: bool = c.scope(DraftMsg.Text) { mut c => kit.area_on(mut d.text, move m, mut c) } }
         .FormatRow => d.format = !d.format
+        .Tool(m) => { let _ = kit.bars.answer(move m, mut c) }
         .Bold(on) => d.bold = on
         .Italic(on) => d.italic = on
         .Mono(on) => d.mono = on
@@ -112,7 +124,7 @@ fn Draft.on(mut d: Draft, move m: DraftMsg, mut c: ui.Cmds<DraftMsg>) -> End {
         .Choose(which, m) => {
             d.choice = which
             let menu = d.items(which)
-            if d.choices.on(m, menu.nodes(), mut c, { m => .Choose(which, m) }) is .Some(id) && menu.take(id) is .Some(does) { return d.on(move does, mut c) }
+            if d.menus.on(m, menu.nodes(), mut c, { m => .Choose(which, m) }) is .Some(id) && menu.take(id) is .Some(does) { return d.on(move does, people, mut c) }
         }
     }
     .Stays

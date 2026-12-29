@@ -2,7 +2,8 @@
 namespace mail
 
 const SECTIONS: [str; 4] = ["Favorites", "Smart Mailboxes", "Orchard", "Workshop"]
-/// How much further in the mailboxes of each account stand under the one of all.
+/// Every mailbox stands this far in, which leaves room for an arrow before it. Those of each account stand as much
+/// further in under the one of all.
 priv const WITHIN: f32 = 14.0
 
 priv fn places(section: u64) -> Vec<Place> {
@@ -33,7 +34,7 @@ priv fn State.mailbox(s: State, one: Place, title: str, parent: str) -> kit.navi
     let n = one.count(s.all, NOW)
     kit.navigation.Item {
         parent: .Some(parent.clone()), symbol_ink: .Accent, detail: if n > 0 { "$n" } else { "" }
-        accessibility_label: if n > 0 { "$title, $n" } else { title.clone() }
+        accessibility_label: if n > 0 { "$title, $n" } else { title.clone() }, indentation: WITHIN
         ..kit.navigation.Item.new("", title, .Custom { name: one.symbol(), width: 18.0 })
     }
 }
@@ -59,7 +60,7 @@ priv fn State.mailboxes(s: State) -> Vec<kit.navigation.Item> {
             if !parts { continue }
             for account in 0..ACCOUNTS.len {
                 let part = Place.One { account, folder }
-                out.push(kit.navigation.Item { id: part.id(true), indentation: WITHIN, ..s.mailbox(part, ACCOUNTS[account], id) })
+                out.push(kit.navigation.Item { id: part.id(true), indentation: WITHIN * 2.0, ..s.mailbox(part, ACCOUNTS[account], id) })
             }
         }
     }

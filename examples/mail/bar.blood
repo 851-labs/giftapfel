@@ -38,7 +38,7 @@ fn page_bar(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
             for i in 0..all {
                 let shows = if i < 2 { 1.0 } else { 1.0 - grown }
                 if shows <= 0.0 { continue }
-                let own = v.style(ui.Style { blocks_input: false, opacity: ui.clamp01(shows * 2.5 - 1.5), clip_children: shows < 1.0 })
+                let own = v.style(ui.Style { blocks_input: false, opacity: ui.clamp01(shows * 2.5 - 1.5) })
                 let g = v.open_row("piece $i", ui.Box { w: .Fixed((PIECES[i] + BETWEEN) * shows), h: .Fill, align: .Center, pad: ui.Insets { left: BETWEEN / 2.0 }, style: own })
                 s.piece(i, one, on, mut v)
                 v.end(move g)
