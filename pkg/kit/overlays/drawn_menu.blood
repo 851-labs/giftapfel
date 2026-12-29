@@ -11,7 +11,7 @@
 /// }
 /// ```
 ///
-/// A button opens it with `.Toggle(kit.anchor(v, "its key"))`, and a right click with `.OpenAt`. What macOS carries
+/// A button opens it with `.Toggle(kit.anchor(v, "its key"))`, and a right click with `.OpenAt` or `.OpenHere`. What macOS carries
 /// out itself, `ui.Menu.standard`, doesn't show in it.
 ///
 /// `on` also gives the id of a submenu of `ui.Menu.later` when it opens. The menu stays open then, and shows what its
@@ -23,6 +23,8 @@ namespace kit
     Toggle(ui.Id)
     /// Opens at a point of this node, from its top left.
     OpenAt { id: ui.Id, x: f32, y: f32 }
+    /// Opens at the pointer if it is over this node, and under the node otherwise, as for the keyboard.
+    OpenHere(ui.Id)
     /// Opens on the press of this node, as a pop-up button does: the row with the number `row` lies over it, with its
     /// title on the words that start `lead` points into the node. Without such a row the menu opens under it.
     OpenOver { id: ui.Id, lead: f32, row: u32 }
@@ -49,7 +51,7 @@ namespace kit
 
 /// Where it is open.
 @derive(Copy, Eq) priv enum MenuPlace {
-    Closed, Under(ui.Id), At { id: ui.Id, x: f32, y: f32 }, Over { id: ui.Id, lead: f32, row: u32 }
+    Closed, Under(ui.Id), Here(ui.Id), At { id: ui.Id, x: f32, y: f32 }, Over { id: ui.Id, lead: f32, row: u32 }
 }
 
 pub struct MenuState {
@@ -208,6 +210,7 @@ priv fn MenuState.act<Msg>(
     match m {
         .Toggle(id) => { if s.is_open() { s.close(mut c) } else { s = MenuState { place: .Under(id), turn: s.turn } } }
         .OpenAt { id, x, y } => { s = MenuState { place: .At { id, x, y }, turn: s.turn } }
+        .OpenHere(id) => { s = MenuState { place: .Here(id), turn: s.turn } }
         .OpenOver { id, lead, row } => {
             s = MenuState { place: .Over { id, lead, row }, lit: node_of(nodes, row), turn: s.turn, drags: true }
             s.seen = [n.clone() for n in nodes]
@@ -515,11 +518,15 @@ priv fn MenuState.panels<Msg>(
     if !place.is_seen() { return out }
     let from = match s.place {
         .At { x, y, .. } => ui.Rect.new(place.rect.x + x, place.rect.y + y, 1.0, 1.0)
+        .Here(_) => {
+            let (x, y) = if s.layer.is_none() { v.pointer_now() } else { (s.first_x, s.first_y) }
+            if place.rect.contains(x, y) { ui.Rect.new(x, y, 1.0, 1.0) } else { place.rect }
+        }
         _ => place.rect
     }
     let first = menu_panel(mut v, nodes, .None, o, p)
     let size = ui.Size { w: first.at.w, h: first.at.h }
-    let at = if s.place is .At { .. } { Placement { gap: 0.0, ..o.at } } else { o.at }
+    let at = if s.place is .At { .. } | .Here(_) { Placement { gap: 0.0, ..o.at } } else { o.at }
     let over = first.over(s.place, place.rect, nodes, window.inset(std.num.max(o.at.inset, 0.0)), p.m)
     let placed = if over is .Some(_) { over } else { at.frame(from, window, false, { _ => size }) }
     let .Some(r) = placed else { return out }
@@ -597,7 +604,7 @@ pub fn drawn_menu<Msg: std.Clone>(
     v.end(move holder)
 }
 fn MenuState.anchor(s: MenuState) -> ui.Id {
-    match s.place { .Closed => ui.Id.none(), .Under(id) | .At { id, .. } | .Over { id, .. } => id }
+    match s.place { .Closed => ui.Id.none(), .Under(id) | .Here(id) | .At { id, .. } | .Over { id, .. } => id }
 }
 
 /// The part that has the keyboard. The rows never do, so that the arrow keys and the pointer share one highlight.

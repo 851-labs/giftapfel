@@ -133,6 +133,19 @@ test "It opens at a point of a node" {
     assert r.x >= 300.0 && r.x < 320.0 && r.y > 100.0
 }
 
+test "It opens at the pointer over a node, and stays there" {
+    let d = page()
+    d.key(.Escape)
+    d.send(.Move { x: 300.0, y: 100.0 })
+    d.say(.Menu(.OpenHere(ui.key("root").child("page"))))
+    d.frames(4)
+    let r = d.place("Rename")
+    assert r.x >= 300.0 && r.x < 320.0 && r.y > 100.0
+    d.send(.Move { x: 340.0, y: 120.0 })
+    d.frames(4)
+    assert d.place("Rename") == r
+}
+
 test "The highlight stays on its row when the menu changes, and goes with it" {
     let d = page()
     for _ in 0..3 { d.key(.Down) }
