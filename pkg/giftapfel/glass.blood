@@ -36,11 +36,12 @@ pub fn glass_width<Msg>(mut v: ui.View<Msg>, items: [GlassItem<Msg>]) -> f32 {
     widest * items.len.to_f32()
 }
 
-/// Buttons that share one capsule of glass, as related ones in a toolbar do. `label` is what the group is called.
-pub fn glass_group<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, label: str, move items: Vec<GlassItem<Msg>>) {
+/// Buttons that share one capsule of glass, as related ones in a toolbar do. `label` is what the group is called. Each is `each`
+/// wide, or as wide as the widest needs without it.
+pub fn glass_group<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, label: str, move items: Vec<GlassItem<Msg>>, each: f32 = 0.0) {
     if items.is_empty() { return }
     let p = palette(mut v)
-    let w = glass_width(mut v, items)
+    let w = if each > 0.0 { each * items.len().to_f32() } else { glass_width(mut v, items) }
     let actions = [kit.ToolbarAction {
         symbol: i.symbol.clone(), title: i.title.clone(), name: i.label.clone(), enabled: i.enabled, chosen: i.on, opens: i.menu, bare: !i.arrow
     } for i in items]
