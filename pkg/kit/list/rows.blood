@@ -248,7 +248,7 @@ pub fn Rows.on<M>(
                 r.held.all = r.whole()
             }
             r.held.view = h
-            if r.pending is .Some(_) || r.held.roll is .Rest { .. } { r.held.put(at) }
+            if r.pending is .Some(_) || r.held.rests(now) { r.held.put(at) }
             r.pending = .None
         }
         .Roll(m) => {

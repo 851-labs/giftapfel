@@ -51,6 +51,8 @@ pub fn Held.busy(h: Held, now: u64) -> bool {
     h.roll.busy(now) || (match h.bar { .Some(b) => b.leave_ns != 0 && !b.gone(now) || b.busy(now), .None => false })
 }
 
+/// Whether nothing holds or moves the content, also after a bounce or a glide that is over.
+pub fn Held.rests(h: Held, now: u64) -> bool { !(h.roll is .Held { .. }) && !h.roll.busy(now) }
 /// Puts the content at `y` at once.
 pub fn Held.put(mut h: Held, y: f32) { h.roll = .Rest { at: std.num.clamp(y, 0.0, h.most()) } }
 /// The content above grew by `by`: what is in sight stays there, and what moves goes on.

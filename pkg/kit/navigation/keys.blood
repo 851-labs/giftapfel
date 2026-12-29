@@ -45,7 +45,7 @@ pub fn State.on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) -> Option<E
                 s.reveal(id, now)
             } else if s.style is .Menu && was != h && s.selection.clone() is .Some(id) && s.layout.index.contains(id) {
                 s.reveal(id, now)
-            } else if s.held.roll is .Rest { at } { s.held.put(at) }
+            } else if s.held.rests(now) { s.held.put(s.held.at(now)) }
         }
         .Settled => {}
         .Roll(m) => {

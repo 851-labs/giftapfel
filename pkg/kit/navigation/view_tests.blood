@@ -600,3 +600,15 @@ test "an owner can draw what is in a row, and the row still folds and is chosen 
     let r = d.page.list.rect("b", d.scene.now_ns) ?? ui.Rect.zero()
     assert r.y > 0.0 && r.y < 108.0
 }
+test "a list that bounced at its end has all its rows in sight once the window is taller" {
+    let list = State.new("Letters")
+    list.apply(rows_of(14, 27.0), .None, .None, 0)
+    let d = desk(move list)
+    d.frames(2)
+    d.send(.Wheel { x: 100.0, y: 100.0, dx: 0.0, dy: 400.0, precise: true, phase: .Began })
+    d.send(.Wheel { x: 100.0, y: 100.0, dx: 0.0, dy: 0.0, precise: true, phase: .Ended })
+    d.wait(1500)
+    assert d.page.list.offset(d.scene.now_ns) > 0.0
+    d.say(.Sized { box: d.page.list.box, h: 600.0, calm: false, more: 0.0, pace: 1.0 })
+    assert d.page.list.held.roll is .Rest { at } && at == 0.0
+}
