@@ -106,3 +106,21 @@ test "A song dragged up in Up Next plays earlier, and the next song moves the ro
         assert d.shows("Now Playing") && d.shows("History")
     }
 }
+
+priv fn beside(d: kit.testing.Desk<music.State, music.Msg>) -> f32 { d.page.pages[d.page.pages.len() - 1].counts.covers }
+test "Covers go to a narrower page bit by bit while a pane opens beside it" {
+    provide { ui.WindowHost } {
+        let d = open(.Albums)
+        d.wait(500)
+        let before = beside(d)
+        d.say(.Side(.Queue))
+        let last = before
+        for _ in 0..80 {
+            d.wait(10)
+            let now = beside(d)
+            assert now <= last + 0.001 && last - now < 0.4
+            last = now
+        }
+        assert last == before - 2.0
+    }
+}

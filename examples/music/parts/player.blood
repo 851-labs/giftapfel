@@ -28,22 +28,32 @@ fn State.draw_player(s: State, w: f32, mut v: ui.View<Msg>) {
 }
 
 priv fn State.draw_controls(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let (roomy, sound) = (w > 470.0, w > 610.0)
+    let (roomy, sound) = (shows(mut v, "roomy", w > 470.0, p), shows(mut v, "loud", w > 610.0, p))
     s.draw_transport(roomy, 32.0, p, mut v)
-    let ends = 32.0 * 2.0 + if sound { 32.0 + VOLUME + kit.SPACE_XS * 2.0 } else { 0.0 }
+    let ends = 32.0 * 2.0 + (32.0 + VOLUME + kit.SPACE_XS * 2.0) * sound
     let rest = w - transport_width(roomy, 32.0) - ends - kit.SPACE_XS * 2.0 - kit.SPACE_S * 2.0 - kit.SPACE_XS
     s.draw_now(rest, p, mut v)
     let open = s.chrome.shows_inspector()
     toggle(mut v, "lyrics", "Lyrics", sf("quote.bubble"), open && s.side is .Lyrics, 32.0, p, .Side(.Lyrics))
     toggle(mut v, "queue", "Up Next", .ListBullet, open && s.side is .Queue, 32.0, p, .Side(.Queue))
-    if sound {
+    if sound > 0.0 {
         let at = s.player.volume
         let sign = if at <= 0.0 { "speaker.slash.fill" } else if at < 0.34 { "speaker.wave.1.fill" } else if at < 0.67 { "speaker.wave.2.fill" } else { "speaker.wave.3.fill" }
-        kit.icon_button(mut v, "mute", if at <= 0.0 { "Unmute" } else { "Mute" }, sf(sign), kit.IconButton { role: .Ghost, side: 32.0 }, p, .Mute)
-        kit.slider(mut v, "volume", "Volume", at, kit.Slider { w: VOLUME }, p) { x => .Volume(x) }
+        partly(mut v, "sound", 32.0 + VOLUME + kit.SPACE_XS, sound) { mut v =>
+            kit.icon_button(mut v, "mute", if at <= 0.0 { "Unmute" } else { "Mute" }, sf(sign), kit.IconButton { role: .Ghost, side: 32.0 }, p, .Mute)
+            kit.slider(mut v, "volume", "Volume", at, kit.Slider { w: VOLUME }, p) { x => .Volume(x) }
+        }
     }
 }
 priv const VOLUME: f32 = 88.0
+
+/// A row `w` wide of which `on` shows.
+@inline
+priv fn partly(mut v: ui.View<Msg>, key: str, w: f32, on: f32, body: (mut ui.View<Msg>) -> ()) {
+    v.row(key, ui.Box { w: .Fixed(w * on), h: .Fixed(PLAYER), align: .Center, style: v.style(ui.Style { opacity: on, clip_children: on < 1.0 }) }) { mut v =>
+        v.row("whole", ui.Box { w: .Fixed(w), gap: kit.SPACE_XS, align: .Center }) { mut v => body(mut v) }
+    }
+}
 
 /// The keys that play, stop and change the song.
 fn player_keys(mut v: ui.View<Msg>) {
@@ -59,19 +69,21 @@ fn toggle(mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, on: boo
 }
 
 /// The five buttons that every player has. Shuffle and repeat stay away where there is no room for them.
-fn State.draw_transport(s: State, all: bool, side: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+fn State.draw_transport(s: State, all: f32, side: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let q: view Queue = s.player.queue
     let on = s.player.playing
     let look = kit.IconButton { role: .Ghost, side, size: std.f32.round(side * 0.45) }
     v.row("transport", ui.Box { w: .Fixed(transport_width(all, side)), gap: kit.SPACE_XS, align: .Center }) { mut v =>
-        if all { toggle(mut v, "shuffle", "Shuffle", sf("shuffle"), q.shuffle, 32.0, p, .Shuffle) }
+        if all > 0.0 { partly(mut v, "less", 32.0, all) { mut v => toggle(mut v, "shuffle", "Shuffle", sf("shuffle"), q.shuffle, 32.0, p, .Shuffle) } }
         kit.icon_button(mut v, "previous", "Previous", sf("backward.fill"), look, p, .Previous)
         kit.icon_button(mut v, "play", if on { "Pause" } else { "Play" }, if on { sf("pause.fill") } else { .PlayFill }, kit.IconButton { side: side * 1.25, size: std.f32.round(side * 0.65), ..look }, p, .PlayOrPause)
         kit.icon_button(mut v, "next", "Next", sf("forward.fill"), look, p, .Forward)
-        if all { toggle(mut v, "repeat", "Repeat", sf(if q.repeat is .One { "repeat.1" } else { "repeat" }), !(q.repeat is .Off), 32.0, p, .Repeat) }
+        if all > 0.0 { partly(mut v, "more", 32.0, all) { mut v =>
+            toggle(mut v, "repeat", "Repeat", sf(if q.repeat is .One { "repeat.1" } else { "repeat" }), !(q.repeat is .Off), 32.0, p, .Repeat)
+        } }
     }
 }
-fn transport_width(all: bool, side: f32) -> f32 { side * 3.25 + kit.SPACE_XS * 2.0 + if all { (32.0 + kit.SPACE_XS) * 2.0 } else { 0.0 } }
+fn transport_width(all: f32, side: f32) -> f32 { side * 3.25 + kit.SPACE_XS * 2.0 + (32.0 + kit.SPACE_XS) * 2.0 * all }
 
 /// The cover, which opens the full player, the words of the song and how far it is.
 priv fn State.draw_now(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -102,12 +114,13 @@ fn State.draw_scrubber(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let part = s.player.part(v.now_ns)
     let at = (part * s.player.long).to_u64()
     let font = ui.Font { tabular_digits: true, ..p.font(.Caption) }
-    let times = w > 180.0
-    let wide = if times { std.f32.ceil(v.measure_text("-00:00", font)) + 1.0 } else { 0.0 }
-    v.row("scrubber", ui.Box { w: .Fixed(w), align: .Center, gap: if times { kit.SPACE_XS } else { 0.0 } }) { mut v =>
-        if times { words(mut v, "at", clock(at), font, p.secondary, wide) }
-        let long = w - if times { (wide + kit.SPACE_XS) * 2.0 } else { 0.0 }
+    let on = shows(mut v, "times", w > 180.0, p)
+    let wide = std.f32.ceil(v.measure_text("-00:00", font)) + 1.0
+    let ink = p.secondary.with_alpha(p.secondary.alpha() * on)
+    v.row("scrubber", ui.Box { w: .Fixed(w), align: .Center, gap: kit.SPACE_XS * on }) { mut v =>
+        if on > 0.0 { words(mut v, "at", clock(at), font, ink, wide * on) }
+        let long = w - (wide + kit.SPACE_XS) * 2.0 * on
         kit.slider(mut v, "line", "Position", part, kit.Slider { w: long }, p) { x => .Seek(x) }
-        if times { words(mut v, "left", clock_left(at, s.player.long.to_u64()), ui.Font { align: .Right, ..font }, p.secondary, wide) }
+        if on > 0.0 { words(mut v, "left", clock_left(at, s.player.long.to_u64()), ui.Font { align: .Right, ..font }, ink, wide * on) }
     }
 }

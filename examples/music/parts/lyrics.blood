@@ -37,7 +37,7 @@ fn State.draw_lyrics(s: State, w: f32, h: f32, look: Verse, p: kit.Palette, mut 
         v.tell(.Sung { line: now, view, node: view.child("line ${now ?? 0}"), below, moves: s.sung is .None || !v.hover_within(area) })
     }
     let pad = ui.Insets { left: look.side, right: look.side, top: kit.SPACE_M, bottom: h * 0.6 }
-    let spec = kit.scroll.Spec { over_top: look.over, pad, gap: look.gap, edge: look.edge, soft: true }
+    let spec = kit.scroll.Spec { over_top: look.over, pad, gap: look.gap, edge: look.edge }
     kit.scroll.area(mut v, "lyrics", p, ui.Box { h: .Fill }, spec) { mut v =>
         for i in 0..COUNT {
             let up = ui.clamp01(v.spring("light $i", if now == .Some(i) { 1.0 } else { 0.0 }, p.motion().token()))

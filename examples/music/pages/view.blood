@@ -1,32 +1,41 @@
 /// Draws the pages on top of each other, and the lines of each.
 namespace music
 
-fn State.draw_pages(s: State, w: f32, mut v: ui.View<Msg>) {
+/// `rests` is how wide the pages are once no pane moves.
+fn State.draw_pages(s: State, w: f32, rests: f32, mut v: ui.View<Msg>) {
     let p = palette(mut v)
     let h = v.height()
     let title = s.title_of(s.route())
     let b = kit.pages.Shown { label: "Pages", title, before: "", w, h, bar: false }
-    kit.pages.draw(mut v, "place ${s.place.number}", s.place.pages, b, p, .Back) { mut v, i => s.draw_page(s.place.pages.page(i).to_owned(), w, h, p, mut v) }
+    kit.pages.draw(mut v, "place ${s.place.number}", s.place.pages, b, p, .Back) { mut v, i => s.draw_page(s.place.pages.page(i).to_owned(), w, rests, h, p, mut v) }
 }
 
-priv fn State.draw_page(s: State, at: u64, w: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+priv fn State.draw_page(s: State, at: u64, w: f32, rests: f32, h: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let pg: view Page = s.pages[at]
-    if pg.w != w { v.tell_first(.Wide { page: at, w }) }
+    // Covers go to their places for the width at rest as soon as a pane begins to move, and with it.
+    let (goal, token) = (pg.counts_in(rests), p.motion().token())
+    let counts = Counts { covers: v.spring("covers", goal.covers, token), cards: v.spring("cards", goal.cards, token), banners: v.spring("banners", goal.banners, token), rows: v.spring("rows", goal.rows, token) }
+    if pg.w != w || pg.counts != counts { v.tell_first(.Wide { page: at, w, counts }) }
     let table = pg.route is .Songs
     let over = if table { 0.0 } else { giftapfel.BAR }
     let top = if table { giftapfel.BAR + HEAD } else { 0.0 }
     let space = kit.list.Space {
-        w, h: std.num.max(1.0, h - over - top), over, name: s.title_of(pg.route), hovers: !table, keys: .Sides, wide: true
+        w, h: std.num.max(1.0, h - over - top), over, name: s.title_of(pg.route), hovers: !table, keys: .Sides, wide: true, glides: s.moved > 0 && v.now_ns < s.moved + GLIDE_NS
     }
-    kit.place(mut v, "lines", ui.Rect.new(0.0, top, w, h - top)) { mut v =>
+    if space.glides { v.keep_moving() }
+    kit.place_styled(mut v, "lines", ui.Rect.new(0.0, top, w, h - top), ui.Style { clip_children: table }) { mut v =>
+        if table { pg.paint_stripes(mut v, p, w, h - top) }
         pg.rows.draw(mut v, p, space, { (move act: kit.list.Act) -> Msg => .Lines { page: at, act: move act } }, { i => pg.about(i) }) { mut v, move r =>
-            s.draw_line(at, pg, r, p, mut v)
+            s.draw_line(at, pg, r, rests, p, mut v)
         }
     }
     if table { s.draw_heads(w, p, mut v) }
 }
 
-priv fn State.draw_line(s: State, at: u64, pg: Page, r: kit.list.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
+/// How long songs and albums that changed places are on their way.
+priv const GLIDE_NS: u64 = 700_000_000
+
+priv fn State.draw_line(s: State, at: u64, pg: Page, r: kit.list.Shown, rests: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let room = r.w - MARGIN * 2.0
     match pg.lines[r.row] {
         .Title => {
@@ -40,11 +49,7 @@ priv fn State.draw_line(s: State, at: u64, pg: Page, r: kit.list.Shown, p: kit.P
         }
         .Part(title) => s.draw_part(at, r.row, title, r, p, mut v)
         .Shelf(i) => s.draw_shelf(at, i, r.w, p, mut v)
-        .Tiles { from, to } => v.row("tiles", ui.Box { gap: GAP, pad: ui.Insets { left: MARGIN, right: MARGIN } }) { mut v =>
-            for i in from..to {
-                v.stack("tile $i", ui.Box { w: .Fixed(pg.side), h: .Hug }) { mut v => s.draw_tile(pg.tiles[i], pg.side, p, mut v) }
-            }
-        }
+        .Tiles => draw_grid(s, pg, r, rests, p, mut v)
         .Song(k) => if pg.route is .Songs { s.draw_cells(pg, k, r, p, mut v) } else { s.draw_song(pg, k, r, p, mut v) }
         .Foot => if pg.route is .Album(i) {
             let a: view Album = s.library.albums[i]
@@ -61,12 +66,27 @@ priv fn State.draw_line(s: State, at: u64, pg: Page, r: kit.list.Shown, p: kit.P
     }
 }
 
+/// The covers of a page, as far as they show. Each goes to its column and its row by itself, when there is room for
+/// another number of them or they are sorted another way.
+priv fn draw_grid(s: State, pg: Page, r: kit.list.Shown, rests: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let side = side_of(pg.counts.covers, pg.w)
+    let n = pg.counts_in(rests).covers.to_u64()
+    let token = p.motion().token()
+    for i in 0..pg.tiles.len() {
+        let t: view Tile = pg.tiles[i]
+        let x = MARGIN + v.spring("column ${t.cover}", (i % n).to_f32(), token) * (side + GAP)
+        let y = v.spring("row ${t.cover}", (i / n).to_f32(), token) * row_of(side)
+        if r.y + y + row_of(side) < 0.0 - giftapfel.BAR || r.y + y > v.height() { continue }
+        kit.place(mut v, "tile ${t.cover}", ui.Rect.new(x, y, side, row_of(side))) { mut v => s.draw_tile(t, side, p, mut v) }
+    }
+}
+
 /// How large the cover of an album is on its page.
-fn Page.head_side(p: Page) -> f32 { if p.w > 700.0 { 220.0 } else if p.w > 520.0 { 180.0 } else { 132.0 } }
+fn head_side(w: f32) -> f32 { (std.num.clamp(w * 0.27, 132.0, 220.0) * 2.0).floor() / 2.0 }
 
 /// The cover on the left, and at its right what it is and the buttons that play it.
 priv fn State.draw_head(s: State, pg: Page, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
-    let side = pg.head_side()
+    let side = head_side(pg.w)
     let room = std.num.max(120.0, w - MARGIN * 2.0 - side - kit.SPACE_XL)
     let (name, title, by, facts, about, artist): (str, str, str, str, str, Option<u64>) = match pg.route {
         .List(i) => {

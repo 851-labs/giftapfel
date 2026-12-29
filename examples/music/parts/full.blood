@@ -117,6 +117,6 @@ priv fn State.draw_under(s: State, song: Song, a: Album, n: u64, w: f32, p: kit.
             dots(mut v, 32.0, p, .One(n))
         }
         s.draw_scrubber(w, p, mut v)
-        s.draw_transport(true, 40.0, p, mut v)
+        s.draw_transport(1.0, 40.0, p, mut v)
     }
 }

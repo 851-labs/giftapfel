@@ -2,16 +2,19 @@
 /// ./b music
 namespace music
 
+/// The panes leave a page this much.
+priv const LEAST_PAGE: f32 = 420.0
+
 fn draw(s: State, mut v: ui.View<Msg>) {
     let p = palette(mut v)
     v.stack("all", ui.Box { h: .Fill }) { mut v =>
         let player = giftapfel.content_id(v, "player")
         // The table of songs begins under the toolbar.
         let scrolled = !(s.route() is .Songs) && s.scrolled(v.now_ns) > 0.5
-        giftapfel.window(mut v, s.chrome, giftapfel.Frame { scrolled, least: 420.0 }, Msg.Chrome
+        giftapfel.window(mut v, s.chrome, giftapfel.Frame { scrolled, least: LEAST_PAGE }, Msg.Chrome
             { mut v, w => s.draw_sidebar(w, mut v) }
             { mut v, w =>
-                s.draw_pages(w, mut v)
+                s.draw_pages(w, s.chrome.content_w(v.width(), LEAST_PAGE), mut v)
                 s.draw_player(w, mut v)
             }
             { mut v, l, r => s.draw_toolbar(l, r, mut v) }, { mut v, w => s.draw_side(w, mut v) })

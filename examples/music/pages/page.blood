@@ -16,8 +16,8 @@ const GAP: f32 = kit.SPACE_L
     /// The title of what follows.
     Part(str)
     Shelf(u64)
-    /// Covers beside each other.
-    Tiles { from: u64, to: u64 }
+    /// Covers in rows.
+    Tiles
     Song(u64)
     /// How long an album is, and whose it is.
     Foot
@@ -33,11 +33,10 @@ struct Page {
     lines: Vec<Line> = []
     shelves: Vec<Shelf> = []
     tiles: Vec<Tile> = []
-    /// How large each of the tiles is.
-    side: f32 = 0.0
     songs: Vec<u64> = []
     rows: kit.list.Rows
     w: f32 = 0.0
+    counts: Counts = Counts {}
 }
 fn Page.new(route: Route) -> Page { Page { route, rows: kit.list.Rows.new(many: false) } }
 
@@ -61,22 +60,30 @@ fn State.title_of(s: State, route: Route) -> str {
 /// Songs with a cover have a second line. Those of one album only have a number.
 fn Page.has_covers(p: Page) -> bool { !(p.from is .Album(_) | .Table) }
 
-/// Puts the content of page `at` together for this width. What is chosen and how far it is scrolled stay.
-fn State.fill(mut s: State, at: u64, w: f32) {
-    let new = s.content(s.pages[at].route, w)
+/// Puts the content of page `at` together. What is chosen and how far it is scrolled stay.
+fn State.fill(mut s: State, at: u64) {
+    let new = s.content(s.pages[at].route)
     let old = std.mem.replace(mut s.pages[at], move new)
-    let heights = [s.pages[at].height(l) for l in s.pages[at].lines]
-    let Page { rows, shelves, lines, songs, .. } = move old
+    let Page { rows, shelves, lines, songs, w, counts, .. } = move old
+    for i in 0..std.num.min(shelves.len(), s.pages[at].shelves.len()) { s.pages[at].shelves[i].roll = shelves[i].roll }
     let now: view Page = s.pages[at]
-    rows.lay(.of(heights)) { i => if lines[i] is .Song(k) {
+    rows.lay(.of([now.height(l, w, counts) for l in now.lines])) { i => if lines[i] is .Song(k) {
         now.lines.find_index({ l => if l is .Song(j) { now.songs[j] == songs[k] } else { false } })
     } else { .None } }
     s.pages[at].rows = move rows
-    for i in 0..std.num.min(shelves.len(), s.pages[at].shelves.len()) { s.pages[at].shelves[i].keep(shelves[i].roll) }
+    s.pages[at].lay(w, counts)
+}
+/// Gives everything its size for this width.
+fn Page.lay(mut p: Page, w: f32, counts: Counts) {
+    p.w = w
+    p.counts = counts
+    for i in 0..p.shelves.len() { p.shelves[i].lay(w, counts) }
+    let heights = [p.height(l, w, counts) for l in p.lines]
+    p.rows.lay(.of(heights)) { i => .Some(i) }
 }
 
-priv fn State.content(s: State, route: Route, w: f32) -> Page {
-    let p = Page { w, ..Page.new(route) }
+priv fn State.content(s: State, route: Route) -> Page {
+    let p = Page.new(route)
     match route {
         .Home => s.fill_home(mut p)
         .New => s.fill_new(mut p)
@@ -119,13 +126,7 @@ priv fn State.content(s: State, route: Route, w: f32) -> Page {
 priv fn Page.add_grid(mut p: Page, title: str, move tiles: Vec<Tile>) {
     if tiles.is_empty() { return }
     if !title.is_empty() { p.lines.push(.Part(title.clone())) }
-    let (n, side) = columns(p.w - MARGIN * 2.0, LEAST, GAP)
-    p.side = side
-    let i: u64 = 0
-    while i < tiles.len() {
-        p.lines.push(.Tiles { from: i, to: std.num.min(i + n, tiles.len()) })
-        i += n
-    }
+    p.lines.push(.Tiles)
     p.tiles = move tiles
 }
 priv fn Page.add_songs(mut p: Page, title: str, from: Source, move songs: Vec<u64>) {
@@ -138,27 +139,41 @@ priv fn Page.add_songs(mut p: Page, title: str, from: Source, move songs: Vec<u6
 fn Page.add_shelf(mut p: Page, title: str, kind: Kind, move tiles: Vec<Tile>) {
     if !title.is_empty() { p.lines.push(.Part(title.clone())) }
     p.lines.push(.Shelf(p.shelves.len()))
-    p.shelves.push(Shelf.new(kind, move tiles, p.w))
+    p.shelves.push(Shelf.new(kind, move tiles))
 }
 
-/// How many tiles go into `w` points beside each other, and how large each is, on whole pixels.
-pub fn columns(w: f32, least: f32, gap: f32) -> (u64, f32) {
-    let n = std.num.max(1.0, ((w + gap) / (least + gap)).floor())
-    (n.to_u64(), std.num.max(1.0, ((w - gap * (n - 1.0)) / n * 2.0).floor() / 2.0))
+/// How many covers, cards and banners are beside each other, and how many rows a grid has. On the way to another number
+/// it is one between them.
+@derive(Copy, Eq) struct Counts { covers: f32 = 1.0, cards: f32 = 1.0, banners: f32 = 1.0, rows: f32 = 0.0 }
+/// How many the page has when it is `w` wide.
+fn Page.counts_in(p: Page, w: f32) -> Counts {
+    let covers = count_in(w, .Covers)
+    Counts { covers, cards: count_in(w, .Cards), banners: count_in(w, .Banners), rows: (p.tiles.len().to_f32() / covers).ceil() }
 }
+fn Counts.get(c: Counts, k: Kind) -> f32 { match k { .Covers => c.covers, .Cards => c.cards, .Banners => c.banners } }
+priv fn count_in(w: f32, k: Kind) -> f32 { std.num.max(1.0, ((w - MARGIN * 2.0 + GAP) / (k.least() + GAP)).floor()) }
+
+/// How large each of `count` tiles in a page `w` wide is.
+fn side_of(count: f32, w: f32) -> f32 {
+    let side = std.num.max(1.0, (w - MARGIN * 2.0 - GAP * (count - 1.0)) / count)
+    // At rest on whole pixels.
+    if count == count.round() { (side * 2.0).floor() / 2.0 } else { side }
+}
+/// How tall a row of covers is, with the room under it.
+fn row_of(side: f32) -> f32 { side + UNDER_COVER + kit.SPACE_L }
 
 priv const TALL_SONG: f32 = 40.0
 /// What the floating player covers, with the room around it.
 priv const PLAYER_ROOM: f32 = 96.0
 
-priv fn Page.height(p: Page, l: Line) -> f32 {
+priv fn Page.height(p: Page, l: Line, w: f32, counts: Counts) -> f32 {
     match l {
         .Title => kit.SPACE_S + kit.Text.LargeTitle.line() + kit.SPACE_M
-        .Head => kit.SPACE_S + p.head_side() + kit.SPACE_XL
+        .Head => kit.SPACE_S + head_side(w) + kit.SPACE_XL
         .Buttons => BUTTON + kit.SPACE_S
         .Part(_) => kit.SPACE_L + kit.Text.Title2.line() + kit.SPACE_S
-        .Shelf(i) => p.shelves[i].height() + kit.SPACE_S
-        .Tiles { .. } => p.side + UNDER_COVER + kit.SPACE_L
+        .Shelf(i) => shelf_height(p.shelves[i].kind, side_in(p.shelves[i].kind, w, counts)) + kit.SPACE_S
+        .Tiles => row_of(side_of(counts.covers, w)) * counts.rows
         .Song(_) => if p.has_covers() { TALL_SONG } else { kit.LIST_ROW }
         .Foot => kit.SPACE_M + kit.Text.Subheadline.line() * 2.0 + kit.SPACE_S
         .NothingFound => 360.0
@@ -171,11 +186,9 @@ fn Page.song_at(p: Page, row: u64) -> Option<(u64, u64)> { if p.lines[row] is .S
 fn Page.about(p: Page, row: u64) -> kit.list.Row {
     match p.lines[row] {
         .Song(k) => kit.list.Row { key: SONG_KEYS + p.songs[k] }
-        .Tiles { from, .. } => kit.list.Row { key: TILE_KEYS + from, picks: false }
         _ => kit.list.Row { key: row, picks: false }
     }
 }
-priv const TILE_KEYS: u64 = 10_000
 priv const SONG_KEYS: u64 = 100_000
 
 fn Page.on<M>(mut p: Page, l: Library, move act: kit.list.Act, mut c: ui.Cmds<M>) -> Option<kit.list.Event> {
@@ -189,10 +202,9 @@ fn Page.on<M>(mut p: Page, l: Library, move act: kit.list.Act, mut c: ui.Cmds<M>
 }
 
 test "Covers fill the row, and none gets smaller than it may" {
-    let (n, side) = columns(880.0, 158.0, 20.0)
-    assert n == 5 && side == 160.0
-    let (n, side) = columns(100.0, 158.0, 20.0)
-    assert n == 1 && side == 100.0
+    let w = 880.0 + MARGIN * 2.0
+    let n = count_in(w, .Covers)
+    assert n == 5.0 && side_of(n, w) == 163.0 && count_in(140.0, .Covers) == 1.0
 }
 test "A chosen song stays chosen when the table is sorted another way" {
     let s = State.new()

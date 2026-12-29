@@ -42,14 +42,15 @@ fn State.draw_song(s: State, pg: Page, k: u64, r: kit.list.Shown, p: kit.Palette
         return
     }
     // Where there is room the album has a column of its own.
-    let wide = if room > 380.0 { std.f32.floor(room * 0.42) } else { 0.0 }
-    let first = room - if wide > 0.0 { wide + kit.SPACE_L } else { 0.0 }
+    let on = shows(mut v, "wide", room > 380.0, p)
+    let wide = std.f32.floor(room * 0.42)
+    let first = room - (wide + kit.SPACE_L) * on
     let low = p.line(.Subheadline)
     let y = (r.h - line - low) / 2.0
     kit.place_named_text(mut v, "title", kit.shorten(mut v, song.title, body, first, .End), ui.Rect.new(x, y, first, line), body, ink)
     kit.place_named_text(mut v, "artist", kit.shorten(mut v, a.artist, small, first, .End), ui.Rect.new(x, y + line, first, low), small, quiet)
-    if wide > 0.0 {
-        kit.place_named_text(mut v, "album", kit.shorten(mut v, a.title, body, wide, .End), ui.Rect.new(end - wide, (r.h - line) / 2.0, wide, line), body, quiet)
+    if on > 0.0 {
+        kit.place_named_text(mut v, "album", kit.shorten(mut v, a.title, body, wide * on, .End), ui.Rect.new(end - wide * on, (r.h - line) / 2.0, wide * on, line), body, quiet.with_alpha(quiet.alpha() * on))
     }
 }
 /// The start of a row: the number or the cover of the song, moving bars while it plays, and a play button under the pointer.
@@ -87,19 +88,26 @@ const HEAD: f32 = 26.0
 priv const PAD: f32 = 8.0
 priv const SORT_ARROW: f32 = 12.0
 
-priv struct Col { by: Column, title: str, x: f32, w: f32, right: bool }
+/// `on` is how much of it shows: one comes and goes with the width of the table.
+priv struct Col { by: Column, title: str, x: f32, w: f32, right: bool, on: f32 }
 /// The columns that fit in `w`.
-priv fn columns_in(w: f32) -> Vec<Col> {
+priv fn columns(mut v: ui.View<Msg>, w: f32, p: kit.Palette) -> Vec<Col> {
+    columns_in(w, shows(mut v, "some", w > 480.0, p), shows(mut v, "all", w > 760.0, p))
+}
+/// `some` is how much of the album shows, and `all` how much of the last two.
+priv fn columns_in(w: f32, some: f32, all: f32) -> Vec<Col> {
     let fixed: f32 = 64.0
-    let parts: Vec<(Column, str, f32)> = [(.Title, "Title", 0.31), (.Time, "Time", 0.0), (.Artist, "Artist", 0.24), (.Album, "Album", 0.27), (.Genre, "Genre", 0.18), (.Plays, "Plays", 0.0)]
-    parts.truncate(if w < 480.0 { 3 } else if w < 760.0 { 4 } else { 6 })
+    let parts: [(Column, str, f32, f32); 6] = [
+        (.Title, "Title", 0.31, 1.0), (.Time, "Time", 0.0, 1.0), (.Artist, "Artist", 0.24, 1.0), (.Album, "Album", 0.27, some), (.Genre, "Genre", 0.18, all), (.Plays, "Plays", 0.0, all)
+    ]
     let (shares, still): (f32, f32) = (0.0, 0.0)
-    for (_, _, part) in parts { if part > 0.0 { shares += part } else { still += fixed } }
+    for (_, _, part, on) in parts { if part > 0.0 { shares += part * on } else { still += fixed * on } }
     let x: f32 = 0.0
     let out: Vec<Col> = []
-    for (by, title, part) in parts {
-        let cw = if part > 0.0 { std.f32.floor((w - still) * part / shares) } else { fixed }
-        out.push(Col { by, title: title.clone(), x, w: cw, right: part == 0.0 })
+    for (by, title, part, on) in parts {
+        if on <= 0.0 { continue }
+        let cw = on * if part > 0.0 { (w - still) * part / shares } else { fixed }
+        out.push(Col { by, title: title.clone(), x: x.round(), w: (x + cw).round() - x.round(), right: part == 0.0, on })
         x += cw
     }
     out
@@ -109,7 +117,7 @@ priv fn columns_in(w: f32) -> Vec<Col> {
 fn State.draw_heads(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     kit.place_styled(mut v, "heads", ui.Rect.new(0.0, giftapfel.BAR, w, HEAD), ui.Style { bg: .Some(p.content) }) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, HEAD - 1.0, w, 1.0), fill: p.separator })
-        for c in columns_in(w) { s.draw_title(c, p, mut v) }
+        for c in columns(mut v, w, p) { s.draw_title(c, p, mut v) }
     }
 }
 priv fn State.draw_title(s: State, c: Col, p: kit.Palette, mut v: ui.View<Msg>) {
@@ -122,6 +130,7 @@ priv fn State.draw_title(s: State, c: Col, p: kit.Palette, mut v: ui.View<Msg>) 
     let font = p.weight(.Subheadline, ui.FACE_SEMIBOLD)
     let line = p.line(.Subheadline)
     let ink = if sorted { p.label } else { p.secondary }
+    let ink = ink.with_alpha(ink.alpha() * c.on)
     let wide = std.f32.ceil(v.measure_text(c.title, font)) + 1.0
     // The arrow is on the inside, so that numbers and their title end at the same place.
     let from = if c.right { c.w - PAD - wide } else { PAD }
@@ -139,6 +148,18 @@ priv fn State.draw_title(s: State, c: Col, p: kit.Palette, mut v: ui.View<Msg>) 
     v.end(move hold)
 }
 
+/// Every other line is darker, down to the end of the table. They belong to the ground and stand still while songs
+/// change places.
+fn Page.paint_stripes(pg: Page, mut v: ui.View<Msg>, p: kit.Palette, w: f32, h: f32) {
+    let tall = kit.LIST_ROW * 2.0
+    let top = pg.rows.top(0, v.now_ns) + kit.LIST_ROW
+    let y = top - (top / tall).ceil() * tall
+    while y < h {
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, y, w, kit.LIST_ROW), fill: p.fill_weak })
+        y += tall
+    }
+}
+
 /// A row of the table.
 fn State.draw_cells(s: State, pg: Page, k: u64, r: kit.list.Shown, p: kit.Palette, mut v: ui.View<Msg>) {
     let n = pg.songs[k]
@@ -146,10 +167,9 @@ fn State.draw_cells(s: State, pg: Page, k: u64, r: kit.list.Shown, p: kit.Palett
     let a: view Album = s.library.albums[song.album]
     let plays = s.plays_in(pg, n)
     r.say(mut v, song.title, 0u8, "${a.artist}, ${a.title}")
-    if k % 2 == 1 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill: p.fill_weak }) }
     r.fill(mut v, p, 0.0)
     let line = p.line(.Body)
-    for c in columns_in(r.w) {
+    for c in columns(mut v, r.w, p) {
         let text = match c.by {
             .Title => song.title.clone(), .Time => clock(song.seconds.to_u64()), .Artist => a.artist.clone()
             .Album => a.title.clone(), .Genre => a.genre.clone(), .Plays => "${song.plays}"
@@ -157,15 +177,16 @@ fn State.draw_cells(s: State, pg: Page, k: u64, r: kit.list.Shown, p: kit.Palett
         let font = if c.right { ui.Font { align: .Right, tabular_digits: true, ..p.font(.Body) } } else { p.font(.Body) }
         let lead: f32 = if plays && c.by is .Title { BARS + kit.SPACE_XS } else { 0.0 }
         if lead > 0.0 { kit.place_at(mut v, "plays", c.x + PAD, (r.h - 12.0) / 2.0) { mut v => bars(mut v, s.player.playing, r.ink(p, p.accent), p) } }
-        let room = c.w - PAD * 2.0 - lead
+        let room = std.num.max(c.w - PAD * 2.0 - lead, 0.0)
+        let ink = r.ink(p, if c.by is .Title { p.label } else { p.secondary })
         let short = kit.shorten(mut v, text, font, room, .End)
-        kit.place_named_text(mut v, c.title, short, ui.Rect.new(c.x + PAD + lead, (r.h - line) / 2.0, room, line), font, r.ink(p, if c.by is .Title { p.label } else { p.secondary }))
+        kit.place_named_text(mut v, c.title, short, ui.Rect.new(c.x + PAD + lead, (r.h - line) / 2.0, room, line), font, ink.with_alpha(ink.alpha() * c.on))
     }
 }
 
 test "The columns fill the table, and a narrow one has fewer" {
-    for (w, n) in [(400.0f32, 3u64), (600.0, 4), (900.0, 6)] {
-        let all = columns_in(w)
+    for (w, some, last, n) in [(400.0f32, 0.0f32, 0.0f32, 3u64), (600.0, 1.0, 0.0, 4), (600.0, 0.5, 0.5, 6), (900.0, 1.0, 1.0, 6)] {
+        let all = columns_in(w, some, last)
         assert all.len() == n && (all[n - 1].x + all[n - 1].w - w).abs() < 4.0
     }
 }

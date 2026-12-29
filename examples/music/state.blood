@@ -19,7 +19,7 @@ enum Msg {
     Go(Route)
     Back, Ahead, Typed(str)
     /// Something happens to the lines of a page, or it gets another width.
-    Lines { page: u64, act: kit.list.Act }, Wide { page: u64, w: f32 }
+    Lines { page: u64, act: kit.list.Act }, Wide { page: u64, w: f32, counts: Counts }
     /// A shelf of a page scrolls, or turns by so many of its covers.
     Shelf { page: u64, shelf: u64, m: kit.scroll.HeldMsg }, Turn { page: u64, shelf: u64, by: f32, glides: bool }
     Play(Source, u64), Shuffled(Source), PlayOrPause, Forward, Previous, Shuffle, Repeat
@@ -71,6 +71,8 @@ struct State {
     column: Column = .Title
     down: bool = false
     table: Vec<u64> = []
+    /// When songs or albums last changed places.
+    moved: u64 = 0
     albums: Vec<u64> = []
     album_sort: AlbumSort = .Title
     loved: Vec<u64> = []
@@ -171,7 +173,8 @@ fn State.sort_albums(mut s: State) {
 priv fn State.add_page(mut s: State, route: Route) -> u64 {
     let n = s.pages.len()
     s.pages.push(Page.new(route))
-    s.fill(n, FIRST_W)
+    s.fill(n)
+    s.pages[n].lay(FIRST_W, s.pages[n].counts_in(FIRST_W))
     n
 }
 /// A page has this width until its first draw says how wide it is.
@@ -213,7 +216,7 @@ priv fn State.go_ahead(mut s: State, mut c: ui.Cmds<Msg>) {
 }
 /// Fills the pages of this kind again.
 priv fn State.refill(mut s: State, route: Route) {
-    for i in 0..s.pages.len() { if s.pages[i].route == route { s.fill(i, s.pages[i].w) } }
+    for i in 0..s.pages.len() { if s.pages[i].route == route { s.fill(i) } }
 }
 
 /// Runs the clock while something plays.
@@ -273,7 +276,7 @@ priv fn act(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             } else if s.route() is .Search && s.behind.try_pop() is .Some(was) { s.place = move was }
         }
         .Lines { page, act } => s.on_lines(page, move act, mut c)
-        .Wide { page, w } => s.fill(page, w)
+        .Wide { page, w, counts } => s.pages[page].lay(w, counts)
         .Shelf { page, shelf, m } => {
             s.pages[page].shelves[shelf].roll.on(m, now)
             // The page has to hear of it when the fingers lift, or its scroller waits for them.
@@ -336,11 +339,13 @@ priv fn act(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
             s.down = s.column == by && !s.down
             s.column = by
             s.sort_table()
+            s.moved = now
             s.refill(.Songs)
         }
         .SortAlbums(by) => {
             s.album_sort = by
             s.sort_albums()
+            s.moved = now
             s.refill(.Albums)
         }
         .Love(n) => {

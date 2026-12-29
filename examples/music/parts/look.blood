@@ -46,3 +46,8 @@ fn bars<M>(mut v: ui.View<M>, moves: bool, ink: ui.Color, p: kit.Palette) {
     v.decorative()
 }
 const BARS: f32 = 14.5
+
+/// How much shows of something that is there only while it `fits`. It comes and goes bit by bit.
+fn shows(mut v: ui.View<Msg>, key: str, fits: bool, p: kit.Palette) -> f32 {
+    ui.clamp01(v.spring(key, if fits { 1.0 } else { 0.0 }, p.motion().token()))
+}

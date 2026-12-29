@@ -2,31 +2,27 @@
 namespace music
 
 @derive(Copy, Eq) pub enum Kind { Covers, Cards, Banners }
-priv fn Kind.least(k: Kind) -> f32 { match k { .Covers => LEAST, .Cards => 200.0, .Banners => 340.0 } }
+fn Kind.least(k: Kind) -> f32 { match k { .Covers => LEAST, .Cards => 200.0, .Banners => 340.0 } }
 
-struct Shelf { kind: Kind, tiles: Vec<Tile>, side: f32, roll: kit.scroll.Held }
+struct Shelf { kind: Kind, tiles: Vec<Tile>, side: f32 = 0.0, roll: kit.scroll.Held }
+fn Shelf.new(kind: Kind, move tiles: Vec<Tile>) -> Shelf { Shelf { kind, tiles: move tiles, roll: kit.scroll.Held.new() } }
 
-/// So many whole tiles as fit show in a page `w` wide. The next one begins in its margin.
-fn Shelf.new(kind: Kind, move tiles: Vec<Tile>, w: f32) -> Shelf {
-    let (_, side) = columns(w - MARGIN * 2.0, kind.least(), GAP)
-    // In a narrow page the next one shows beside the first.
-    side = std.num.min(side, kind.least() * 1.4)
-    let roll = kit.scroll.Held.new()
-    roll.view = w
-    roll.all = MARGIN * 2.0 - GAP + (side + GAP) * tiles.len().to_f32()
-    Shelf { kind, tiles: move tiles, side, roll }
-}
-fn Shelf.height(s: Shelf) -> f32 {
-    match s.kind {
-        .Covers => s.side + UNDER_COVER
-        .Cards => kit.Text.Subheadline.line() + kit.SPACE_S + s.side + CARD_FOOT
+/// So many whole tiles as fit show in a page. The next one begins in its margin, also in a narrow page.
+fn side_in(k: Kind, w: f32, counts: Counts) -> f32 { std.num.min(side_of(counts.get(k), w), k.least() * 1.4) }
+fn shelf_height(k: Kind, side: f32) -> f32 {
+    match k {
+        .Covers => side + UNDER_COVER
+        .Cards => kit.Text.Subheadline.line() + kit.SPACE_S + side + CARD_FOOT
         .Banners => kit.Text.Subheadline.line() + kit.Text.Title3.line() * 2.0 + kit.SPACE_S + BANNER
     }
 }
-/// Goes on from where the shelf was before the page got another width.
-fn Shelf.keep(mut s: Shelf, was: kit.scroll.Held) {
-    let first = was.target() / std.num.max(was.all, 1.0)
-    s.roll.put(first * s.roll.all)
+/// Gives the tiles their size. The first one in sight stays the first.
+fn Shelf.lay(mut s: Shelf, w: f32, counts: Counts) {
+    let first = s.roll.target() / (s.side + GAP)
+    s.side = side_in(s.kind, w, counts)
+    s.roll.view = w
+    s.roll.all = MARGIN * 2.0 - GAP + (s.side + GAP) * s.tiles.len().to_f32()
+    if s.roll.target() > 0.0 { s.roll.put(first * (s.side + GAP)) }
 }
 /// Turns to the next tiles that don't show whole, or to those before. It stops with one at the margin.
 fn Shelf.turn(mut s: Shelf, by: f32, glides: bool, now: u64) {
@@ -63,14 +59,15 @@ fn State.draw_shelf(s: State, page: u64, shelf: u64, w: f32, p: kit.Palette, mut
     if one.roll.is_moving(v.now_ns) { v.keep_moving() }
     let at = ui.engine.on_pixels(one.roll.at(v.now_ns))
     let step = one.side + GAP
-    let g = v.open_stack("shelf", ui.Box { w: .Fixed(w), h: .Fixed(one.height()) })
+    let tall = shelf_height(one.kind, one.side)
+    let g = v.open_stack("shelf", ui.Box { w: .Fixed(w), h: .Fixed(tall) })
     for i in 0..one.tiles.len() {
         let x = MARGIN + step * i.to_f32() - at
         if x + one.side <= 0.0 || x >= w { continue }
         // What starts left of the page keeps its end where it is.
         kit.place_at(mut v, "tile $i", x, 0.0) { mut v =>
             let clip = v.style(ui.Style { clip_children: x < 0.0 })
-            v.row("seen", ui.Box { w: .Fixed(std.num.min(one.side, x + one.side)), h: .Fixed(one.height()), justify: .End, style: clip }) { mut v =>
+            v.row("seen", ui.Box { w: .Fixed(std.num.min(one.side, x + one.side)), h: .Fixed(tall), justify: .End, style: clip }) { mut v =>
                 v.stack("whole", ui.Box { w: .Fixed(one.side), h: .Fill }) { mut v =>
                     match one.kind {
                         .Covers => s.draw_tile(one.tiles[i], one.side, p, mut v)
@@ -93,10 +90,11 @@ fn State.draw_shelf(s: State, page: u64, shelf: u64, w: f32, p: kit.Palette, mut
 
 test "The buttons of a shelf turn by whole covers and stop at its ends" {
     let s = State.new()
-    let t = Shelf.new(.Covers, [s.album_tile(i) for i in 0..20], 900.0)
-    let (n, side) = columns(900.0 - MARGIN * 2.0, LEAST, GAP)
+    let t = Shelf.new(.Covers, [s.album_tile(i) for i in 0..20])
+    let n = Page.new(.Home).counts_in(900.0)
+    t.lay(900.0, n)
     t.turn(1.0, true, 0)
-    assert (t.roll.target() - n.to_f32() * (side + GAP)).abs() < 0.1
+    assert (t.roll.target() - n.covers * (t.side + GAP)).abs() < 0.1
     t.turn(-1.0, true, 0)
     assert t.roll.target() == 0.0
     for _ in 0..9 { t.turn(1.0, true, 0) }
