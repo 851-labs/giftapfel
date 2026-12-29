@@ -1,0 +1,61 @@
+/// What stands on a toolbar: buttons in Liquid Glass, alone or sharing a capsule.
+namespace giftapfel
+
+/// How tall what stands on a toolbar is.
+pub const GLASS: f32 = 36.0
+/// How wide each of several buttons in a capsule is.
+priv const EACH: f32 = 36.5
+
+/// A symbol in a piece of glass, or the words of `title`, and what a click on it sends. `label` is what VoiceOver says.
+pub struct GlassItem<Msg> {
+    pub symbol: kit.Symbol = .None, pub title: str = "", pub label: str, pub enabled: bool = true
+    /// The choice that holds. It has a fill.
+    pub on: bool = false
+    /// It opens a menu: answer its message with a `kit.MenuState`. A small arrow says so behind the symbol.
+    pub menu: bool = false
+    pub arrow: bool = true
+    pub msg: Msg
+}
+
+/// A round glass button with one SF Symbol.
+pub fn glass_button<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, label: str, symbol: kit.Symbol, move msg: Msg) {
+    glass_group(mut v, key, label, [GlassItem { symbol: symbol.clone(), label: label.clone(), msg: move msg }])
+}
+
+/// The node of item `i` of the group declared as `key` in this scope, to open a menu under: a `glass_button` is item 0.
+pub fn glass_anchor<Msg>(v: ui.View<Msg>, key: str, i: u64 = 0) -> ui.Id { kit.action_id(v.scope_id().child(key), i) }
+
+/// How wide `glass_group` comes out.
+pub fn glass_width<Msg>(mut v: ui.View<Msg>, items: [GlassItem<Msg>]) -> f32 {
+    let widest: f32 = if items.len == 1 { GLASS } else { EACH }
+    let font = palette(mut v).weight(.Body, ui.FACE_MEDIUM)
+    for i in items {
+        let on = if i.title.is_empty() { i.symbol.width() + 18.0 } else { v.measure_text(i.title, font) + 24.0 }
+        widest = std.num.max(widest, on + if i.menu && i.arrow { 11.0 } else { 0.0 })
+    }
+    widest * items.len.to_f32()
+}
+
+/// Buttons that share one capsule of glass, as related ones in a toolbar do. `label` is what the group is called.
+pub fn glass_group<Msg: std.Clone + std.Storable>(mut v: ui.View<Msg>, key: str, label: str, move items: Vec<GlassItem<Msg>>) {
+    if items.is_empty() { return }
+    let p = palette(mut v)
+    let w = glass_width(mut v, items)
+    let actions = [kit.ToolbarAction {
+        symbol: i.symbol.clone(), title: i.title.clone(), name: i.label.clone(), enabled: i.enabled, chosen: i.on, opens: i.menu, bare: !i.arrow
+    } for i in items]
+    let msgs = [i.msg.clone() for i in items]
+    kit.toolbar_group(mut v, key, label, actions, kit.ToolbarGroup { w, divider: items.len() == 2, h: GLASS }, p) { i => msgs[i].clone() }
+}
+
+/// A capsule of glass `w` by `h` with `body` on it.
+@inline
+pub fn glass_box<Msg>(mut v: ui.View<Msg>, key: str, w: ui.Sizing, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    let p = palette(mut v)
+    let g = v.open_stack(key, ui.Box { w, h: .Fixed(h) })
+    v.glass("glass", p.glass(h / 2.0), .Fill, .Fill)
+    let on = v.open_row("on", ui.Box { h: .Fill, align: .Center, style: v.style(ui.Style { blocks_input: false }) })
+    body(mut v)
+    v.end(move on)
+    v.end(move g)
+}

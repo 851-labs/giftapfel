@@ -1,0 +1,200 @@
+/// A window with three panes, as Mail and Notes have one: a sidebar, a list and what is picked in it: `giftapfel.columns`.
+///
+/// The toolbar is split over the list and the content. Each part shows its own blur when its own pane scrolls under it.
+/// The dividers reach through the toolbar up to the window's edge, and resize there too.
+///
+/// ```blood
+/// giftapfel.columns(mut v, s.columns, giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows") }, Msg.Columns
+///     { mut v, w => sidebar(s, w, mut v) }, { mut v, w => rows(s, w, mut v) }, { mut v, w => page(s, w, mut v) }
+///     { mut v, lead, w => list_bar(s, lead, w, mut v) }, { mut v, w => page_bar(s, w, mut v) })
+/// ```
+namespace giftapfel
+
+/// How wide the line between the list and the content is, as `NSSplitView` draws it.
+pub const COLUMN_LINE: f32 = 1.0
+/// From the edge of the list to its title.
+priv const TITLE_LEAD: f32 = 20.0
+/// What is between the sidebar's button and the sidebar's edge.
+priv const TOGGLE_END: f32 = 8.0
+
+/// What a window with three panes remembers.
+@derive(Copy, Eq)
+pub struct Columns {
+    /// The sidebar, and the toolbar's part over the content.
+    pub chrome: Chrome
+    list_size: PaneSize
+    priv list_w: f32
+    priv grip: kit.panes.Divider = kit.panes.Divider.new()
+    priv list_bar: BarFade = BarFade {}
+}
+pub fn Columns.new(p: Panes, list: PaneSize) -> Columns { Columns { chrome: Chrome.new(p), list_size: list, list_w: list.usual } }
+
+@derive(Copy, Eq) pub enum ColumnsMsg { Chrome(ChromeMsg), List(kit.panes.DividerMsg), ListBar { hovered: bool, scrolled: bool } }
+
+/// `now` is `cmds.now()`.
+pub fn Columns.on(mut c: Columns, m: ColumnsMsg, now: u64) {
+    match m {
+        .Chrome(m) => c.chrome.on(m, now)
+        .List(m) => if c.grip.on(m) is .Some(r) { c.list_w = match r { .To(w) => w, .Reset => c.list_size.usual } }
+        .ListBar { hovered, scrolled } => c.list_bar.see(hovered, scrolled, now)
+    }
+}
+
+/// How wide the sidebar and the list are in a window `vw` wide that leaves `least` for the content. The list gets
+/// narrower first, and then the sidebar gives way.
+fn Columns.fit(c: Columns, at: kit.panes.Widths, vw: f32, least: f32) -> (f32, f32) {
+    let left = one_pane(at.left, vw - least - c.list_size.min, c.chrome.side_size.min)
+    let room = vw - left - least - COLUMN_LINE
+    (left, (std.num.max(c.list_size.min, std.num.min(c.list_w, room)) * 2.0).round() / 2.0)
+}
+
+/// What `draw` knows of the frame.
+@derive(Copy, Eq)
+pub struct ColumnsFrame {
+    /// The scroll views under both parts of the toolbar. See `list_id` and `page_id`.
+    pub list: ui.Id = ui.Id.none()
+    pub page: ui.Id = ui.Id.none()
+    /// The least room for the content.
+    pub least: f32 = 380.0
+    /// What the page's part of the toolbar needs. A narrower page takes the rest from the list's part, which keeps
+    /// `list_bar_least` after the start of its title.
+    pub page_bar_least: f32 = 0.0
+    pub list_bar_least: f32 = 180.0
+}
+
+/// The id of the scroll view `name` that `list` declares first.
+pub fn list_id<Msg>(v: ui.View<Msg>, name: str) -> ui.Id {
+    v.scope_id().child("columns").child("window").child("list").child("content").child(name)
+}
+/// The id of the scroll view `name` that `page` declares first.
+pub fn page_id<Msg>(v: ui.View<Msg>, name: str) -> ui.Id {
+    v.scope_id().child("columns").child("window").child("page").child("content").child(name)
+}
+
+/// Draws a window. Each closure gets the width it has. `list_bar` also gets where its title begins: further in when
+/// there is no sidebar, because the window's buttons and the sidebar's are there then.
+pub fn columns<Msg: std.Clone + std.Storable>(
+    mut v: ui.View<Msg>, c: Columns, f: ColumnsFrame, send: fn(ColumnsMsg) -> Msg
+    side: |mut ui.View<Msg>, f32| -> (), list: |mut ui.View<Msg>, f32| -> (), page: |mut ui.View<Msg>, f32| -> ()
+    list_bar: |mut ui.View<Msg>, f32, f32| -> (), page_bar: |mut ui.View<Msg>, f32| -> ()
+) {
+    let (vw, look, now) = (v.width(), v.look(), v.now_ns)
+    let pal = palette(mut v)
+    let calm = pal.reduce_motion
+    if (c.chrome.slide.busy(now) && !calm) || c.chrome.bar.busy(now) || c.list_bar.busy(now) { v.keep_moving() }
+    let at = if calm { c.chrome.slide.target() } else { c.chrome.slide.at(now) }
+    let (left, list_w) = c.fit(at, vw, f.least)
+    let page_w = std.num.max(1.0, vw - left - list_w - COLUMN_LINE)
+    let clip = v.style(ui.Style { clip_children: true })
+    let ground = v.style(ui.Style { bg: .Some(pal.content) })
+    let all = v.open_stack("columns", ui.Box { h: .Fill })
+    let g = v.open_row("window", ui.Box { h: .Fill })
+    if left > 0.0 {
+        let s = v.open_stack("side", ui.Box { w: .Fixed(left), h: .Fill, style: clip })
+        v.material("material", .Sidebar, ui.CornerRadii {})
+        // A closing pane slides out whole.
+        let whole = std.num.max(left, c.chrome.side.w)
+        let r = v.open_row("slide", ui.Box { h: .Fill, justify: .End })
+        let b = v.open_stack("content", ui.Box { w: .Fixed(whole), h: .Fill })
+        side(mut v, whole)
+        v.end(move b)
+        v.end(move r)
+        v.end(move s)
+        v.describe_name("Sidebar")
+    }
+    let m = v.open_stack("list", ui.Box { w: .Fixed(list_w), h: .Fill, style: clip })
+    v.rect("ground", ui.Box { h: .Fill, style: ground })
+    let b = v.open_stack("content", ui.Box { h: .Fill })
+    list(mut v, list_w)
+    v.end(move b)
+    under_bar(mut v, asleep(c.list_bar, look), BAR, pal.content, pal)
+    v.end(move m)
+    v.describe_name("List")
+    v.rect("line", ui.Box { w: .Fixed(COLUMN_LINE), h: .Fill, style: v.style(ui.Style { bg: .Some(look.colors.text_background) }) })
+    let m = v.open_stack("page", ui.Box { w: .Fixed(page_w), h: .Fill, style: clip })
+    v.rect("ground", ui.Box { h: .Fill, style: ground })
+    let b = v.open_stack("content", ui.Box { h: .Fill })
+    page(mut v, page_w)
+    v.end(move b)
+    under_bar(mut v, asleep(c.chrome.bar, look), BAR, pal.content, pal)
+    v.end(move m)
+    v.describe_name("Content")
+    v.end(move g)
+
+    // The toolbar, a part for each pane, so that each knows of its own pointer.
+    let over = v.style(ui.Style { blocks_input: false })
+    let bar_id = v.scope_id().child("bar")
+    let t = v.open_stack("bar", ui.Box { h: .Fixed(BAR) })
+    v.rect("ground", ui.Box { h: .Fill })
+    v.on_input { move e => if e.kind is .Wheel { .. } { .Take } else { .Pass } }
+    v.moves_window()
+    let parts = v.open_row("parts", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
+    v.rect("side", ui.Box { w: .Fixed(left), h: .Fill })
+    v.moves_window()
+    let toggle = toggle_x(left)
+    let lead = std.num.max(TITLE_LEAD, toggle + GLASS + 20.0 - left)
+    let part = bar_split(list_w, page_w, lead, f)
+    let p = v.open_stack("list", ui.Box { w: .Fixed(part + COLUMN_LINE), h: .Fill })
+    v.rect("ground", ui.Box { h: .Fill })
+    v.moves_window()
+    let on = v.open_stack("on", ui.Box { h: .Fill, style: over })
+    list_bar(mut v, lead, part)
+    v.end(move on)
+    if part < list_w {
+        let ink = ui.Color.from_rgb(if look.dark { 0xFFFFFF } else { 0x000000 }, 0.12)
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(part, 12.0, COLUMN_LINE, BAR - 24.0), fill: ink })
+    }
+    v.end(move p)
+    let page_bar_w = page_w + list_w - part
+    let p = v.open_stack("page", ui.Box { w: .Fixed(page_bar_w), h: .Fill })
+    v.rect("ground", ui.Box { h: .Fill })
+    v.moves_window()
+    let on = v.open_stack("on", ui.Box { h: .Fill, style: over })
+    page_bar(mut v, page_bar_w)
+    v.end(move on)
+    v.end(move p)
+    v.end(move parts)
+    let o = v.open_row("toggle", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: toggle }, style: over })
+    glass_button(mut v, "side", "Toggle Sidebar", .SidebarLeft, send(.Chrome(.ToggleSide)))
+    v.end(move o)
+    v.end(move t)
+    v.on_input { move _ => .Pass }
+    v.describe_name("Toolbar")
+    let hovered = v.hover_within(bar_id.child("parts").child("list"))
+    let scrolled = v.is_scrolled(f.list)
+    if c.list_bar.differs(hovered, scrolled) { v.tell(send(.ListBar { hovered, scrolled })) }
+    let hovered = v.hover_within(bar_id.child("parts").child("page"))
+    let scrolled = v.is_scrolled(f.page)
+    if c.chrome.bar.differs(hovered, scrolled) { v.tell(send(.Chrome(.Bar { hovered, scrolled }))) }
+
+    // The grips come last, over the bar too: a press on one there resizes.
+    if left > 0.0 {
+        let size = c.chrome.side_size
+        let most = std.num.max(size.min, std.num.min(size.max, vw - c.list_size.min - f.least))
+        let e = v.open_row("side edge", ui.Box { h: .Fill, pad: ui.Insets { left: std.num.max(0.0, left - kit.panes.GRIP / 2.0) } })
+        kit.panes.divider(mut v, "grip", c.chrome.side.grip, kit.panes.Span { edge: .Leading, w: left, min: size.min, max: most }, pal) { m => send(.Chrome(.Side(m))) }
+        v.end(move e)
+    }
+    let size = c.list_size
+    let most = std.num.max(size.min, std.num.min(size.max, vw - left - f.least - COLUMN_LINE))
+    let e = v.open_row("list edge", ui.Box { h: .Fill, pad: ui.Insets { left: left + list_w + 0.5 - kit.panes.GRIP / 2.0 } })
+    let span = kit.panes.Span { edge: .Leading, w: list_w, min: size.min, max: most, line: COLUMN_LINE, name: "list" }
+    kit.panes.divider(mut v, "grip", c.grip, span, pal) { m => send(.List(m)) }
+    v.end(move e)
+    v.end(move all)
+}
+
+/// A window behind others shows the tint and the line of its toolbar all the time.
+fn asleep(b: BarFade, look: ui.Look) -> BarFade {
+    if look.active { b } else { BarFade { face: Fade { from: 1.0, to: 1.0 }, ..b } }
+}
+
+/// How much of the toolbar is the list's: as wide as the list, or less if the page's part needs more than the page has.
+/// Then only a short line parts the two.
+fn bar_split(list_w: f32, page_w: f32, lead: f32, f: ColumnsFrame) -> f32 {
+    let gives = std.num.max(0.0, list_w - lead - f.list_bar_least)
+    list_w - std.num.min(gives, std.num.max(0.0, f.page_bar_least - page_w))
+}
+
+/// Where the button that hides the sidebar is: at the sidebar's end, and beside the window's buttons without one.
+fn toggle_x(left: f32) -> f32 { std.num.max(LIGHTS, left - GLASS - TOGGLE_END) }

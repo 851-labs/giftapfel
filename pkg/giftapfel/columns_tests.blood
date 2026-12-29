@@ -1,0 +1,44 @@
+namespace giftapfel
+
+priv fn three() -> Columns {
+    Columns.new(Panes { side: PaneSize { usual: 220.0, min: 180.0, max: 340.0 } }, PaneSize { usual: 340.0, min: 260.0, max: 500.0 })
+}
+
+test "a small window narrows its list, then its sidebar, and never leaves the content without room" {
+    let c = three()
+    let open = kit.panes.Widths { left: 220.0 }
+    assert(c.fit(open, 1180.0, 380.0) == (220.0, 340.0))
+    assert(c.fit(open, 900.0, 380.0) == (220.0, 299.0))
+    assert(c.fit(open, 830.0, 380.0) == (190.0, 260.0))
+    assert(c.fit(open, 800.0, 380.0) == (0.0, 340.0))
+}
+
+test "the list follows its grip, and a double click brings its usual width back" {
+    let c = three()
+    c.on(.List(.Take { x: 560.0, w: 340.0 }), 0)
+    c.on(.List(.Drag { x: 600.0, dir: 1.0, min: 260.0, max: 500.0 }), 0)
+    assert(c.fit(kit.panes.Widths { left: 220.0 }, 1400.0, 380.0) == (220.0, 380.0))
+    c.on(.List(.Reset), 0)
+    assert(c.fit(kit.panes.Widths { left: 220.0 }, 1400.0, 380.0) == (220.0, 340.0))
+}
+
+test "each part of the toolbar shows only what its own pane scrolls under it" {
+    let c = three()
+    c.on(.ListBar { hovered: false, scrolled: false }, 0)
+    c.on(.Chrome(.Bar { hovered: false, scrolled: false }), 0)
+    c.on(.ListBar { hovered: false, scrolled: true }, 1_000_000_000)
+    assert(c.list_bar.blur.at(3_000_000_000) == 1.0 && c.chrome.bar.blur.at(3_000_000_000) == 0.0)
+}
+
+test "the sidebar's button stays right of the window's buttons" {
+    assert(toggle_x(220.0) == 176.0)
+    assert(toggle_x(0.0) == LIGHTS)
+}
+
+test "a narrow page takes room for its toolbar from the list's part" {
+    let f = ColumnsFrame { page_bar_least: 480.0, list_bar_least: 200.0 }
+    assert(bar_split(340.0, 620.0, 20.0, f) == 340.0)
+    assert(bar_split(340.0, 410.0, 20.0, f) == 270.0)
+    assert(bar_split(340.0, 300.0, 20.0, f) == 220.0)
+    assert(bar_split(340.0, 300.0, 20.0, ColumnsFrame {}) == 340.0)
+}

@@ -1,0 +1,7 @@
+/// `giftapfel`: the window of a Mac app, with its sidebar, inspector and toolbar. All of it is drawn by Metal.
+Package {
+    name: "giftapfel"
+    caps: []
+    deps: [Dep { name: "kit", allow_ffi: true }, Dep { name: "motion", source: .Blood }, Dep { name: "ui", allow_ffi: true }, Dep { name: "ui.tokens" }]
+    ffi: Ffi {}
+}

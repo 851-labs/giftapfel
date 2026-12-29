@@ -1,0 +1,22 @@
+/// The edge of a sidebar, where its content scrolls away under a search field or the top of the window.
+namespace giftapfel
+
+/// How much of the content shows `at` points below the edge, from 0 to 1.
+@derive(Copy, Eq) pub struct EdgeStop { at: f32, shown: f32 }
+
+/// Fades content into `ground`, which it lies on, as much as `stops` say, from the top one to the lowest. For a sidebar
+/// that is `p.pane`. Call it after the content, in the same stack.
+pub fn content_edge<Msg>(mut v: ui.View<Msg>, key: str, stops: [EdgeStop], ground: ui.Color) {
+    let all = v.open_col(key, ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
+    if stops.len > 0 && stops[0].at > 0.0 { ramp(mut v, "top", EdgeStop { at: 0.0, shown: stops[0].shown }, stops[0], ground) }
+    for i in 1..stops.len { ramp(mut v, "${i}", stops[i - 1], stops[i], ground) }
+    v.end(move all)
+}
+
+priv fn ramp<Msg>(mut v: ui.View<Msg>, key: str, a: EdgeStop, b: EdgeStop, ground: ui.Color) {
+    if b.at <= a.at { return }
+    let fade = ui.Gradient { from: a.over(ground), to: b.over(ground), vertical: true }
+    v.rect(key, ui.Box { h: .Fixed(b.at - a.at), style: v.style(ui.Style { gradient: .Some(fade), blocks_input: false }) })
+}
+
+priv fn EdgeStop.over(x: EdgeStop, ground: ui.Color) -> ui.Color { ground.with_alpha(1.0 - ui.clamp01(x.shown)) }
