@@ -1,0 +1,43 @@
+namespace hello
+
+struct App { s: State }
+impl ui.App<Msg> for App {
+    fn draw(a: App, mut v: ui.View<Msg>) { draw(a.s, mut v) }
+    fn on(mut a: App, m: Msg, mut c: ui.Cmds<Msg>) {
+        let own = std.mem.replace(mut c, ui.Cmds.new<Msg>())
+        c = on(mut a.s, m.clone(), move own)
+    }
+}
+priv fn desk() -> kit.testing.Desk<App, Msg> { kit.testing.Desk.open(980.0, 620.0, App { s: State.new() }) }
+
+test "an apple that is eaten leaves both lists, and comes back" {
+    let d = desk()
+    d.click("Windowsill")
+    assert d.shows("Windowsill") && d.shows("1 apple")
+    d.click("Kitchen")
+    d.wait(400)
+    d.click("Apple 2")
+    d.click("Eat…")
+    d.wait(400)
+    d.key(.Enter)
+    d.wait(400)
+    assert !d.shows("Apple 2") && d.shows("8 apples") && d.shows("1 apple")
+    d.click("Put Back")
+    d.wait(400)
+    assert d.shows("Apple 2") && d.shows("9 apples") && d.shows("0 apples")
+}
+
+test "a heading moves with the rows of the one that closes over it, also when that turns back" {
+    let d = desk()
+    d.frames(2)
+    let from = d.place("In the House").y
+    let gap = d.place("Cellar").y - from
+    d.click("Outside")
+    d.wait(80)
+    let mid = d.place("In the House").y
+    assert mid < from - 2.0 && mid > from - 52.0
+    assert (d.place("Cellar").y - mid - gap).abs() < 1.0
+    d.click("Outside")
+    d.wait(600)
+    assert d.place("In the House").y == from
+}
