@@ -57,3 +57,30 @@ test "what is above the part in sight comes and goes without moving it" {
     r.lay_moving(.Same { h: TALL, count: 96 }, shown, next, now)
     for later in [now, now + FRAME * 5, now + 5_000_000_000] { assert((r.top(56, later) - at).abs() < 0.6) }
 }
+
+test "all through a sort every line has a row, and they never fade away together" {
+    let n: u64 = 300
+    let was: Vec<u64> = [i for i in 0..n]
+    let around: Vec<u64> = [n - 1 - i for i in 0..n]
+    let mixed: Vec<u64> = [i * 7 % n for i in 0..n]
+    for is in [move around, move mixed] {
+        for scrolled in [0u64, 100] {
+            let r = ready(n)
+            let now: u64 = 1_000_000_000
+            if scrolled > 0 { r.reveal(scrolled, now) }
+            now += 5_000_000_000
+            r.lay_moving(.Same { h: TALL, count: n }, was, is, now)
+            for _ in 0..40 {
+                let (y, shows): (f32, f32) = (0.0, 0.0)
+                for p in r.showing(0.0, r.view(), r.above(now), now) {
+                    assert p.y <= y + 0.01
+                    y = p.y + p.h
+                    let part = std.num.min(y, r.view()) - std.num.max(p.y, 0.0)
+                    shows += part * if p.closes is .Some(key) && r.fold_of(key) is .Some(f) { ui.clamp01(p.h / f.from) } else { 1.0 }
+                }
+                assert y >= r.view() && shows > r.view() * 0.6
+                now += FRAME
+            }
+        }
+    }
+}

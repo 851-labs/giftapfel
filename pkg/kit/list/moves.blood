@@ -29,8 +29,10 @@ pub fn Rows.lay_moving(mut r: Rows, move heights: Heights, was: [u64], is: [u64]
     let all = r.standing(was, now)
     let stays = kept(all, to)
     let at = r.offset(now, r.held.view)
-    // What is out of sight above changes at once, and what is in sight stays where it is.
+    // What is out of sight changes at once, and what is in sight stays where it is. If rows below it closed too, those in
+    // sight would be gone long before others are there.
     let above = at - r.pad
+    let below = above + r.held.view
     let anchor = if at > 0.0 { all.len() } else { 0 }
     if at > 0.0 { for i in 0..all.len() { if stays[i] && all[i].y + all[i].shows > above { anchor = i; break } } }
     let shift: f32 = 0.0
@@ -43,7 +45,7 @@ pub fn Rows.lay_moving(mut r: Rows, move heights: Heights, was: [u64], is: [u64]
     while i < all.len() || next < is.len {
         if i < all.len() && !stays[i] {
             let hidden = i < anchor && all[i].y + all[i].shows <= above
-            if hidden { shift -= all[i].shows } else { r.close_over(mut folds, mut gone, all[i], next, now) }
+            if hidden { shift -= all[i].shows } else if all[i].y < below { r.close_over(mut folds, mut gone, all[i], next, now) }
             i += 1
             continue
         }
