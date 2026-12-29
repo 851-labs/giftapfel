@@ -89,7 +89,7 @@ fn State.draw_row(
     let mine = Face {
         item, w: f.w, h: row.m.content_height, pad: s.pad(), selected: l.selected, front: f.front, hovered
     }
-    if item.role is .Heading || !own(mut v, mine) { s.draw_face(mut v, p, l, f.now) }
+    if item.role is .Heading && !item.title.is_empty() || !own(mut v, mine) { s.draw_face(mut v, p, l, f.now) }
     if live && !editing { s.draw_buttons(mut v, p, l) }
     v.end(move face)
     v.end(move g)

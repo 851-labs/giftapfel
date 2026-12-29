@@ -13,7 +13,8 @@ pub fn State.draw(
 
 /// The same for rows that show more than an `Item` has, such as a picture or two lines of a letter. `face` draws what is
 /// in a row and says so, or leaves the row to the list with `false`. The list still has its height, its fill, its
-/// motion, the pointer and the keyboard. Headings are always the list's.
+/// motion, the pointer and the keyboard. A heading with a title is always the list's. One without a title has no fill and
+/// is no stop for the arrow keys, so it can hold anything, such as a grid.
 pub fn State.draw_own(
     s: State, p: kit.Palette, mut v: ui.View<Msg>, w: f32, h: f32, turning: Option<fn(str, f32) -> kit.Symbol>
     face: (mut ui.View<Msg>, Face) -> bool
