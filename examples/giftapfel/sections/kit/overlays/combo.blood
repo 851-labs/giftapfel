@@ -70,7 +70,7 @@ pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Pa
     let off = kit.Use { enabled: false }
     let focused = kit.Use { pose: .Focused, tab: false }
     let states: [(str, kit.Use); 3] = [("At rest", kit.Use {}), ("Focused", focused), ("Disabled", off)]
-    gallery.group(mut v, "Pop-up", "The value is under the pointer", 24.0, r, p) { mut v =>
+    gallery.group(mut v, "Pop-up", "Over its value", 24.0, r, p) { mut v =>
         let c = gallery.Cells.of(r.shelf(), 3, 146.0, 190.0, 24.0)
         for (state, use) in states {
             c.cell(mut v, state, p) { mut v, w =>

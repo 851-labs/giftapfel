@@ -11,7 +11,7 @@ priv fn window(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
     let frame = giftapfel.Frame { scroll: page_view(), least: LEAST, calm: s.tools.calm, ground: p.ground }
     giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
         { mut v, w => sidebar(s, w, h, p, mut v) }, { mut v, w => draw_page(s, w, h, p, mut v) }
-        { mut v, left, right => toolbar(s, left, w - left - right, p, mut v) }, { mut v, _ => {} })
+        { mut v, left, _ => toolbar(s, left, w, p, mut v) }, { mut v, _ => {} })
     v.scope("live", { (move m: LiveMsg) -> Msg => .Live(move m) }) { mut v => s.live.draw_over(p, mut v) }
     menu_over(mut v, "themes", s.themes, themes(s), "Theme", p) { m => .PickTheme(m) }
 }
@@ -25,17 +25,30 @@ priv const THEME_W: f32 = 76.0
 /// The name of the section being read with its package, and the buttons for the sidebar and the look. They follow the
 /// theme, so they are the kit's and not `giftapfel.glass_button`.
 priv fn toolbar(s: State, left: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
+    let side = p.m.toolbar_control
+    let y = (kit.TOOLBAR_HEIGHT - side) / 2.0
+    let x = std.f32.max(140.0, left + 16.0)
+    kit.place(mut v, "side", ui.Rect.new(90.0, y, side, side)) { mut v =>
+        kit.toolbar_button(mut v, "button", "Toggle Sidebar", .SidebarLeft, kit.Use {}, p, .Chrome(.ToggleSide))
+    }
     let c = catalog()[s.page.sync.current].clone()
-    giftapfel.bar_row(mut v, "row", left, 0.0) { mut v =>
-        kit.toolbar_button(mut v, "side", "Toggle Sidebar", .SidebarLeft, kit.Use {}, p, .Chrome(.ToggleSide))
-        let lead = std.f32.max(giftapfel.LIGHTS - left, 12.0)
-        let taken = lead + p.m.toolbar_control * 2.0 + THEME_W + 40.0
-        giftapfel.bar_title(mut v, "title", c.title, c.package, std.f32.max(1.0, w - taken))
-        let pick: Msg = .PickTheme(opens_over(v, "theme", s.tools.theme, 12.0))
+    kit.place_styled(
+        mut v, "name", ui.Rect.new(x, kit.TOOLBAR_HEIGHT / 2.0 - 10.5, std.f32.max(1.0, w - x - 64.0 - THEME_W), 20.0),
+        ui.Style { clip_children: true, blocks_input: false }
+    ) { mut v =>
+        v.row("words", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            say(mut v, "title", c.title, 0.0, p.weight(.Large, ui.FACE_SEMIBOLD), p.label)
+            say(mut v, "package", c.package, 0.0, p.font(.Body), p.secondary)
+        }
+    }
+    kit.place(mut v, "theme", ui.Rect.new(w - 20.0 - side - THEME_W, y, THEME_W, side)) { mut v =>
+        let pick: Msg = .PickTheme(opens_over(v, "button", s.tools.theme, 12.0))
         let look = kit.ToolbarPicker { w: THEME_W }
-        kit.toolbar_picker(mut v, "theme", "Theme", kit.THEMES[s.tools.theme].name, look, p, pick)
+        kit.toolbar_picker(mut v, "button", "Theme", kit.THEMES[s.tools.theme].name, look, p, pick)
+    }
+    kit.place(mut v, "look", ui.Rect.new(w - 12.0 - side, y, side, side)) { mut v =>
         let name = if p.dark { "Use Light Appearance" } else { "Use Dark Appearance" }
-        kit.toolbar_button(mut v, "look", name, .CircleLefthalfFilled, kit.Use {}, p, .Turn)
+        kit.toolbar_button(mut v, "button", name, .CircleLefthalfFilled, kit.Use {}, p, .Turn)
     }
 }
 

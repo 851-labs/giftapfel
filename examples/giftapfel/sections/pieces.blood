@@ -34,35 +34,10 @@ pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Pa
             giftapfel.GlassItem { symbol: .ListTriangle, label: "Sort By", menu: true, msg: move opens }
         ])
     }
-    gallery.large(mut v, "Over a page", "Scroll the colors under the glass", r, p) { mut v => page(s, mut v, r.wide(), p) }
-}
-
-/// Rows of color in a scroll view, with glass that stays over them.
-priv fn page(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
-    let inks: [ui.Color; 7] = [p.blue, p.purple, p.pink, p.red, p.orange, p.yellow, p.green]
-    let look = v.style(ui.Style { radius: 18.0, squircle: true, clip_children: true })
-    v.stack("page", ui.Box { w: .Fixed(w), h: .Fixed(240.0), style: look }) { mut v =>
-        v.scroll("rows", ui.Box { h: .Fill }) { mut v =>
-            for i in 0..28 {
-                let bg = v.style(ui.Style { bg: .Some(inks[i % 7]) })
-                v.row_ix(i, ui.Box { h: .Fixed(40.0), align: .Center, pad: ui.Insets { left: 24.0 }, style: bg }) { mut v =>
-                    gallery.say(mut v, "name", "Row ${i + 1}", 0.0, p.weight(.Body, ui.FACE_MEDIUM), ui.Color.from_rgb(0xFFFFFF, 0.95))
-                }
-            }
-        }
-        let over = v.style(ui.Style { blocks_input: false })
-        v.col("over", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets { bottom: 18.0 }, style: over }) { mut v =>
-            v.row("pieces", ui.Box { w: .Hug, gap: 12.0 }) { mut v =>
-                giftapfel.glass_button(mut v, "back", "Back", .ChevronBackward, .Press("Back"))
-                giftapfel.glass_group(mut v, "steps", "Steps", [
-                    giftapfel.GlassItem { symbol: .Bold, label: "Bold", msg: .Press("Bold") }
-                    giftapfel.GlassItem { symbol: .Italic, label: "Italic", msg: .Press("Italic") }
-                ])
-                giftapfel.glass_box(mut v, "words", .Fixed(170.0), giftapfel.GLASS) { mut v =>
-                    v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-                        gallery.say(mut v, "said", s.said, 0.0, p.weight(.Body, ui.FACE_MEDIUM), p.on_glass().label)
-                    }
-                }
+    gallery.group(mut v, "Anything else", "", giftapfel.GLASS, r, p) { mut v =>
+        giftapfel.glass_box(mut v, "words", .Fixed(170.0), giftapfel.GLASS) { mut v =>
+            v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                gallery.say(mut v, "said", s.said, 0.0, p.weight(.Body, ui.FACE_MEDIUM), p.on_glass().label)
             }
         }
     }

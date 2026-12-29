@@ -1,0 +1,137 @@
+/// A conversation: messages in bubbles, answers in Markdown that are written while one looks, and the work behind them.
+namespace gallery.conversation
+
+pub enum Msg { Talk(transcript.Msg), Ask, More }
+pub struct State {
+    talk: transcript.State = transcript.State.new()
+    /// How many of `TURNS` were asked, and how much of the last answer is there.
+    asked: u64 = 2
+    written: u64 = 0
+    writes: bool = false
+    said: str = ""
+}
+pub fn start() -> State {
+    let s = State {}
+    s.talk.embedded = true
+    s.talk.speaks = false
+    s.show(0)
+    s
+}
+
+/// A question, what was looked at for it, and the answer.
+priv const TURNS: [(str, [(str, kit.Symbol); 2], str); 4] = [
+    ("Are the apples ripe?", [("Read the garden notes", .DocText), ("Looked at the forecast", .Clock)], FIRST)
+    ("What do I need for Saturday?", [("Read the shed list", .DocText), ("Counted the baskets", .Tag)], SECOND)
+    ("Can you count the baskets for me?", [("Read the shed list", .DocText), ("Ran count.swift", .Terminal)], THIRD)
+    ("Thanks! And who gets the red one?", [("Read the letters", .DocText), ("Asked the mirror", .PersonCropCircle)], LAST)
+]
+priv const FIRST: str = """
+Most of them are:
+
+- **Early red** is ripe. Pick it first.
+- **Winter gold** needs another week.
+- **Bell** can stay until the first frost.
+"""
+priv const SECOND: str = """
+Not much:
+
+| What | How many | Where |
+| --- | ---: | --- |
+| Baskets | 4 | Shed |
+| Ladder | 1 | Behind the shed |
+| Gloves | 2 pairs | Kitchen |
+
+Look after the ladder first. One of its steps is loose.
+"""
+priv const THIRD: str = """
+There are four, and one has a hole. This is how I counted:
+
+```swift
+let baskets = shed.filter { $0.kind == .basket }
+print(baskets.count, baskets.filter(\\.hasHole).count) // 4 1
+```
+
+So take **three**, or mend the fourth before you go.
+"""
+priv const LAST: str = "Nobody. The red one from the windowsill is *not* for eating, whatever the old woman says."
+
+priv const TALL: f32 = 460.0
+/// An answer grows by so many letters at a time. All of them are plain ones, of one byte.
+priv const PIECE: u64 = 9
+priv const EVERY: std.time.Duration = std.time.millis(45)
+priv const THINKS: std.time.Duration = std.time.millis(900)
+
+pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Part<Msg>>) {
+    gallery.large(mut v, "Conversation", "It stays at its end, until somebody scrolls up", r, p) { mut v =>
+        let w = r.wide()
+        v.col("in", ui.Box { w: .Fixed(w), gap: kit.SPACE_M }) { mut v =>
+            let look = v.style(ui.Style {
+                bg: .Some(p.content), border: .Some(p.separator), border_w: 1.0, radius: p.m.radii.panel, squircle: true
+                clip_children: true
+            })
+            v.stack("well", ui.Box { w: .Fixed(w), h: .Fixed(TALL), style: look }) { mut v =>
+                v.scope("talk", Msg.Talk) { mut v => s.talk.draw(p, mut v, w, TALL) }
+            }
+            v.row("under", ui.Box { gap: kit.SPACE_M, align: .Center }) { mut v =>
+                let can = kit.Use { enabled: !s.writes }
+                let title = if s.asked < TURNS.len { "Ask Another Question" } else { "Start Again" }
+                kit.button(mut v, "ask", title, kit.Button { use: can }, p, .Ask)
+                gallery.words(mut v, "said", s.said, p)
+            }
+        }
+    }
+}
+/// The menu and the tips belong over the whole window.
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    v.scope("talk", Msg.Talk) { mut v => s.talk.draw_over(p, mut v) }
+}
+
+/// Each row has an id that stays.
+priv fn id_of(turn: u64, part: u64) -> transcript.RowId { transcript.RowId.lasting(turn * 4 + part) }
+/// Which rows there are now.
+priv fn State.show(mut s: State, now: u64) {
+    let rows: Vec<transcript.Next> = []
+    for i in 0..s.asked {
+        let (question, steps, answer) = TURNS[i].clone()
+        rows.push(.Row(transcript.Row.prompt(question).with_id(id_of(i, 0))))
+        let live = s.writes && i + 1 == s.asked
+        if live && s.written == 0 {
+            rows.push(.Row(transcript.Row.status("Thinking…").with_id(id_of(i, 1))))
+            continue
+        }
+        rows.push(.Row(transcript.Row.work(transcript.Step {
+            title: "Worked for 4 seconds", leads: true
+            steps: [transcript.Step { title: title.clone(), symbol: symbol.clone() } for (title, symbol) in steps]
+        }).with_id(id_of(i, 1))))
+        if live {
+            rows.push(.Row(transcript.Row.reply(answer[0..s.written].clone()).writing().with_id(id_of(i, 2))))
+        } else {
+            rows.push(.Row(transcript.Row.reply(answer).with_id(id_of(i, 2))))
+            rows.push(.Row(transcript.Row.actions(answer).with_id(id_of(i, 3))))
+        }
+    }
+    s.talk.sync(move rows, now)
+}
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Talk(m) => match (cmds.scope(Msg.Talk) { mut c => s.talk.on(move m, mut c) }) {
+            .Some(.Open(page)) => s.said = "Would open $page"
+            _ => {}
+        }
+        .Ask => {
+            s.asked = s.asked % TURNS.len + 1
+            s.writes = true
+            s.written = 0
+            s.show(cmds.now())
+            s.talk.follow(cmds.now())
+            cmds.after(THINKS, .More)
+        }
+        .More => {
+            s.written += PIECE
+            s.writes = s.written < TURNS[s.asked - 1].2.len()
+            s.show(cmds.now())
+            if s.writes { cmds.after(EVERY, .More) }
+        }
+    }
+}

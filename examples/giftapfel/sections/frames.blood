@@ -1,22 +1,101 @@
-/// A whole window in a small one: sidebar, inspector, dividers and toolbar, all working.
+/// A whole window in a small one: a sidebar, a page, an inspector with tabs, and a toolbar, all working.
 namespace gallery.frames
 
-pub enum Msg { Chrome(giftapfel.ChromeMsg), Pick(u64) }
+pub enum Msg {
+    Chrome(giftapfel.ChromeMsg), Places(kit.navigation.Msg), Page(kit.markdown.Msg), Menu(kit.MenuMsg)
+    Tabs(kit.TabRowMsg), Counts(bool), Subtitle(bool)
+}
 pub struct State {
     chrome: giftapfel.Chrome = giftapfel.Chrome.new(giftapfel.Panes {
-        side: giftapfel.PaneSize { usual: 170.0, min: 130.0, max: 260.0 }
-        inspector: giftapfel.PaneSize { usual: 180.0, min: 150.0, max: 260.0 }, inspector_open: true
+        side: giftapfel.PaneSize { usual: 170.0, min: 140.0, max: 240.0 }
+        inspector: giftapfel.PaneSize { usual: 210.0, min: 190.0, max: 260.0 }, inspector_open: true
     })
-    picked: u64 = 0
+    places: kit.navigation.State = kit.navigation.State.new("Places", top: giftapfel.BAR)
+    folded: Vec<str> = []
+    /// One for each of `PLACES`.
+    pages: Vec<kit.markdown.State>
+    at: u64 = 0
+    menu: gallery.TextMenu = gallery.TextMenu {}
+    tabs: kit.TabRow = kit.TabRow.new()
+    tab: u64 = 0
+    counts: bool = true
+    subtitle: bool = true
+}
+pub fn start() -> State {
+    let s = State { pages: [kit.markdown.State.new(one.text) for one in PLACES] }
+    s.places.apply_now(s.rows(), .Some(PLACES[0].name), .None, 0)
+    s
 }
 
-const PLACES: [(str, kit.Symbol); 4] = [
-    ("Orchard", .RectangleStack), ("Apples", .Tag), ("Letters", .TextBubble), ("Cellar", .Archivebox)
+struct Place { group: str, name: str, symbol: kit.Symbol, count: u64, unit: str, text: str }
+priv const PLACES: [Place; 5] = [
+    Place { group: "Outside", name: "Orchard", symbol: .Tag, count: 40, unit: "trees", text: ORCHARD }
+    Place { group: "Outside", name: "Beds", symbol: .SquareGrid2x2, count: 6, unit: "beds", text: BEDS }
+    Place { group: "Outside", name: "Hives", symbol: .CircleSquare, count: 2, unit: "hives", text: HIVES }
+    Place { group: "Inside", name: "Cellar", symbol: .Archivebox, count: 18, unit: "bottles", text: CELLAR }
+    Place { group: "Inside", name: "Letters", symbol: .TextBubble, count: 4, unit: "letters", text: LETTERS }
 ]
-const TALL: f32 = 400.0
+priv const ORCHARD: str = """
+# Orchard
+
+Forty trees stand in **five rows**. The oldest one is by the gate, and nobody knows who planted it.
+
+- [x] Prune the first two rows
+- [x] Mend the ladder
+- [ ] Wrap the young trees before the frost
+
+## Harvest
+
+| Row | Apple | Baskets |
+| --- | --- | ---: |
+| 1 | Early red | 9 |
+| 2 | Winter gold | 14 |
+| 3 | Bell | 17 |
+
+The green ones by the wall need another week. Pick them on a dry day, and leave the stalks on.
+
+> The apple that nobody should eat is in the third row.
+
+## Next year
+
+Two gaps in the last row have room for a pear and a quince.
+"""
+priv const BEDS: str = """
+# Beds
+
+Six raised beds, each a meter wide, so that every plant can be reached from the path.
+
+1. Beans and peas
+2. Carrots with onions beside them
+3. Lettuce, sown again every three weeks
+
+Water them in the morning. The two by the wall dry out first.
+"""
+priv const HIVES: str = """
+# Hives
+
+Both hives stand behind the shed, out of the wind. They like the late apples most.
+
+- The left one is calm.
+- The right one is **not**.
+"""
+priv const CELLAR: str = """
+# Cellar
+
+Cider needs three weeks in the dark, and then some patience. Turn the bottles on Sundays.
+"""
+priv const LETTERS: str = """
+# Letters
+
+Four are waiting for an answer. The one from the seven brothers has waited longest.
+"""
+
+const TALL: f32 = 420.0
+/// The toolbar with the tabs of the inspector under it.
+priv const TABS: f32 = giftapfel.BAR + kit.TAB_ROW + kit.SPACE_S
 
 pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Part<Msg>>) {
-    gallery.large(mut v, "A window", "Drag the lines beside the panes, double-click them, hover the toolbar, and scroll", r, p) { mut v =>
+    gallery.large(mut v, "A window", "Drag the lines beside the panes, double-click them, and scroll", r, p) { mut v =>
         edge(mut v, r.wide(), p) { mut v, w => inside(s, mut v, w, p) }
     }
 }
@@ -30,66 +109,123 @@ fn edge<M>(mut v: ui.View<M>, w: f32, p: kit.Palette, body: (mut ui.View<M>, f32
 }
 
 priv fn inside(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
-    let frame = giftapfel.Frame { scroll: giftapfel.content_id(v, "list"), least: 240.0, inside: .Some((w, TALL)) }
+    let frame = giftapfel.Frame {
+        scroll: kit.scroll.content(giftapfel.content_id(v, PLACES[s.at].name)), least: 220.0, inside: .Some((w, TALL))
+        ground: .Some(p.content)
+    }
     giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
-        { mut v, w => places(mut v, s.picked, w, p) { i => .Pick(i) } }, { mut v, w => apples(mut v, w, p) }
-        { mut v, l, r => toolbar(s, mut v, w, l, r) }, { mut v, w => facts(s, mut v, w, p) })
+        { mut v, w => sidebar(s, mut v, w, p.on_pane()) }, { mut v, w => page(s, mut v, w, p) }
+        { mut v, left, right => toolbar(s, mut v, w, left, right) }, { mut v, w => inspector(s, mut v, w, p.on_pane()) })
 }
 
-/// The rows of a sidebar.
-fn places<M: std.Clone>(mut v: ui.View<M>, picked: u64, w: f32, p: kit.Palette, pick: u64 -> M) {
-    let p = p.on_pane()
-    v.col("places", ui.Box { h: .Fill, pad: ui.Insets { left: 10.0, right: 10.0, top: giftapfel.BAR } }) { mut v =>
-        for i in 0..PLACES.len {
-            let (name, symbol) = PLACES[i].clone()
-            let bg: Option<ui.Color> = if i == picked { .Some(p.fill_strong) } else { .None }
-            let look = v.style(ui.Style { bg, radius: 8.0, squircle: true, focus_for: kit.touch_id(kit.anchor(v, name)) })
-            v.stack(name, ui.Box { h: .Fixed(30.0), style: look }) { mut v =>
-                kit.line(mut v, name, 32.0, w - 60.0, p.font(.Body), p.label)
-                kit.icon_at(mut v, "symbol", symbol, kit.IconLook { x: 18.0, pt: 14.0, ink: p.accent }, p)
-                kit.touch(mut v, name, kit.Use {}, pick(i))
-                if i == picked { v.describe(ui.SELECTED, "") }
-            }
+priv fn State.rows(s: State) -> Vec<kit.navigation.Item> {
+    let out: Vec<kit.navigation.Item> = []
+    let group = ""
+    for one in PLACES {
+        let open = !s.folded.contains(one.group)
+        if one.group != group {
+            group = one.group.clone()
+            out.push(kit.navigation.Item { expanded: .Some(open), ..kit.navigation.Item.heading(group, group) })
         }
+        if !open { continue }
+        out.push(kit.navigation.Item {
+            parent: .Some(group.clone()), symbol_ink: .Accent, detail: if s.counts { "${one.count}" } else { "" }
+            ..kit.navigation.Item.new(one.name, one.name, one.symbol.clone())
+        })
+    }
+    out
+}
+priv fn sidebar(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    v.scope("places", Msg.Places) { mut v => s.places.draw(p, mut v, w, TALL) }
+    kit.scroll.over_pane(mut v, "edge", giftapfel.BAR, s.places.above(v.now_ns), p, false)
+}
+priv fn page(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let name = PLACES[s.at].name
+    let spec = kit.scroll.Spec { over_top: giftapfel.BAR, pad: ui.Insets.xy(kit.SPACE_L, kit.SPACE_M) }
+    kit.scroll.area(mut v, name, p, ui.Box { h: .Fill }, spec) { mut v =>
+        v.scope("text", Msg.Page) { mut v => let _ = s.pages[s.at].draw(p, mut v, name, w - kit.SPACE_L * 2.0) }
     }
 }
-/// The rows of a page, or of a list.
-fn apples<M>(mut v: ui.View<M>, w: f32, p: kit.Palette) {
-    let inks: [ui.Color; 5] = [p.red, p.orange, p.yellow, p.green, p.blue]
-    v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR, bottom: 12.0 } }) { mut v =>
-        for i in 0..40 {
-            v.row_ix(i, ui.Box { h: .Fixed(36.0), gap: 12.0, align: .Center, pad: ui.Insets { left: 20.0 } }) { mut v =>
-                v.rect("dot", ui.Box { w: .Fixed(20.0), h: .Fixed(20.0), style: v.style(ui.Style { bg: .Some(inks[i % 5]), radius: 10.0 }) })
-                gallery.say(mut v, "name", "Apple ${i + 1}", w - 60.0, p.font(.Body), p.label)
-            }
-        }
-    }
-}
-
 priv fn toolbar(s: State, mut v: ui.View<Msg>, w: f32, left: f32, right: f32) {
-    // There are no buttons of a window at its left.
-    let pad = ui.Insets { left: left + 10.0, right: 10.0 }
     let through = v.style(ui.Style { blocks_input: false })
-    v.row("row", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad, style: through }) { mut v =>
+    let pad = ui.Insets { left: kit.SPACE_S, right: kit.SPACE_S }
+    v.row("row", ui.Box { h: .Fill, align: .Center, pad, style: through }) { mut v =>
+        // This button stays where it is, and the title goes along with the page.
         giftapfel.glass_button(mut v, "side", "Toggle the Example’s Sidebar", .SidebarLeft, .Chrome(.ToggleSide))
-        // The title keeps clear of the inspector.
-        let room = std.f32.max(1.0, w - left - std.f32.max(right, 46.0) - 66.0)
-        giftapfel.bar_title(mut v, "title", PLACES[s.picked].0, "40 apples", room)
+        let lead = std.num.max(kit.SPACE_M, left + kit.SPACE_L - kit.SPACE_S - giftapfel.GLASS)
+        v.rect("lead", ui.Box { w: .Fixed(lead), h: .Fixed(1.0) })
+        let one: view Place = PLACES[s.at]
+        let room = w - kit.SPACE_S - giftapfel.GLASS - lead - std.num.max(right, giftapfel.GLASS + kit.SPACE_S) - kit.SPACE_S
+        giftapfel.bar_title(
+            mut v, "title", one.name, if s.subtitle { "${one.count} ${one.unit}" } else { "" }, std.num.max(1.0, room)
+        )
         giftapfel.glass_button(mut v, "inspector", "Toggle the Example’s Inspector", .SidebarRight, .Chrome(.ToggleInspector))
     }
 }
+priv fn inspector(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let wide = w - kit.SPACE_M * 2.0
+    let spec = kit.scroll.Spec { pad: ui.Insets.xy(kit.SPACE_M, kit.SPACE_M), over_top: TABS, edge: .Clear, soft: true }
+    kit.scroll.area(mut v, "facts", p, ui.Box { h: .Fill }, spec) { mut v =>
+        kit.form(mut v, "form", wide) { mut v => if s.tab == 0 { facts(s, mut v, wide, p) } else { options(s, mut v, wide, p) } }
+    }
+    kit.place(mut v, "tabs", ui.Rect.new(kit.SPACE_M, giftapfel.BAR, wide, kit.TAB_ROW)) { mut v =>
+        let tabs = [kit.Segment { title: "Info", symbol: .InfoCircle }, kit.Segment { title: "View", symbol: .Eye }]
+        s.tabs.draw(mut v, "Inspector", tabs, s.tab, wide, p) { m => .Tabs(m) }
+    }
+}
 priv fn facts(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
-    let p = p.on_pane()
-    v.col("facts", ui.Box { h: .Fill, gap: 10.0, pad: ui.Insets { left: 16.0, right: 16.0, top: giftapfel.BAR + 6.0 } }) { mut v =>
-        for (name, value) in [("Place", PLACES[s.picked].0.clone()), ("Apples", "40"), ("Poisoned", "1")] {
-            v.row(name, ui.Box { w: .Fixed(w - 32.0), justify: .SpaceBetween }) { mut v =>
-                gallery.say(mut v, "name", name, 0.0, p.font(.Subheadline), p.secondary)
-                gallery.say(mut v, "value", value, 0.0, p.font(.Subheadline), p.label)
+    let one: view Place = PLACES[s.at]
+    let words = one.text.split(" ").count({ word => !word.is_empty() })
+    let groups: [(str, [(str, str); 2]); 2] = [
+        ("Place", [("Name", one.name.clone()), ("Where", one.group.clone())])
+        ("Page", [("Words", "$words"), ("Edited", "Today")])
+    ]
+    for (title, rows) in groups {
+        kit.form_group(mut v, title, title, "", w, p) { mut v =>
+            for i in 0..rows.len {
+                kit.form_value(mut v, rows[i].0, kit.FormRow { title: rows[i].0.clone(), first: i == 0, w }, rows[i].1, p)
             }
         }
     }
 }
+priv fn options(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let mini = kit.Switch { size: .Mini }
+    kit.form_group(mut v, "window", "Window", "", w, p) { mut v =>
+        kit.form_row(mut v, "counts", kit.FormRow { title: "Counts", first: true, w }, p) { mut v =>
+            kit.switch(mut v, "switch", "Counts", s.counts, mini, p, Msg.Counts)
+        }
+        kit.form_row(mut v, "subtitle", kit.FormRow { title: "Subtitle", w }, p) { mut v =>
+            kit.switch(mut v, "switch", "Subtitle", s.subtitle, mini, p, Msg.Subtitle)
+        }
+    }
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) {
+    s.menu.draw(mut v, s.pages[s.at], p) { m => .Menu(m) }
+}
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
-    match msg { .Chrome(m) => s.chrome.on(m, cmds.now()), .Pick(i) => s.picked = i }
+    match move msg {
+        .Chrome(m) => s.chrome.on(m, cmds.now())
+        .Places(m) => match (cmds.scope(Msg.Places) { mut c => s.places.on(move m, mut c) }) {
+            .Some(.Selected { id, .. }) => s.at = PLACES[..].find_index({ one => one.name == id }) ?? s.at
+            .Some(.Toggled(id)) => {
+                if s.folded.contains(id) { s.folded.retain({ f => f != id }) } else { s.folded.push(move id) }
+                s.show(cmds.now())
+            }
+            _ => {}
+        }
+        .Page(m) => {
+            let ask = cmds.scope(Msg.Page) { mut c => s.pages[s.at].on(move m, mut c) }
+            s.menu.answer(ask, mut cmds) { m => .Menu(m) }
+        }
+        .Menu(m) => s.menu.on(m, s.pages[s.at], mut cmds, { m => .Menu(m) }, Msg.Page)
+        .Tabs(m) => if s.tabs.on(m, mut cmds) is .Some(i) { s.tab = i }
+        .Counts(on) => {
+            s.counts = on
+            s.show(cmds.now())
+        }
+        .Subtitle(on) => s.subtitle = on
+    }
 }
+priv fn State.show(mut s: State, now: u64) { s.places.apply(s.rows(), .Some(PLACES[s.at].name), .None, now) }

@@ -29,6 +29,8 @@ static const unsigned char all[] = {
 , 0,
 #embed "../sections/columns.blood"
 , 0,
+#embed "../sections/conversation.blood"
+, 0,
 #embed "../sections/kit/overlays/combo.blood"
 , 0,
 #embed "../sections/kit/overlays/commands.blood"
@@ -116,8 +118,6 @@ static const unsigned char all[] = {
 #embed "../sections/kit/overlays/toasts.blood"
 , 0,
 #embed "../sections/kit/window/toolbar.blood"
-, 0,
-#embed "../sections/kit/content/transcript.blood"
 , 0,
 #embed "../sections/kit/content/trees.blood"
 , 0,

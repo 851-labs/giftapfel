@@ -57,7 +57,7 @@ test "the sidebar has a row for each package, which folds" {
     let packages: Vec<str> = []
     for c in catalog() { if !packages.contains(c.package) { packages.push(c.package.clone()) } }
     let open = [i.id.clone() for i in d.s.list.items() if i.role is .Group]
-    assert open == packages && packages.len() == 2
+    assert open == packages && packages.len() == 3
     let all = d.s.list.items().len()
     d.say(.List(.Press(KIT)))
     d.wait(60)

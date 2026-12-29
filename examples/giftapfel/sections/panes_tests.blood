@@ -1,0 +1,51 @@
+/// The windows of panes, as a person uses them.
+namespace gallery.columns
+
+priv struct Page { inner: State, codes: gallery.Codes = gallery.Codes {} }
+impl ui.App<gallery.Part<Msg>> for Page {
+    fn draw(s: Page, mut v: ui.View<gallery.Part<Msg>>) {
+        let r = gallery.Room { w: v.vw, id: "", codes: s.codes }
+        v.col("page", ui.Box {}) { mut v => draw(s.inner, r, kit.palette_of(v.look()), mut v) }
+    }
+    fn on(mut s: Page, msg: gallery.Part<Msg>, mut cmds: ui.Cmds<gallery.Part<Msg>>) {
+        cmds.scope({ (move m: Msg) -> gallery.Part<Msg> => .Own(move m) }) { mut c =>
+            if msg is .Own(m) { on(mut s.inner, m.clone(), mut c) }
+        }
+    }
+}
+priv fn rig() -> kit.testing.Desk<Page, gallery.Part<Msg>> {
+    kit.testing.Desk.open(900.0, 600.0, Page { inner: start() })
+}
+
+test "a new note is first and open, and the one after a deleted note opens" {
+    let d = rig()
+    d.click("New Note")
+    d.wait(600)
+    assert d.page.inner.all.len() == NOTES.len + 1 && d.page.inner.all[0].id == d.page.inner.note
+    d.click("Delete Note")
+    d.wait(600)
+    assert d.page.inner.all.len() == NOTES.len
+    assert d.page.inner.chosen() is .Some(n) && n.title == "Spring"
+}
+
+test "a folder shows its notes, and says so when none is left" {
+    let d = rig()
+    d.click("Kitchen")
+    d.wait(600)
+    assert d.page.inner.shown().len() == 2 && d.page.inner.chosen() is .Some(n) && n.title == "Pie"
+    for _ in 0..2 {
+        d.click("Delete Note")
+        d.wait(600)
+    }
+    assert d.page.inner.note == 0 && d.shows("No Note")
+}
+
+test "the arrow keys go through the notes" {
+    let d = rig()
+    let first = d.page.inner.note
+    let r = d.place("Spring")
+    d.click_at(r.x + 20.0, r.y + 10.0)
+    d.key(.Down)
+    d.wait(300)
+    assert d.page.inner.note != first && d.page.inner.chosen() is .Some(n) && n.title == "Bees"
+}

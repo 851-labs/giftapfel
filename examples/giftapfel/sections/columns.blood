@@ -1,105 +1,186 @@
-/// A window with three panes, as Mail and Notes have one. Each part of its toolbar blurs only what is under it.
+/// A window with three panes: a sidebar, a list and what is picked in it. Each part of its toolbar blurs only what is
+/// under it.
 namespace gallery.columns
 
-pub enum Msg { Columns(giftapfel.ColumnsMsg), Place(u64), Note(u64), Press(str) }
+pub enum Msg {
+    Columns(giftapfel.ColumnsMsg), Folders(kit.navigation.Msg), Notes(kit.navigation.Msg), Page(kit.markdown.Msg)
+    Menu(kit.MenuMsg), New, Delete
+}
 pub struct State {
     columns: giftapfel.Columns = giftapfel.Columns.new(
-        giftapfel.Panes { side: giftapfel.PaneSize { usual: 160.0, min: 130.0, max: 220.0 } }
-        giftapfel.PaneSize { usual: 220.0, min: 180.0, max: 320.0 }
+        giftapfel.Panes { side: giftapfel.PaneSize { usual: 160.0, min: 140.0, max: 220.0 } }
+        giftapfel.PaneSize { usual: 210.0, min: 180.0, max: 320.0 }
     )
-    place: u64 = 0
+    folders: kit.navigation.State = kit.navigation.State.new("Folders", top: giftapfel.BAR)
+    notes: kit.navigation.State = kit.navigation.State.new("Notes", top: giftapfel.BAR)
+    all: Vec<Note> = []
+    folder: str = ALL
+    /// Its id, or 0.
     note: u64 = 0
-    said: str = "Press a symbol"
+    made: u64 = 0
+    closed: bool = false
+    page: kit.markdown.State = kit.markdown.State.new("")
+    menu: gallery.TextMenu = gallery.TextMenu {}
 }
+pub fn start() -> State {
+    let s = State {}
+    for back in 0..NOTES.len {
+        let (folder, title, when, text) = NOTES[NOTES.len - 1 - back].clone()
+        s.add(folder, title, when, text)
+    }
+    s.pick(s.all[0].id)
+    s.folders.apply_now(s.folder_rows(), .Some(ALL), .None, 0)
+    s.notes.apply_now(s.note_rows(), .Some("${s.note}"), .None, 0)
+    s
+}
+struct Note { id: u64, folder: str, title: str, when: str, text: str }
 
-priv const NOTES: [(str, str); 6] = [
-    ("Spring", "The first leaves came out on the old tree by the gate, a week before the others.")
-    ("Bees", "Two hives stand behind the shed now. They like the late apples most.")
-    ("Pruning", "Cut on a dry day, and never more than a third.")
-    ("Harvest", "Forty baskets, and one that nobody should eat from.")
-    ("Cider", "It needs three weeks in the cellar, and then some patience.")
-    ("Winter", "Wrap the young trees before the first frost.")
+priv const ALL: str = "All Notes"
+priv const FOLDERS: [(str, kit.Symbol); 3] = [("Garden", .Folder), ("Kitchen", .Folder), ("House", .Folder)]
+priv const NOTES: [(str, str, str, str); 9] = [
+    ("Garden", "Spring", "9:41", "The first leaves came out on the old tree by the gate, a week before the others.\n\n- Sow the lettuce\n- Sharpen the shears\n- Ask who took the ladder\n\nIt rained for *three* days, and then the sun stayed. The beds by the wall are dry already, so they need water every morning until May.\n\n1. Beans\n2. Carrots\n3. Peas\n\nThe peas want something to climb on. There are enough sticks behind the shed for all of them.")
+    ("Garden", "Bees", "Monday", "Two hives stand behind the shed now. They like the late apples most.")
+    ("House", "Seven Chairs", "Monday", "Six are fine. The smallest one has a leg that is **shorter** than the others.")
+    ("Garden", "Pruning", "Sunday", "Cut on a dry day, and never more than a third.")
+    ("Kitchen", "Pie", "Sunday", "Eight apples, and not the red one from the windowsill.\n\n| What | How much |\n| --- | ---: |\n| Flour | 300 g |\n| Butter | 150 g |")
+    ("Garden", "Harvest", "Friday", "Forty baskets, and one that nobody should eat from.")
+    ("Kitchen", "Cider", "Friday", "It needs three weeks in the cellar, and then some patience.")
+    ("House", "Mirror", "May 2", "It has opinions. Hang it where nobody asks.")
+    ("Garden", "Winter", "May 1", "Wrap the young trees before the first frost.")
 ]
 
 pub fn draw(s: State, r: gallery.Room, p: kit.Palette, mut v: ui.View<gallery.Part<Msg>>) {
-    gallery.large(mut v, "Sidebar, list and page", "Scroll the list or the page, and drag the lines between them", r, p) { mut v =>
+    gallery.large(mut v, "Sidebar, list and page", "Drag the lines, use the arrow keys, and add or delete a note", r, p) { mut v =>
         gallery.frames.edge(mut v, r.wide(), p) { mut v, w => inside(s, mut v, w, p) }
     }
 }
 priv fn inside(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
     let frame = giftapfel.ColumnsFrame {
-        list: giftapfel.list_id(v, "notes"), page: giftapfel.page_id(v, "page"), least: 200.0
-        list_bar_least: 100.0, inside: .Some((w, gallery.frames.TALL))
+        list_scrolled: s.notes.above(v.now_ns) > 0.5, page: kit.scroll.content(giftapfel.page_id(v, "note ${s.note}"))
+        least: 200.0, list_bar_least: 100.0, inside: .Some((w, gallery.frames.TALL))
     }
     giftapfel.columns(mut v, s.columns, frame, Msg.Columns
-        { mut v, w => gallery.frames.places(mut v, s.place, w, p) { i => .Place(i) } }
-        { mut v, w => notes(s, mut v, w, p) }, { mut v, w => page(s, mut v, w, p) }
+        { mut v, w => sidebar(s, mut v, w, p.on_pane()) }
+        { mut v, w => v.scope("notes", Msg.Notes) { mut v => s.notes.draw(p, mut v, w, gallery.frames.TALL) } }
+        { mut v, w => page(s, mut v, w, p) }
         { mut v, lead, w => title(s, mut v, lead, w) }, { mut v, w => actions(s, mut v, w) })
 }
-
-priv fn notes(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
-    let pad = ui.Insets { left: 10.0, right: 10.0, top: giftapfel.BAR, bottom: 10.0 }
-    v.scroll("notes", ui.Box { h: .Fill, pad }) { mut v =>
-        for i in 0..18 {
-            let (name, words) = NOTES[i % NOTES.len]
-            let on = i == s.note
-            let ink = if on { p.on_accent } else { p.label }
-            let bg: Option<ui.Color> = if on { .Some(p.accent) } else { .None }
-            let id = kit.touch_id(kit.anchor(v, "note $i"))
-            let look = v.style(ui.Style { bg, radius: 8.0, squircle: true, focus_for: id })
-            v.stack("note $i", ui.Box { h: .Fixed(48.0), style: look }) { mut v =>
-                let room = w - 40.0
-                kit.place(mut v, "words", ui.Rect.new(10.0, 7.0, room, 36.0)) { mut v =>
-                    v.col("in", ui.Box { gap: 2.0 }) { mut v =>
-                        gallery.say(mut v, "name", "$name ${i / NOTES.len + 1}", room, p.font(.Headline), ink)
-                        let font = p.font(.Subheadline)
-                        let quiet = if on { p.on_accent } else { p.secondary }
-                        gallery.say(mut v, "start", kit.shorten(mut v, words, font, room, .End), room, font, quiet)
-                    }
-                }
-                kit.touch(mut v, "$name ${i / NOTES.len + 1}", kit.Use {}, .Note(i))
-                if on { v.describe(ui.SELECTED, "") }
-            }
-        }
-    }
+priv fn sidebar(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    v.scope("folders", Msg.Folders) { mut v => s.folders.draw(p, mut v, w, gallery.frames.TALL) }
+    kit.scroll.over_pane(mut v, "edge", giftapfel.BAR, s.folders.above(v.now_ns), p, false)
 }
 priv fn page(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
-    let (name, words) = NOTES[s.note % NOTES.len]
-    let pad = ui.Insets { left: 24.0, right: 24.0, top: giftapfel.BAR + 8.0, bottom: 24.0 }
-    v.scroll("page", ui.Box { h: .Fill, gap: 12.0, pad }) { mut v =>
-        gallery.say(mut v, "name", name, w - 48.0, p.weight(.Title, ui.FACE_BOLD), p.label)
-        for i in 0..14 {
-            let look = v.style(ui.Style { font: p.font(.Body), color: .Some(p.label) })
-            v.text_box("line $i", words, .Fixed(w - 48.0), .Hug, look)
-        }
+    let .Some(n) = s.chosen() else {
+        let none = kit.EmptyState { symbol: .NoteText, title: "No Note", text: "Choose one, or write another." }
+        return kit.empty_state(mut v, "none", none, p, .None, .None)
+    }
+    let spec = kit.scroll.Spec { over_top: giftapfel.BAR, pad: ui.Insets.xy(kit.SPACE_L, kit.SPACE_M) }
+    kit.scroll.area(mut v, "note ${s.note}", p, ui.Box { h: .Fill }, spec) { mut v =>
+        v.scope("text", Msg.Page) { mut v => let _ = s.page.draw(p, mut v, n.title, w - kit.SPACE_L * 2.0) }
     }
 }
-
 priv fn title(s: State, mut v: ui.View<Msg>, lead: f32, w: f32) {
-    v.row("row", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: lead } }) { mut v =>
-        let name = gallery.frames.PLACES[s.place].0
-        giftapfel.bar_title(mut v, "title", name, "18 notes", std.f32.max(1.0, w - lead - 8.0))
+    let through = v.style(ui.Style { blocks_input: false })
+    v.row("row", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: lead }, style: through }) { mut v =>
+        let n = s.shown().len()
+        let about = if n == 1 { "1 note" } else { "$n notes" }
+        giftapfel.bar_title(mut v, "title", s.folder, about, std.num.max(1.0, w - lead - kit.SPACE_S))
     }
 }
 priv fn actions(s: State, mut v: ui.View<Msg>, w: f32) {
-    let through = v.style(ui.Style { blocks_input: false })
-    let pad = ui.Insets { left: 16.0, right: 10.0 }
-    v.row("row", ui.Box { h: .Fill, gap: 10.0, align: .Center, pad, style: through }) { mut v =>
-        let items: Vec<giftapfel.GlassItem<Msg>> = [
-            giftapfel.GlassItem { symbol: .SquareAndPencil, label: "New Note", msg: .Press("New Note") }
-            giftapfel.GlassItem { symbol: .Trash, label: "Delete Note", msg: .Press("Delete Note") }
-        ]
-        let room = std.f32.max(1.0, w - 36.0 - giftapfel.glass_width(mut v, items))
-        giftapfel.bar_title(mut v, "said", s.said, "", room)
-        giftapfel.glass_group(mut v, "actions", "Note", move items)
+    let look = v.style(ui.Style { blocks_input: false })
+    let pad = ui.Insets { left: kit.SPACE_S, right: kit.SPACE_S }
+    v.row("row", ui.Box { h: .Fill, align: .Center, justify: .End, pad, style: look }) { mut v =>
+        giftapfel.glass_group(mut v, "actions", "Note", [
+            giftapfel.GlassItem { symbol: .SquareAndPencil, label: "New Note", msg: .New }
+            giftapfel.GlassItem { symbol: .Trash, label: "Delete Note", enabled: s.note > 0, msg: .Delete }
+        ])
     }
 }
+
+priv fn State.shown(s: State) -> Vec<u64> {
+    [i for i in 0..s.all.len() if s.folder == ALL || s.all[i].folder == s.folder]
+}
+priv fn State.chosen(s: State) -> Option<view Note> {
+    let i = s.all.find_index({ n => n.id == s.note })?
+    .Some(s.all[i])
+}
+priv fn State.folder_rows(s: State) -> Vec<kit.navigation.Item> {
+    let out: Vec<kit.navigation.Item> = [
+        kit.navigation.Item { symbol_ink: .Accent, detail: "${s.all.len()}", ..kit.navigation.Item.new(ALL, ALL, .NoteText) }
+        kit.navigation.Item { expanded: .Some(!s.closed), ..kit.navigation.Item.heading("folders", "Folders") }
+    ]
+    if s.closed { return out }
+    for (name, symbol) in FOLDERS {
+        out.push(kit.navigation.Item {
+            parent: .Some("folders"), symbol_ink: .Accent, detail: "${s.all.count({ n => n.folder == name })}"
+            ..kit.navigation.Item.new(name, name, symbol.clone())
+        })
+    }
+    out
+}
+priv fn State.note_rows(s: State) -> Vec<kit.navigation.Item> {
+    [kit.navigation.Item {
+        height: 44.0, detail: s.all[i].when.clone(), subtitle: s.all[i].text.split("\n")[0].clone()
+        ..kit.navigation.Item.new("${s.all[i].id}", s.all[i].title, .None)
+    } for i in s.shown()]
+}
+
+pub fn draw_over(s: State, p: kit.Palette, mut v: ui.View<Msg>) { s.menu.draw(mut v, s.page, p) { m => .Menu(m) } }
 
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Columns(m) => s.columns.on(m, cmds.now())
-        .Place(i) => s.place = i
-        .Note(i) => s.note = i
-        .Press(name) => s.said = move name
+        .Folders(m) => match (cmds.scope(Msg.Folders) { mut c => s.folders.on(move m, mut c) }) {
+            .Some(.Selected { id, .. }) => {
+                s.folder = move id
+                let rows = s.shown()
+                if !rows.any({ i => s.all[i].id == s.note }) { s.pick(if rows.is_empty() { 0 } else { s.all[rows[0]].id }) }
+                s.show(cmds.now())
+            }
+            .Some(.Toggled(_)) => {
+                s.closed = !s.closed
+                s.show(cmds.now())
+            }
+            _ => {}
+        }
+        .Notes(m) => match (cmds.scope(Msg.Notes) { mut c => s.notes.on(move m, mut c) }) {
+            .Some(.Selected { id, .. }) => s.pick(std.num.parse_u64(id) catch { _ => 0 })
+            _ => {}
+        }
+        .Page(m) => {
+            let ask = cmds.scope(Msg.Page) { mut c => s.page.on(move m, mut c) }
+            s.menu.answer(ask, mut cmds) { m => .Menu(m) }
+        }
+        .Menu(m) => s.menu.on(m, s.page, mut cmds, { m => .Menu(m) }, Msg.Page)
+        .New => {
+            s.add(if s.folder == ALL { FOLDERS[0].0 } else { s.folder }, "New Note", "Now", "Nothing is written here yet.")
+            s.pick(s.made)
+            s.show(cmds.now())
+        }
+        .Delete => {
+            let rows = s.shown()
+            let at = rows.find_index({ i => s.all[i].id == s.note }) ?? return
+            let next = if at + 1 < rows.len() { s.all[rows[at + 1]].id } else if at > 0 { s.all[rows[at - 1]].id } else { 0 }
+            s.all.retain({ n => n.id != s.note })
+            s.pick(next)
+            s.show(cmds.now())
+        }
     }
+}
+/// A new note goes first.
+priv fn State.add(mut s: State, folder: str, title: str, when: str, text: str) {
+    s.made += 1
+    let n = Note { id: s.made, folder: folder.clone(), title: title.clone(), when: when.clone(), text: text.clone() }
+    kit.reorder.put_item(mut s.all, 0, move n)
+}
+priv fn State.pick(mut s: State, id: u64) {
+    s.note = id
+    let text = if s.chosen() is .Some(n) { "# ${n.title}\n\n${n.text}" } else { "" }
+    s.page = kit.markdown.State.new(text)
+}
+priv fn State.show(mut s: State, now: u64) {
+    let note: Option<str> = if s.note > 0 { .Some("${s.note}") } else { .None }
+    s.folders.apply(s.folder_rows(), .Some(s.folder.clone()), .None, now)
+    s.notes.apply(s.note_rows(), note.clone(), note, now)
 }

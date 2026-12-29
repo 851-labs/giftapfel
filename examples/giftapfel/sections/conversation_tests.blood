@@ -1,0 +1,35 @@
+/// The conversation, as a person uses it.
+namespace gallery.conversation
+
+priv struct Page { inner: State, codes: gallery.Codes = gallery.Codes {} }
+impl ui.App<gallery.Part<Msg>> for Page {
+    fn draw(s: Page, mut v: ui.View<gallery.Part<Msg>>) {
+        let r = gallery.Room { w: v.vw, id: "", codes: s.codes }
+        v.col("page", ui.Box {}) { mut v => draw(s.inner, r, kit.palette_of(v.look()), mut v) }
+    }
+    fn on(mut s: Page, msg: gallery.Part<Msg>, mut cmds: ui.Cmds<gallery.Part<Msg>>) {
+        cmds.scope({ (move m: Msg) -> gallery.Part<Msg> => .Own(move m) }) { mut c =>
+            if msg is .Own(m) { on(mut s.inner, m.clone(), mut c) }
+        }
+    }
+}
+
+test "an answer is written bit by bit to its end, and the next question waits for it" {
+    let d = kit.testing.Desk.open(800.0, 700.0, Page { inner: start() })
+    d.click("Ask Another Question")
+    d.wait(1500)
+    assert d.page.inner.writes && d.page.inner.written > 0
+    d.click("Ask Another Question")
+    assert d.page.inner.asked == 3
+    d.wait(3000)
+    assert !d.page.inner.writes && d.page.inner.written >= TURNS[2].2.len()
+    d.click("Ask Another Question")
+    d.wait(3000)
+    assert d.page.inner.asked == 4 && !d.page.inner.writes
+    d.click("Start Again")
+    d.wait(100)
+    assert d.page.inner.asked == 1
+}
+test "a letter of an answer is one byte, so it can be cut anywhere" {
+    for (_, _, answer) in TURNS { for b in answer.bytes() { assert b < 128 } }
+}

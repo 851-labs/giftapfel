@@ -383,13 +383,6 @@ fn catalog() -> Vec<Section> {
             }
         }
         Section {
-            group: "Content", id: "transcript", title: "Conversation", symbol: .TextBubble
-            words: "chat messages bubbles transcript"
-            draw: { l, r, p, mut v =>
-                part(mut v, "transcript", LiveMsg.Transcript) { mut v => transcript.draw(l.transcript, r, p, mut v) }
-            }
-        }
-        Section {
             group: "Content", id: "viewer", title: "Zoom and Pan", symbol: .PlusMagnifyingglass
             words: "image viewer picture canvas map pinch"
             draw: { l, r, p, mut v =>
@@ -439,6 +432,13 @@ fn catalog() -> Vec<Section> {
                 part(mut v, "changes", LiveMsg.Changes) { mut v => changes.draw(l.changes, r, p, mut v) }
             }
         }
+        Section {
+            package: "pkg/transcript", id: "conversation", title: "Conversation", symbol: .TextBubble
+            words: "chat messages bubbles transcript stream answer agent"
+            draw: { l, r, p, mut v =>
+                part(mut v, "conversation", LiveMsg.Conversation) { mut v => conversation.draw(l.conversation, r, p, mut v) }
+            }
+        }
     ]
 }
 fn catalog_size() -> u64 { catalog().len() }
@@ -467,11 +467,11 @@ struct Live {
     buttons: buttons.State = buttons.State {}
     segmented: segmented.State = segmented.State {}
     choices: choices.State = choices.State {}
-    frames: frames.State = frames.State {}
-    columns: columns.State = columns.State {}
+    frames: frames.State = frames.start()
+    columns: columns.State = columns.start()
     headers: headers.State = headers.State {}
     pieces: pieces.State = pieces.State {}
-    transcript: transcript.State = transcript.start()
+    conversation: conversation.State = conversation.start()
     sliders: sliders.State = sliders.State {}
     fields: fields.State = fields.State {}
     forms: forms.State = forms.State {}
@@ -535,7 +535,7 @@ enum LiveMsg {
     Columns(columns.Msg)
     Headers(headers.Msg)
     Pieces(pieces.Msg)
-    Transcript(transcript.Msg)
+    Conversation(conversation.Msg)
     Sliders(sliders.Msg)
     Fields(fields.Msg)
     Forms(forms.Msg)
@@ -592,6 +592,9 @@ enum LiveMsg {
 
 /// What belongs to the sections but lies over the whole window, such as their open panels.
 fn Live.draw_over(l: Live, p: kit.Palette, mut v: ui.View<LiveMsg>) {
+    v.scope("frames", LiveMsg.Frames) { mut v => frames.draw_over(l.frames, p, mut v) }
+    v.scope("columns", LiveMsg.Columns) { mut v => columns.draw_over(l.columns, p, mut v) }
+    v.scope("conversation", LiveMsg.Conversation) { mut v => conversation.draw_over(l.conversation, p, mut v) }
     v.scope("pieces", LiveMsg.Pieces) { mut v => pieces.draw_over(l.pieces, p, mut v) }
     v.scope("forms", LiveMsg.Forms) { mut v => forms.draw_over(l.forms, p, mut v) }
     v.scope("toolbar", LiveMsg.Toolbar) { mut v => toolbar.draw_over(l.toolbar, p, mut v) }
@@ -627,7 +630,7 @@ fn Live.on(mut l: Live, move msg: LiveMsg, mut cmds: ui.Cmds<LiveMsg>) {
         .Columns(m) => cmds.scope(LiveMsg.Columns) { mut c => columns.on(mut l.columns, move m, mut c) }
         .Headers(m) => cmds.scope(LiveMsg.Headers) { mut c => headers.on(mut l.headers, move m, mut c) }
         .Pieces(m) => cmds.scope(LiveMsg.Pieces) { mut c => pieces.on(mut l.pieces, move m, mut c) }
-        .Transcript(m) => cmds.scope(LiveMsg.Transcript) { mut c => transcript.on(mut l.transcript, move m, mut c) }
+        .Conversation(m) => cmds.scope(LiveMsg.Conversation) { mut c => conversation.on(mut l.conversation, move m, mut c) }
         .Sliders(m) => cmds.scope(LiveMsg.Sliders) { mut c => sliders.on(mut l.sliders, move m, mut c) }
         .Fields(m) => cmds.scope(LiveMsg.Fields) { mut c => fields.on(mut l.fields, move m, mut c) }
         .Forms(m) => cmds.scope(LiveMsg.Forms) { mut c => forms.on(mut l.forms, move m, mut c) }
