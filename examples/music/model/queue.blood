@@ -40,8 +40,6 @@ pub fn Queue.now(q: Queue) -> Option<u64> { match q.current() { .Some(e) => .Som
 pub fn Queue.coming(q: Queue) -> Vec<Entry> { [q.songs[q.order[i]] for i in std.num.min(q.at + 1, q.order.len())..q.order.len()] }
 /// The songs before this one, in order.
 pub fn Queue.gone(q: Queue) -> Vec<Entry> { [q.songs[q.order[i]] for i in 0..std.num.min(q.at, q.order.len())] }
-/// How many songs come before the one with this key, counted from the one after this one now.
-pub fn Queue.place_of(q: Queue, key: u64) -> Option<u64> { q.coming().find_index({ e => e.key == key }) }
 
 /// Goes on. `by_itself` is at the end of a song, when `One` plays it again. Says false when there is nothing more to
 /// play. Then the first song waits.
@@ -179,7 +177,7 @@ test "A song that is moved keeps its key, and the others keep their order" {
     let last = q.coming()[3]
     q.move_to(3, 0)
     assert songs(q.coming()) == [12, 12, 13, 20] && q.coming()[0] == last
-    assert q.place_of(last.key) == .Some(0) && q.now() == .Some(11)
+    assert q.coming()[0].key == last.key && q.now() == .Some(11)
     q.move_to(0, 9)
     assert q.coming()[0] == last
 }
