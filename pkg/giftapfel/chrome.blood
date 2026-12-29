@@ -57,6 +57,11 @@ pub fn Chrome.shows_side(c: Chrome) -> bool { c.side.open }
 pub fn Chrome.shows_inspector(c: Chrome) -> bool { c.inspector.open }
 /// Whether no pane is held and none is on its way: the content has the width that it keeps.
 pub fn Chrome.is_still(c: Chrome, now: u64) -> bool { !c.slide.busy(now) && !c.side.grip.is_held() && !c.inspector.grip.is_held() }
+/// How wide the content is once the panes rest, in a window `vw` wide that leaves it `least`.
+pub fn Chrome.content_w(c: Chrome, vw: f32, least: f32) -> f32 {
+    let (left, right) = c.fit(c.widths(), vw - least)
+    std.num.max(1.0, vw - left - right)
+}
 fn Chrome.widths(c: Chrome) -> kit.panes.Widths {
     kit.panes.Widths { left: if c.side.open { c.side.w } else { 0.0 }, right: if c.inspector.open { c.inspector.w } else { 0.0 } }
 }
