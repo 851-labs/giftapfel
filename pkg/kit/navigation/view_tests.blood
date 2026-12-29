@@ -571,3 +571,32 @@ test "the folder of a group opens bit by bit under its own name, from one end to
     d.wait(1200)
     assert icon_in(d, "projects") == "Projects 1.0"
 }
+
+/// Rows with a face of their own beside plain ones.
+struct Faces { list: State }
+impl ui.App<Msg> for Faces {
+    fn draw(m: Faces, mut v: ui.View<Msg>) {
+        m.list.draw_own(kit.palette(true), mut v, W, H, .None) { mut v, f =>
+            if f.item.id == "b" { return false }
+            v.rect(if f.selected { "chosen" } else { "mine" }, ui.Box { h: .Fixed(f.h) })
+            true
+        }
+    }
+    fn on(mut m: Faces, msg: Msg, mut c: ui.Cmds<Msg>) { let _ = m.list.on(msg.clone(), mut c) }
+}
+test "an owner can draw what is in a row, and the row still folds and is chosen by the list" {
+    let list = State.new("Letters")
+    let rows: Vec<Item> = [Item.heading("h", "Today"), Item { height: 80.0, ..Item.new("a", "Apples", .None) }, Item.new("b", "Pears", .None)]
+    list.apply(move rows, .Some("a"), .None, 0)
+    let d = kit.testing.Desk.open(W, H, Faces { list: move list }, kit.testing.QUICK_FRAME)
+    d.frames(2)
+    assert d.scene.rect_of(d.page.list.row_id("a").child("face").child("chosen")) is .Some(r) && r.h == 80.0
+    assert d.scene.rect_of(d.page.list.row_id("b").child("face").child("mine")) is .None
+    d.click("Pears")
+    assert d.scene.rect_of(d.page.list.row_id("a").child("face").child("mine")) is .Some(_)
+    d.page.list.apply([Item.new("b", "Pears", .None)], .Some("b"), .None, d.scene.now_ns)
+    d.redraw()
+    d.wait(80)
+    let r = d.page.list.rect("b", d.scene.now_ns) ?? ui.Rect.zero()
+    assert r.y > 0.0 && r.y < 108.0
+}

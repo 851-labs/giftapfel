@@ -26,6 +26,22 @@ struct Look {
     w: f32, now: u64, calm: bool, front: bool, turning: Option<fn(str, f32) -> kit.Symbol>
 }
 
+/// A row whose content its owner draws, `w` by `h`. Its fill begins `pad` from both sides.
+pub struct Face {
+    pub item: view Item
+    pub w: f32
+    pub h: f32
+    pub pad: f32
+    pub selected: bool
+    /// The list has the keyboard, so a selected row has the accent.
+    pub front: bool
+    pub hovered: bool
+}
+/// The color for something on the row, which is `rest` unless the row has the accent.
+pub fn Face.ink(f: Face, p: kit.Palette, rest: ui.Color) -> ui.Color {
+    if f.selected { p.selected_ink(f.front, rest) } else { rest }
+}
+
 /// Where things are in a row: its left edge, the middle of its words, and the edge its end parts share.
 @derive(Copy) struct Marks { x: f32, mid: f32, end: f32 }
 fn State.marks(s: State, item: Item, m: Metrics, w: f32) -> Marks {
@@ -34,7 +50,9 @@ fn State.marks(s: State, item: Item, m: Metrics, w: f32) -> Marks {
     Marks { x: s.pad() + (if s.snug { 9.0 } else { 10.0 }) + m.indent, mid, end: w - s.pad() - 10.0 }
 }
 
-fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f: Frame) {
+fn State.draw_row(
+    s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f: Frame, own: (mut ui.View<Msg>, Face) -> bool
+) {
     let slot: view Slot = s.layout.slots[row.slot]
     let item: view Item = slot.item
     let key = "row${slot.key}"
@@ -62,7 +80,10 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f:
     s.draw_gap(mut v, p, l)
     // A row that folds keeps its height and is cut off.
     let face = v.open_stack("face", ui.Box { w: .Fixed(f.w), h: .Fixed(row.m.content_height) })
-    s.draw_face(mut v, p, l, f.now)
+    let mine = Face {
+        item, w: f.w, h: row.m.content_height, pad: s.pad(), selected: l.selected, front: f.front, hovered
+    }
+    if item.role is .Heading || !own(mut v, mine) { s.draw_face(mut v, p, l, f.now) }
     if live && !editing { s.draw_buttons(mut v, p, l) }
     v.end(move face)
     v.end(move g)
@@ -88,7 +109,7 @@ fn State.draw_row(s: State, mut v: ui.View<Msg>, p: kit.Palette, row: Placed, f:
         return
     }
     let open: u8 = match item.expanded { .Some(true) => ui.EXPANDED, .Some(false) => ui.COLLAPSED, .None => 0 }
-    v.describe(open | if l.selected { ui.SELECTED } else { 0 }, "")
+    v.describe(open | if l.selected { ui.SELECTED } else { 0 }, item.subtitle)
     if editing { return }
     v.on_click(.Press(item.id.clone()))
     if s.opens_beside && item.role is .Item {
