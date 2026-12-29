@@ -52,8 +52,9 @@ test "a row stays open, springs back or acts by how far it was pushed" {
 
 test "the toolbar makes the search a button before it gives up the flag and the folder" {
     assert(bar_plan(900.0) == (4, 325.0))
-    assert(bar_plan(BAR_LEAST) == (4, 0.0) && bar_plan(BAR_LEAST + 143.0) == (4, 0.0) && bar_plan(BAR_LEAST + 144.0) == (4, 180.0))
-    assert(bar_plan(BAR_LEAST - 1.0) == (3, 0.0))
+    let least: f32 = 478.0
+    assert(bar_plan(least) == (4, 0.0) && bar_plan(least + 143.0) == (4, 0.0) && bar_plan(least + 144.0) == (4, 180.0))
+    assert(bar_plan(least - 1.0) == (3, 0.0))
     assert(bar_plan(300.0) == (1, 0.0))
 }
 
@@ -92,4 +93,22 @@ test "the title counts the unread rows of its mailbox, also while something is l
     assert(s.rows.len() == 3 && s.unread_rows() == 1)
     let _ = on(mut s, .Go { place: .All(.Sent), within: false }, ui.Cmds.new<Msg>())
     assert(s.rows.len() == 2 && s.unread_rows() == 0)
+}
+
+test "a draft with something in it asks before it closes" {
+    let c = ui.Cmds.new<DraftMsg>()
+    let empty = Draft {}
+    assert(empty.on(.Close, mut c) is .Dropped)
+    let d = Draft { subject: "Barn keys" }
+    assert(d.on(.Close, mut c) is .Stays && d.asks.is_open())
+}
+
+test "a right click chooses its row, unless it is one of the chosen" {
+    let s = State.first()
+    let opens = Msg.RowMenu { row: 2, at: .OpenAt { id: ui.key("row"), x: 400.0, y: 300.0 } }
+    let _ = on(mut s, opens.clone(), ui.Cmds.new<Msg>())
+    assert(s.menu is .Row && s.menus.is_open() && s.picks.count() == 1 && s.picks.has(2))
+    s.picks.all(s.rows.len(), 0)
+    let _ = on(mut s, opens, ui.Cmds.new<Msg>())
+    assert(s.picks.count() == s.rows.len())
 }

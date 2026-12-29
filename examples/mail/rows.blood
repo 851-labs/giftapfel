@@ -38,7 +38,7 @@ fn list_bar(s: State, lead: f32, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
 
 fn rows(s: State, w: f32, p: kit.Palette, mut v: ui.View<Msg>) {
     let id = rows_id_here(v)
-    let front = p.key && v.is_focused(id)
+    let front = p.key && (v.is_focused(id) || s.menus.goes_back_to(id))
     v.scroll("rows", ui.Box { h: .Fill, pad: ui.Insets { top: giftapfel.BAR + 14.0, bottom: 14.0 } }) { mut v =>
         v.col("all", ui.Box {}) { mut v =>
             for i in 0..s.rows.len() { row(s, i, w, front, id, p, mut v) }

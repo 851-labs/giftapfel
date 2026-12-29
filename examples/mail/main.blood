@@ -73,11 +73,12 @@ priv fn mailboxes(s: State, mut v: ui.View<Msg>) {
     let p = giftapfel.palette(mut v)
     // The menus lie over the window, so they share a stack.
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
-        let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters"), least: 400.0, page_bar_least: BAR_LEAST }
-        if !s.began { v.tell(.Began(rows_id(v))) }
+        let frame = giftapfel.ColumnsFrame { list: giftapfel.list_id(v, "rows"), page: giftapfel.page_id(v, "letters"), least: 400.0 }
+        let list = rows_id(v)
+        if !s.began { v.tell(.Began(list)) }
         giftapfel.columns(mut v, s.columns, frame, Msg.Columns
             { mut v, w => sidebar(s, w, p, mut v) }, { mut v, w => rows(s, w, p, mut v) }, { mut v, w => page(s, w, p, mut v) }
-            { mut v, lead, w => list_bar(s, lead, w, p, mut v) }, { mut v, w => page_bar(s, w, p, mut v) })
+            { mut v, lead, w => list_bar(s, lead, w, p, mut v) }, { mut v, w => page_bar(s, w, list, p, mut v) })
         shortcuts(mut v)
         let which = s.menu
         kit.drawn_menu(mut v, "menu", s.menus, s.items(which).nodes(), kit.DrawnMenu { name: which.name() }, p) { m => .Menu(which, m) }

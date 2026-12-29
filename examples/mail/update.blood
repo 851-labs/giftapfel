@@ -14,7 +14,7 @@ enum Msg {
     Menu(Menu, kit.MenuMsg)
     /// The menu of a row, and where it opens.
     RowMenu { row: u64, at: kit.MenuMsg }
-    Open(u64), Quote(u64), Details(u64), Summarize, Find(ui.Id), EndFind
+    Open(u64), Quote(u64), Details(u64), Summarize, Find(ui.Id), EndFind(ui.Id)
     /// A thread was drawn for the first time: its scroll view, and its newest letter if it has more than one.
     Landed { thread: u64, view: ui.Id, newest: ui.Id }
     Write(Start), Draft(u64, DraftMsg), Shut
@@ -68,7 +68,7 @@ fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
         .Open(id) => turn(mut s.open, id)
         .Quote(id) => turn(mut s.quotes, id)
         .Find(id) => { s.searching = true; c.focus(id) }
-        .EndFind => { s.searching = false; c.send(.Search("")) }
+        .EndFind(list) => { s.searching = false; c.focus(list); c.send(.Search("")) }
         .Write(start) => {
             let d = if start is .New { Draft {} } else if s.shown() is .Some(row) { draft(start, s.all[s.rows[row].letters[0]], s.people) } else { return move c }
             s.last += 1
