@@ -90,8 +90,8 @@ pub struct DrawnMenu {
     pub at: Placement = Placement {}
     pub min_w: f32 = 120.0
     pub max_w: f32 = 360.0
-    /// The bar over the window's content.
-    pub top: f32 = TOOLBAR_HEIGHT
+    /// A menu stays below this, such as a bar that it may not cover.
+    pub top: f32 = 0.0
 }
 
 /// How long the pointer rests on a row before its submenu opens, and how long it may take on its way to one.

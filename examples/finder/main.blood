@@ -82,7 +82,7 @@ fn draw(s: State, mut v: ui.View<Msg>) {
         giftapfel.window(mut v, s.chrome, frame, Msg.Chrome
             { mut v, w => sidebar(s, w, p, mut v) }, { mut v, w => content(s, w, p, mut v) }
             { mut v, l, _ => toolbar(s, l, p, mut v) }, { mut v, w => about(s, w, p, mut v) })
-        kit.drawn_menu(mut v, "menu", s.menu, s.menu_now().nodes(), kit.DrawnMenu { top: 0.0 }, p) { m => .Menu(m) }
+        kit.drawn_menu(mut v, "menu", s.menu, s.menu_now().nodes(), kit.DrawnMenu {}, p) { m => .Menu(m) }
     }
 }
 

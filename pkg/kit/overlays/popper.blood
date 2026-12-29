@@ -40,8 +40,8 @@ pub struct Popper {
     pub radius: f32 = 0.0
     /// A second shadow around the glass, as the menu of a combo box has.
     pub shadow: bool = false
-    /// The bar over the window's content. A panel stays below it.
-    pub top: f32 = TOOLBAR_HEIGHT
+    /// A panel stays below this, such as a bar that it may not cover.
+    pub top: f32 = 0.0
     /// What takes the keyboard when it opens: `kit.popper_id(v, key).child("field")`.
     pub focus: ui.Id = ui.Id.none()
 }
