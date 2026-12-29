@@ -13,6 +13,8 @@ pub struct Space {
     pub keys: Keys = .Few
     /// There is more to see at the sides, so fingers that go sideways are for the owner.
     pub wide: bool = false
+    /// Rows go aside under fingers that go sideways, as `Act.Swipe`. While they hold one, all they do is for it.
+    pub swipes: Swipes = .No
     /// The owner has a grid of cells in the rows. See `Cells`.
     pub cells: Option<Cells> = .None
     /// A field in a row is open, and hasn't the keyboard before all of it shows. What is typed until then comes
@@ -24,6 +26,7 @@ pub struct Space {
     /// while the list scrolls they would run after it.
     pub glides: bool = false
 }
+@derive(Copy, Eq) pub enum Swipes { No, Yes { held: bool } }
 @derive(Copy, Eq) pub enum Keys {
     Few
     /// Left and Right, as `Event.Key`. Space is left to the window, unless it is part of a name that is typed.
@@ -324,7 +327,13 @@ priv fn Rows.row_reply(r: Rows, e: ui.InputEvent, s: Shown, at: Space) -> ui.Rep
         .Up { .. } => if held { .Send(.Release { x: e.rect.x + e.x, y: e.rect.y + e.y }) } else { .Pass }
         .Cancel => if held { .Send(.LetGo) } else { .Pass }
         // The engine asks only what is in front, and that is the row.
-        .Wheel { .. } => r.wheel(e, at) ?? .Pass
+        .Wheel { dx, dy, phase, .. } => {
+            if at.swipes is .Yes { held } && (held || dx.abs() > dy.abs()) {
+                // What macOS adds after the fingers lift moves nothing.
+                return if phase is .None { .Take } else { .Send(.Swipe { row: s.row, w: at.w, by: dx, phase, at_ns: e.time_ns }) }
+            }
+            r.wheel(e, at) ?? .Pass
+        }
         _ => .Pass
     }
 }
@@ -393,6 +402,6 @@ priv fn Cells.takes(c: Cells, key: ui.KeyIn, mods: ui.Mods) -> bool {
 }
 
 /// The reply with the owner's message.
-priv fn with_send<M>(move r: ui.Reply<Act>, send: (move Act) -> M from {}) -> ui.Reply<M> from {} {
+fn with_send<M>(move r: ui.Reply<Act>, send: (move Act) -> M from {}) -> ui.Reply<M> from {} {
     match move r { .Send(a) => .Send(send(move a)), .Menu(a) => .Menu(send(move a)), .Take => .Take, .Pass => .Pass }
 }

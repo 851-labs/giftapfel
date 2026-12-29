@@ -515,7 +515,7 @@ priv fn State.early(mut s: State, act: kit.list.Act) -> Early {
             _ => .Took
         }
         .Press { .. } | .Take(_) | .Menu { .. } | .Beside => .Ends
-        .Paste(_) | .Sized { .. } | .Roll(_) | .Side(_) | .Pull { .. } | .Release { .. } | .LetGo
+        .Paste(_) | .Sized { .. } | .Roll(_) | .Swipe { .. } | .Side(_) | .Pull { .. } | .Release { .. } | .LetGo
         | .Creep { .. } => .Beside
     }
 }

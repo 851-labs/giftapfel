@@ -27,6 +27,9 @@ pub struct Rows {
     priv pace: f32 = 1.0
     /// Rows that open and close, from the top.
     priv folds: Vec<Fold> = []
+    /// What is in those that close, if `lay_moving` made them, and the number that the next fold gets.
+    priv gone: Vec<Gone> = []
+    priv serial: u64 = 0
     priv pad: f32 = 0.0
     priv drags: bool = false
     priv held: kit.scroll.Held = kit.scroll.Held.new()
@@ -66,6 +69,8 @@ pub enum Act {
     /// Fingers went sideways, or are off. Only for `Space.wide`: its owner scrolls with it, and gives it to
     /// `Rows.on` too.
     Side(kit.scroll.HeldMsg)
+    /// Fingers push the row, `w` wide, aside by this much, or are off. Only for `Space.swipes`, whose owner takes it.
+    Swipe { row: u64, w: f32, by: f32, phase: ui.ScrollPhase, at_ns: u64 }
     /// The pointer moves with the button down. `row` is where the pressed row is in the window, and `list` how
     /// far down the list the pointer is.
     Pull { x: f32, y: f32, row: ui.Rect, list: f32 }
@@ -89,7 +94,7 @@ pub fn Act.is_by_person(a: Act) -> bool {
     match a {
         .Roll(m) | .Side(m) => m.is_by_person()
         .Press { .. } | .Pull { .. } | .Release { .. } | .Creep { .. } | .Beside | .Take(_) | .Menu { .. } | .Key { .. }
-        | .Type(_) | .Paste(_) => true
+        | .Swipe { .. } | .Type(_) | .Paste(_) => true
         .Sized { .. } | .LetGo => false
     }
 }
@@ -214,8 +219,10 @@ pub fn Rows.may_take<M>(r: Rows, mut v: ui.View<M>) -> bool {
     let at = v.focused_id()
     at.is_none() || at == r.focus_id()
 }
+/// How much of the list is out of sight above, for the edge of what lies over it.
+pub fn Rows.above(r: Rows, now: u64) -> f32 { r.offset(now, r.held.view) }
 /// How tall the list was when it was last drawn.
-fn Rows.view(r: Rows) -> f32 { r.held.view }
+pub fn Rows.view(r: Rows) -> f32 { r.held.view }
 /// The room over the first row.
 fn Rows.pad(r: Rows) -> f32 { r.pad }
 /// Where a row is in the list's box.
@@ -322,7 +329,7 @@ pub fn Rows.on<M>(
         }
         .Key { key, mods } => return r.key(key, mods, now, about, starts)
         .Type(text) => return r.type_ahead(text, now, about, starts)
-        .Paste(_) => {}
+        .Paste(_) | .Swipe { .. } => {}
     }
     .None
 }

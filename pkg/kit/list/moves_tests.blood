@@ -1,0 +1,59 @@
+namespace kit.list
+
+priv const TALL: f32 = 20.0
+priv const FRAME: u64 = 16_000_000
+
+priv fn ready(n: u64) -> Rows {
+    let r = Rows.new(many: true)
+    let c = ui.Cmds.new<Act>()
+    let _ = r.on(.Sized { box: ui.key("box"), h: 400.0, calm: false, more: 0.0, pace: 1.0 }, mut c, { i => Row { key: i } }, { _i, _l => false })
+    r.lay(.Same { h: TALL, count: n }) { _i => .None }
+    r
+}
+/// The keys from `ids` that `bits` has a one for, in the order that `turn` starts them.
+priv fn some_of(n: u64, bits: u64, turn: u64) -> Vec<u64> {
+    [(i + turn) % n for i in 0..n if (bits >> ((i + turn) % n)) & 1 == 1]
+}
+
+/// `turns` also changes the order of the rows, which then can have two places on the way.
+priv fn come_and_go(turns: bool) {
+    let n: u64 = 9
+    let shown: Vec<u64> = [i for i in 0..n]
+    let r = ready(n)
+    let now: u64 = 1_000_000_000
+    let seed: u64 = 7
+    for turn in 0..60 {
+        seed = std.hash.mix64(seed)
+        let next = some_of(n, seed, if turns && turn % 3 == 0 { 1 } else { 0 })
+        let before = [r.top(i, now) for i in 0..shown.len()]
+        // One that comes back before it is gone can take the place of others.
+        let back = next.any { k => r.is_leaving(k) }
+        r.lay_moving(.Same { h: TALL, count: next.len() }, shown, next, now)
+        // At first all stay where they are, but for half a point in each fold, which stands on pixels.
+        if !turns && !back {
+            for i in 0..next.len() { if shown.find_index({ k => k == next[i] }) is .Some(k) { assert((r.top(i, now) - before[k]).abs() <= n.to_f32()) } }
+        }
+        shown = move next
+        // Mostly the next change comes while this one is on its way.
+        now += if turn % 5 == 4 { 5_000_000_000 } else { FRAME * 4 }
+        for i in 1..shown.len() { assert(r.top(i, now) >= r.top(i - 1, now) - 0.01) }
+        if turn % 5 == 4 { for i in 0..shown.len() { assert((r.top(i, now) - i.to_f32() * TALL).abs() < 0.6) } }
+    }
+}
+
+test "rows start from where they were, whatever comes and goes, and end in their places" {
+    come_and_go(false)
+    come_and_go(true)
+}
+
+test "what is above the part in sight comes and goes without moving it" {
+    let shown: Vec<u64> = [i for i in 0..100]
+    let r = ready(100)
+    let now: u64 = 1_000_000_000
+    r.reveal(60, now)
+    now += 5_000_000_000
+    let at = r.top(60, now)
+    let next: Vec<u64> = [i for i in 0..100 if i > 3]
+    r.lay_moving(.Same { h: TALL, count: 96 }, shown, next, now)
+    for later in [now, now + FRAME * 5, now + 5_000_000_000] { assert((r.top(56, later) - at).abs() < 0.6) }
+}

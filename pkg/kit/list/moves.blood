@@ -1,0 +1,193 @@
+/// Rows that come, go and change places. What goes closes and what comes opens, with one edge for neighbors, and all
+/// else moves along on the same spring. A change on the way goes on from what shows.
+namespace kit.list
+
+/// A row that went, for as long as something of it shows.
+@derive(Copy) struct Gone {
+    key: u64
+    /// The fold that closes over it.
+    fold: u64
+    /// Its top in what closes, and how much of it shows there.
+    y: f32
+    shows: f32
+    h: f32
+}
+
+/// A row as it stands now, or one on its way out.
+@derive(Copy) priv struct Was { key: u64, row: Option<u64>, y: f32, shows: f32, h: f32, v: f32 = 0.0 }
+
+/// `lay` for rows that go to their new places. `was` and `is` are the keys of the rows, from the top, before and now.
+/// Draw it with `Rows.draw_moving`.
+pub fn Rows.lay_moving(mut r: Rows, move heights: Heights, was: [u64], is: [u64], now: u64) {
+    r.settle(now)
+    let to = std.Map.with_capacity<u64, u64>(is.len)
+    for i in 0..is.len { to.insert(is[i], i) }
+    if !r.can_fold() || r.count() != was.len {
+        r.gone = []
+        return r.lay(move heights, { i => if i < was.len { to.lookup(was[i]) } else { .None } })
+    }
+    let all = r.standing(was, now)
+    let stays = kept(all, to)
+    let at = r.offset(now, r.held.view)
+    // What is out of sight above changes at once, and what is in sight stays where it is.
+    let above = at - r.pad
+    let anchor = if at > 0.0 { all.len() } else { 0 }
+    if at > 0.0 { for i in 0..all.len() { if stays[i] && all[i].y + all[i].shows > above { anchor = i; break } } }
+    let shift: f32 = 0.0
+    let folds: Vec<Fold> = []
+    let gone: Vec<Gone> = []
+    let next: u64 = 0
+    // Where the new rows begin while nothing has moved yet.
+    let grown = heights.grown(r.more)
+    let i: u64 = 0
+    while i < all.len() || next < is.len {
+        if i < all.len() && !stays[i] {
+            let hidden = i < anchor && all[i].y + all[i].shows <= above
+            if hidden { shift -= all[i].shows } else { r.close_over(mut folds, mut gone, all[i], next, now) }
+            i += 1
+            continue
+        }
+        let end: u64 = if i < all.len() { to.lookup(all[i].key) ?? is.len } else { is.len }
+        if next < end {
+            // These are new.
+            let h = grown.top(end) - grown.top(next)
+            if i < anchor || i == anchor && at > 0.0 && i < all.len() { shift += h } else { r.open_from(mut folds, next, end - next, 0.0, 0.0, h, now) }
+            next = end
+            continue
+        }
+        let h = grown.height(next)
+        if all[i].shows < h { r.open_from(mut folds, next, 1, all[i].shows, all[i].v, h, now) }
+        next += 1
+        i += 1
+    }
+    let place: Option<f32> = if shift != 0.0 { .Some(at + shift) } else { .None }
+    r.gone = move gone
+    r.lay_folding(.Own([grown.top(k) - r.more * k.to_f32() for k in 0..is.len + 1]), move folds, place, now) { k => to.lookup(was[k]) }
+}
+
+/// Everything that stands in the list now, from the top.
+priv fn Rows.standing(r: Rows, was: [u64], now: u64) -> Vec<Was> {
+    let out: Vec<Was> = []
+    let next: u64 = 0
+    // What a fold hasn't opened yet has no room, but its place.
+    for p in r.pieces(now) {
+        for i in next..std.num.max(p.from, next) { out.push(Was { key: was[i], row: .Some(i), y: p.y, shows: 0.0, h: r.heights.height(i) }) }
+        next = std.num.max(p.from, next)
+        if p.closes is .Some(key) {
+            let v = if r.fold_of(key) is .Some(f) { f.open.sample(now).v } else { 0.0 }
+            for g in r.gone {
+                let shows = std.num.clamp(p.h - g.y, 0.0, g.shows)
+                if g.fold == key && shows > 0.0 { out.push(Was { key: g.key, row: .None, y: p.y + g.y, shows, h: g.h, v }) }
+            }
+            continue
+        }
+        for i in p.from..p.to {
+            let y = p.y + r.heights.top(i) - r.heights.top(p.from)
+            let h = r.heights.height(i)
+            let shows = std.num.clamp(p.y + p.h - y, 0.0, h)
+            let v = if shows < h && r.folds.find({ f => !f.closes && i >= f.at && i < f.at + f.count }) is .Some(f) { f.open.sample(now).v } else { 0.0 }
+            out.push(Was { key: was[i], row: .Some(i), y, shows, h, v })
+        }
+        next = p.to
+    }
+    let end = if out.is_empty() { 0.0 } else { out[out.len() - 1].y + out[out.len() - 1].shows }
+    for i in next..was.len { out.push(Was { key: was[i], row: .Some(i), y: end, shows: 0.0, h: r.heights.height(i) }) }
+    out
+}
+
+/// Which of them keep their place: as many as can without crossing each other, so the longest run of rising numbers.
+priv fn kept(all: [Was], to: std.Map<u64, u64>) -> Vec<bool> {
+    let out = [false for _ in all]
+    // The last of a run of each length, and the one before each.
+    let tails: Vec<(u64, u64)> = []
+    let before: Vec<Option<u64>> = []
+    for i in 0..all.len {
+        before.push(.None)
+        let row = to.lookup(all[i].key) ?? continue
+        let at = std.slice.partition_point(tails, { t => t.0 < row })
+        if at > 0 { before[i] = .Some(tails[at - 1].1) }
+        if at == tails.len() { tails.push((row, i)) } else if tails[at].0 != row || all[tails[at].1].shows < all[i].shows {
+            // A row can also stand where it leaves. The place with more of it is better.
+            tails[at] = (row, i)
+        }
+    }
+    let i: Option<u64> = if tails.is_empty() { .None } else { .Some(tails[tails.len() - 1].1) }
+    while i is .Some(k) {
+        out[k] = true
+        i = before[k]
+    }
+    out
+}
+
+/// Row `w` closes in front of row `at`, together with the ones before it that do.
+priv fn Rows.close_over(mut r: Rows, mut folds: Vec<Fold>, mut gone: Vec<Gone>, w: Was, at: u64, now: u64) {
+    if w.shows <= 0.0 { return }
+    let n = folds.len()
+    let joins = n > 0 && folds[n - 1].closes && folds[n - 1].at == at
+    let (y, v): (f32, f32) = if joins { (folds[n - 1].from, folds[n - 1].open.sample(now).v) } else { (0.0, w.v) }
+    let key = if joins { folds[n - 1].key } else { r.new_fold() }
+    gone.push(Gone { key: w.key, fold: key, y, shows: w.shows, h: w.h })
+    let from = y + w.shows
+    let f = Fold { key, at, count: 0, closes: true, slid: 0.0, open: r.slide(motion.Pose { x: from, v: std.num.min(v, 0.0) }, 0.0, now), from, beside: true }
+    if joins { folds[n - 1] = f } else { folds.push(f) }
+}
+/// Rows from `at` on open from `shows` points to `h`, together with the ones before them that do.
+priv fn Rows.open_from(mut r: Rows, mut folds: Vec<Fold>, at: u64, count: u64, shows: f32, v: f32, h: f32, now: u64) {
+    let n = folds.len()
+    if shows <= 0.0 && n > 0 && !folds[n - 1].closes && folds[n - 1].at + folds[n - 1].count == at {
+        let f = folds[n - 1]
+        let pose = f.open.sample(now)
+        folds[n - 1] = Fold { count: f.count + count, open: r.slide(motion.Pose { x: f.from, v: pose.v }, f.open.target() + h, now), ..f }
+        return
+    }
+    folds.push(Fold { key: r.new_fold(), at, count, closes: false, slid: 0.0, open: r.slide(motion.Pose { x: shows, v }, h, now), from: shows, beside: true })
+}
+priv fn Rows.new_fold(mut r: Rows) -> u64 {
+    r.serial += 1
+    r.serial
+}
+/// Forgets the rows whose fold is over.
+fn Rows.drop_gone(mut r: Rows) {
+    let folds: view Vec<Fold> = r.folds
+    r.gone.retain { g => folds.any { f => f.key == g.fold } }
+}
+
+/// Something of a row that went still shows.
+pub fn Rows.is_leaving(r: Rows, key: u64) -> bool { r.gone.any { g => g.key == key } }
+
+/// `Rows.draw` for a list with `Rows.lay_moving`. `gone` draws a row that went, by its key: nothing in it can be pressed.
+pub fn Rows.draw_moving<M: std.Storable>(
+    r: Rows, mut v: ui.View<M>, p: kit.Palette, at: Space, send: (move Act) -> M from {}, about: u64 -> Row,
+    draw: (mut ui.View<M>, move Shown) -> (), gone: (mut ui.View<M>, u64, move Shown) -> ()
+) {
+    let o = r.open(mut v, p, at, send)
+    for piece in o.pieces {
+        if piece.closes is .Some(key) {
+            let from = if r.fold_of(key) is .Some(f) { f.from } else { piece.h }
+            let look = ui.Style { clip_children: true, opacity: ui.clamp01(piece.h / std.num.max(from, 1.0)) }
+            let box = v.open_stack("gone $key", ui.Box { w: .Fixed(at.w), h: .Fixed(piece.h), style: v.style(look) })
+            for g in r.gone {
+                if g.fold != key || g.y >= piece.h { continue }
+                kit.place_styled(mut v, "row ${g.key}", ui.Rect.new(0.0, g.y, at.w, g.shows), ui.Style { clip_children: true }) { mut v =>
+                    gone(mut v, g.key, Shown {
+                        row: 0, w: at.w, h: g.h, y: piece.y - at.over + g.y, cut: true, chosen: false, front: false, hovered: false, ringed: false
+                        above: false, below: false
+                    })
+                }
+            }
+            let cover = v.open_stack("cover", ui.Box { h: .Fill })
+            v.end(move cover)
+            v.on_input { move e => if e.kind is .Wheel { .. } { with_send(r.wheel(e, at) ?? .Pass, send) } else { .Take } }
+            v.skip_tab()
+            v.keep_focus()
+            v.end(move box)
+            v.decorative()
+        }
+        for i in piece.from..piece.to {
+            let (s, own) = r.open_row(mut v, o, at, i, about)
+            draw(mut v, s)
+            r.close_row(mut v, move own, s, at, about(i), send)
+        }
+    }
+    r.close(mut v, move o, p, at, send)
+}
