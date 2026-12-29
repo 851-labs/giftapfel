@@ -56,6 +56,8 @@ pub struct ColumnsFrame {
     pub page: ui.Id = ui.Id.none()
     /// Says so itself, for a list that scrolls in a way of its own, such as `kit.list`.
     pub list_scrolled: bool = false
+    /// The toolbar's face over the page. Without it the page's own `kit.scroll.Spec.edge` is there.
+    pub page_face: bool = true
     /// The least room for the content.
     pub least: f32 = 380.0
     /// What the page's part of the toolbar needs. A narrower page takes the rest from the list's part, which keeps
@@ -121,7 +123,7 @@ pub fn columns<Msg: std.Clone + std.Storable>(
     let b = v.open_stack("content", ui.Box { h: .Fill })
     page(mut v, page_w)
     v.end(move b)
-    under_bar(mut v, asleep(c.chrome.bar, look), BAR, pal.content, pal)
+    if f.page_face { under_bar(mut v, asleep(c.chrome.bar, look), BAR, pal.content, pal) }
     v.end(move m)
     v.describe_name("Content")
     v.end(move g)
