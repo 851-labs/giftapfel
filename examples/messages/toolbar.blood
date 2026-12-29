@@ -1,0 +1,73 @@
+/// What stands on the toolbar: a button for a new message, who this chat is with, and a button to call. Over the details,
+/// buttons to close and to edit them.
+namespace messages
+
+priv const BUTTON_Y: f32 = 8.0
+priv const PILL_Y: f32 = 43.5
+priv const PILL_H: f32 = 28.5
+priv const HEAD: f32 = 40.0
+
+priv const EDIT_W: f32 = 47.5
+/// How far down the blur over the transcript reaches, below the name.
+const BLUR_H: f32 = 80.0
+
+fn draw_toolbar(s: State, left: f32, right: f32, mut v: ui.View<Msg>, p: kit.Palette) {
+    let c = s.chats[s.open]
+    let vw = v.width()
+    opener(mut v, "new", std.num.max(left + 8.0, giftapfel.LIGHTS), "New Message", .SquareAndPencil, .New)
+    // The bar lies over the sidebar too, so what is at its height there belongs to the bar.
+    if left >= 150.0 {
+        opener(mut v, "filter", left - 8.0 - giftapfel.GLASS, "Filter", .Custom { name: "line.3.horizontal.decrease", width: 17.0 }, .Filter)
+    }
+    kit.place_at(mut v, "call", vw - right - 8.0 - giftapfel.GLASS, BUTTON_Y) { mut v =>
+        giftapfel.glass_button(mut v, "button", "FaceTime", .Custom { name: "video", width: 21.0 }, .Call)
+    }
+    if right > 200.0 {
+        kit.place_at(mut v, "close", vw - right + 8.0, BUTTON_Y) { mut v =>
+            giftapfel.glass_button(mut v, "button", "Close", .Xmark, .Chrome(.ToggleInspector))
+        }
+        kit.place_at(mut v, "edit", vw - 8.0 - EDIT_W, BUTTON_Y) { mut v =>
+            kit.glass_button(mut v, "button", "Edit", kit.GlassButton { w: EDIT_W, h: giftapfel.GLASS }, p, .Call)
+        }
+    }
+
+    let bold = ui.Font.sized(13.0, ui.FACE_BOLD)
+    let short = if c.is_group() || c.people[0] >= CLIMBING { c.name.clone() } else { first_name(c.people[0]) }
+    let room = std.num.max(40.0, vw - left - right - 260.0)
+    let name = kit.shorten(mut v, short, bold, room, .End)
+    let words = v.measure_text(name, bold)
+    let w = (words + 30.0).ceil()
+    let mid = left + (vw - left - right) / 2.0
+    let x = ((mid - w / 2.0) * 2.0).round() / 2.0
+    kit.place(mut v, "who", ui.Rect.new(x, PILL_Y, w, PILL_H)) { mut v =>
+        let id = v.scope_id().child("on")
+        v.glass("glass", p.glass(PILL_H / 2.0), .Fill, .Fill)
+        let light = p.ink(if v.is_pressed(id) { 0.1 } else if v.is_hovered(id) { 0.05 } else { 0.0 })
+        let style = ui.Style { blocks_input: false, corners: .Capsule, bg: .Some(light), focus_for: id }
+        let g = v.open_stack("on", ui.Box { h: .Fill, style: v.style(style) })
+        kit.place_named_text(mut v, "name", name, ui.Rect.new(12.0, 6.0, words + 2.0, 16.0), bold, p.full)
+        let quiet = v.style(ui.Style { color: .Some(p.tertiary) })
+        kit.place(mut v, "more", ui.Rect.new(12.0 + words + 2.0, 6.5, 12.0, 16.0)) { mut v =>
+            v.system_symbol_styled("symbol", "chevron.compact.right", 16.0, 10.0, ui.SYMBOL_SEMIBOLD, .StyleInk, quiet)
+            v.decorative()
+        }
+        v.end(move g)
+        v.on_click(.Chrome(.ToggleInspector))
+        v.describe_role(.Button)
+        v.describe_name("${c.name}, details")
+        v.keep_focus()
+    }
+    let g = v.open_stack("head", ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) })
+    face(mut v, "face", c.face(), ((mid - HEAD / 2.0) * 2.0).round() / 2.0, 8.0, HEAD, true)
+    v.end(move g)
+}
+
+/// A round glass button at `x` that opens the menu of `who`.
+priv fn opener(mut v: ui.View<Msg>, key: str, x: f32, label: str, symbol: kit.Symbol, who: Owner) {
+    kit.place_at(mut v, key, x, BUTTON_Y) { mut v =>
+        let msg = Msg.Open(who, .Toggle(giftapfel.glass_anchor(v, "button")))
+        giftapfel.glass_group(mut v, "button", label, [
+            giftapfel.GlassItem { symbol: symbol.clone(), label: label.clone(), menu: true, arrow: false, msg: move msg }
+        ])
+    }
+}

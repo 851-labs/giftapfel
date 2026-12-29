@@ -1,0 +1,31 @@
+/// The reaction on a bubble's upper corner: a small thought with a face in it.
+namespace messages
+
+const TAP_SIDE: f32 = 28.0
+priv const TAP_OUT: f32 = 11.7
+
+/// Where a reaction to `r` begins: at the left of our bubbles and at the right of those of others.
+fn tap_x(r: ui.Rect, mine: bool) -> f32 { if mine { r.x - TAP_OUT } else { r.right() + TAP_OUT - TAP_SIDE } }
+
+/// `ground` is what the transcript lies on. It shows as a thin line between the thought and the bubble.
+fn draw_tap<M>(mut v: ui.View<M>, key: str, t: Tap, r: ui.Rect, mine: bool, dark: bool, ground: ui.Color) {
+    let x = tap_x(r, mine)
+    let y = r.y - TAP_OVER
+    let side: f32 = if mine { -1.0 } else { 1.0 }
+    let (cx, cy) = (x + TAP_SIDE / 2.0, y + TAP_SIDE / 2.0)
+    let fill = Fill.Gray.at(0.0, 1.0, dark)
+    let spots: [(f32, f32, f32); 3] = [(0.0, 0.0, TAP_SIDE / 2.0), (9.4 * side, 12.7, 3.9), (14.4 * side, 19.0, 2.0)]
+    // It reaches over the top of its row, where only paint can go.
+    v.stack(key, ui.Box { h: .Fill, style: v.style(ui.Style { blocks_input: false }) }) { mut v =>
+        for (sx, sy, big) in spots {
+            let at = big + 1.0
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(cx + sx - at, cy + sy - at, at * 2.0, at * 2.0), fill: ground, radius: at })
+        }
+        for (sx, sy, big) in spots {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(cx + sx - big, cy + sy - big, big * 2.0, big * 2.0), fill, radius: big })
+        }
+        let font = ui.Font.aligned(13.0, ui.FACE_REGULAR, .Center)
+        let _ = v.paint_text(t.face(), ui.PaintText { at: ui.Rect.new(cx - 14.0, cy - 8.0, 28.0, 16.0), color: ui.Color.from_rgb(0xFFFFFF, 1.0), font })
+    }
+    v.decorative()
+}

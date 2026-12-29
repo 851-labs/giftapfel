@@ -1,0 +1,225 @@
+/// The bubbles of the open chat. The kit's transcript scrolls them and draws those that show.
+namespace messages
+
+fn small(face: u8) -> ui.Font { ui.Font.sized(10.0, face) }
+
+/// The name that the time over a chat goes under.
+priv fn Chat.service(c: Chat) -> str { if c.sms { "Text Message" } else { "iMessage" } }
+
+/// One line of small gray words, centered on the transcript or from the left of `r`.
+priv fn small_words<M>(mut v: ui.View<M>, key: str, text: str, r: ui.Rect, face: u8, align: ui.TextAlign, ink: ui.Color) {
+    kit.place(mut v, key, r) { mut v =>
+        v.text_box("t", text, .Fill, .Fixed(r.h), v.style(ui.Style { font: ui.Font.aligned(10.0, face, align), color: .Some(ink) }))
+    }
+}
+
+priv fn draw_stamp<M>(mut v: ui.View<M>, p: Placed, c: Chat, first: bool, at: i64, w: f32, ink: ui.Color) {
+    let y = p.stamp ?? return
+    if first { small_words(mut v, "service", c.service(), ui.Rect.new(0.0, y, w, SMALL_LINE), ui.FACE_SEMIBOLD, .Center, ink) }
+    let y = if first { y + SMALL_LINE } else { y }
+    let (day, hour) = stamp_words(at)
+    let (a, b) = (v.measure_text(day, small(ui.FACE_SEMIBOLD)), v.measure_text(hour, small(ui.FACE_REGULAR)))
+    let x = ((w - a - b) / 2.0 * 2.0).round() / 2.0
+    small_words(mut v, "day", day, ui.Rect.new(x, y, a.ceil() + 1.0, SMALL_LINE), ui.FACE_SEMIBOLD, .Left, ink)
+    small_words(mut v, "hour", hour, ui.Rect.new(x + a, y, b.ceil() + 1.0, SMALL_LINE), ui.FACE_REGULAR, .Left, ink)
+}
+
+fn draw_transcript(s: State, mut v: ui.View<Msg>, w: f32, p: kit.Palette) {
+    let c = s.chats[s.open]
+    let now = v.now_ns
+    let view = v.height()
+    let moving = c.dots is .Some(_)
+    for n in c.notes { if is_coming(n.born, now) { moving = true } }
+    if moving { v.keep_moving() }
+
+    let all = around(c)
+    let rows = rows_of(c, all)
+    // The scroller ends at the edge of the field, and the last row has the room from there to its bubble.
+    let page = kit.transcript.Page { name: "Messages with ${c.name}", w, h: view, top: giftapfel.BAR, bottom: s.field_h(mut v, w) + EDGE + 3.0 }
+    c.scroll.draw(mut v, p, page, rows.view_of(), Msg.Scroll
+        { mut v, i => if i < all.len() { lay(mut v, c, all, i, w).h } else { dots_h(c, all) } }
+        { mut v, i, top =>
+            if i < all.len() {
+                let one = lay(mut v, c, all, i, w)
+                let (r, tall) = (one.r, one.h)
+                s.draw_note(mut v, c, i, one, top, view, w, p)
+                if is_joined(c, all, i + 1) {
+                    let next = lay(mut v, c, all, i + 1, w)
+                    let to = ui.Rect.new(next.r.x, tall + next.r.y, next.r.w, next.r.h)
+                    draw_thread(mut v, r.y + r.h / 2.0 + 1.0, to, next.name is .Some(_), c.notes[i + 1].from == ME, w, p.dark)
+                }
+            } else if c.dots is .Some(d) { draw_dots(mut v, c, dots_box(c, all), d, top, view, p) }
+        })
+}
+
+/// `top` is where the row begins in the window, which is `view` tall.
+priv fn State.draw_note(s: State, mut v: ui.View<Msg>, c: Chat, i: u64, one: Placed, top: f32, view: f32, w: f32, p: kit.Palette) {
+    let now = v.now_ns
+    let note = c.notes[i]
+    let mine = note.from == ME
+    let gray = p.secondary
+    draw_stamp(mut v, one, c, i == 0, note.at, w, gray)
+    if one.name is .Some(y) {
+        let r = ui.Rect.new(one.r.x + PAD_X, y, w - one.r.x - PAD_X * 2.0, SMALL_LINE)
+        small_words(mut v, "name", full_name(note.from), r, ui.FACE_REGULAR, .Left, gray)
+    }
+    if c.is_group() && !mine && one.line.last { face(mut v, "face", note.from, MARGIN, one.r.bottom() + 5.0 - SMALL_FACE, SMALL_FACE) }
+    if one.quote is .Some(q) { draw_quote(mut v, c.notes[q.i], q, c.sms, top, view, w, p) }
+    if one.thread is .Some(y) { draw_thread(mut v, y, one.r, one.name is .Some(_), mine, w, p.dark) }
+
+    let r = one.r
+    let coming = along(note.born, now)
+    // Ours leave the field where their words were typed.
+    if mine && coming != 1.0 { r.x = r.x + (FIELD_X - r.x) * (1.0 - coming) }
+    let gray_body = !mine || note.body is .Link { .. }
+    let fill: Fill = if gray_body { .Gray } else if c.sms { .Green } else { .Blue }
+    let fresh = ui.Style {
+        opacity: if mine || note.born == 0 { 1.0 } else { ui.clamp01(coming * 1.6) }, blocks_input: false
+    }
+    let own = v.open_stack("own", ui.Box { h: .Fill, style: v.style(fresh) })
+    let bubble = match note.body { .Text(_) => !one.large, .Photo { .. } => false, .Link { .. } => true }
+    if bubble { fill.bubble(r, mine, one.line.tail, top, view, p.dark).draw(mut v, "bubble") }
+    // The menu belongs to the bubble alone: what is around it is the transcript's.
+    let hold = kit.open_at(mut v, "place", r.x, r.y)
+    let place = v.open_stack("on", ui.Box { w: .Fixed(r.w), h: .Fixed(r.h) })
+    match note.body {
+        .Text(text) => {
+            let (font, line_h) = note_font(one.large)
+            let (x, y): (f32, f32) = if one.large { (0.0, 0.0) } else { (PAD_X, PAD_Y) }
+            s.draw_words(mut v, note.id, text, one.flow, x, y, font, line_h, if one.large { .Gray } else { fill }, p)
+        }
+        .Photo { name, .. } => {
+            let side = if !one.line.tail { "none" } else if mine { "right" } else { "left" }
+            v.picture("picture", ui.Size { w: r.w, h: r.h + 6.0 }, ui.Picture { name: "messages:$name:$side:${r.w}" }, ui.StyleId.none())
+            v.describe_role(.Image)
+            v.describe_name("Photo")
+        }
+        .Link { title, host, photo } => draw_link(mut v, ui.Rect.new(0.0, 0.0, r.w, r.h), title, host, photo, p)
+    }
+    v.end(move place)
+    right_click(mut v, .Note(note.id))
+    v.end(move hold)
+    v.end(move own)
+    if note.tap is .Some(t) { draw_tap(mut v, "tap", t, r, mine, p.dark, p.content) }
+    if one.replies > 0 { draw_replies(mut v, one.replies, r.bottom() + REPLIES_Y, r, mine, w, p.dark) }
+    if one.status && !(note.sent is .Sending) {
+        let words = if note.sent is .Read { "Read" } else { "Delivered" }
+        let y = one.r.bottom() + 3.0 + if one.replies > 0 { REPLIES_H } else { 0.0 }
+        small_words(mut v, "status", words, ui.Rect.new(0.0, y, w - MARGIN - 16.0, SMALL_LINE), ui.FACE_SEMIBOLD, .Right, gray)
+    }
+}
+
+/// The words of a bubble. They can be selected and copied as in any text of the Mac.
+priv fn State.draw_words(
+    s: State, mut v: ui.View<Msg>, id: u64, text: str, flow: ui.TextFlow, x: f32, y: f32, font: ui.Font, line_h: f32, fill: Fill, p: kit.Palette
+) {
+    let on_color = !(fill is .Gray)
+    let mark = if on_color { ui.Color.from_rgb(0xFFFFFF, 0.32) } else { p.text_selection }
+    let area = ui.AreaLook {
+        font, line_h, color: fill.ink(p), selection: mark, caret: ui.Color.clear(), bar: ui.Color.clear()
+        behind: if on_color { mark } else { p.text_selection_quiet }, front: p.key, label: text.clone(), read_only: true
+    }
+    let h = flow.height()
+    kit.place(mut v, "words", ui.Rect.new(x, y, flow.width + 2.0, h)) { mut v =>
+        v.scope("in", { (move m: ui.AreaMsg) -> Msg => .Words(id, move m) }) { mut v =>
+            if s.picked_in == id { s.picked.draw("text", flow, area, h, h, mut v) } else {
+                let own = ui.TextArea.of(text)
+                own.draw("text", flow, area, h, h, mut v)
+            }
+            if v.is_hovered(v.last_id()) { v.cursor(.Text) }
+            v.skip_tab()
+        }
+    }
+}
+
+/// "2 Replies", under the message that they answer.
+priv fn draw_replies<M>(mut v: ui.View<M>, n: u64, y: f32, r: ui.Rect, mine: bool, w: f32, dark: bool) {
+    let ink = ui.Color.from_rgb(if dark { 0x0091FF } else { 0x0088FF }, 1.0)
+    let at = if mine { ui.Rect.new(0.0, y, w - MARGIN - 16.0, SMALL_LINE) } else { ui.Rect.new(r.x + 16.0, y, 120.0, SMALL_LINE) }
+    small_words(mut v, "replies", if n == 1 { "1 Reply" } else { "$n Replies" }, at, ui.FACE_SEMIBOLD, if mine { .Right } else { .Left }, ink)
+}
+
+/// The message that is answered, over the answer: a small bubble that is only an outline, on the side of who wrote it.
+priv fn draw_quote<M>(mut v: ui.View<M>, n: Note, q: Quote, sms: bool, above: f32, tall: f32, w: f32, p: kit.Palette) {
+    let mine = n.from == ME
+    let fill: Fill = if !mine { .Gray } else if sms { .Green } else { .Blue }
+    let ground = p.content
+    let body = fill.at(q.r.y + above, tall, p.dark)
+    let line = if mine { ui.Color.mix_srgb(ground, body, 0.42) } else { ui.Color.mix_srgb(ground, p.full, 0.2) }
+    let ink = if mine { ui.Color.mix_srgb(ground, body, 0.7) } else { p.secondary }
+    let r = q.r
+    let room: f32 = 6.0
+    kit.place(mut v, "quote", ui.Rect.new(r.x, r.y, r.w, r.h + room)) { mut v =>
+        v.canvas_static("outline", ui.Size { w: r.w, h: r.h + room }) { mut c =>
+            let spots = outline(r.w - 1.0, r.h - 1.0)
+            for i in 0..spots.len() {
+                let (a, b) = (spots[i], spots[(i + 1) % spots.len()])
+                let (ax, bx) = if mine { (r.w - 0.5 - a.x, r.w - 0.5 - b.x) } else { (a.x + 0.5, b.x + 0.5) }
+                c.line(ui.canvas.Pt.new(ax, a.y + 0.5), ui.canvas.Pt.new(bx, b.y + 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: line })
+            }
+        }
+        v.decorative()
+    }
+    let text = n.body.words()
+    for i in 0..q.flow.lines.len() {
+        let l = q.flow.lines[i]
+        let at = ui.Rect.new(r.x + QUOTE_X, r.y + QUOTE_PAD + i.to_f32() * QUOTE_LINE, q.flow.width + 2.0, QUOTE_LINE)
+        kit.place_text(mut v, "quote $i", text[l.start..l.end], at, quote_font(), ink)
+    }
+    draw_replies(mut v, q.replies, r.bottom() + REPLIES_Y + 0.5, r, mine, w, p.dark)
+}
+
+/// The line from a message on the other side down to the answer `to`, or to the name over that.
+priv fn draw_thread<M>(mut v: ui.View<M>, from: f32, to: ui.Rect, named: bool, mine: bool, w: f32, dark: bool) {
+    let ink = if dark { ui.Color.from_rgb(0xFFFFFF, 0.16) } else { ui.Color.from_rgb(0x000000, 0.12) }
+    let wide: f32 = 32.0
+    let tall = std.num.max(18.0, to.y - (if named { NAME_H } else { 0.0 }) - 11.0 - from)
+    let x = if mine { w - MARGIN - 12.0 - wide } else { to.x + 12.0 }
+    kit.place(mut v, "thread", ui.Rect.new(x, from - 2.0, wide, tall + 4.0)) { mut v =>
+        v.canvas_static("line", ui.Size { w: wide, h: tall + 4.0 }) { mut c =>
+            let st = ui.canvas.StrokeStyle { width: 3.0, ink }
+            let (far, near): (f32, f32) = if mine { (wide - 29.5, wide - 2.0) } else { (29.5, 2.0) }
+            c.quad_bezier(ui.canvas.Pt.new(far, 2.0), ui.canvas.Pt.new(near, 0.0), ui.canvas.Pt.new(near, 20.0), st)
+            c.line(ui.canvas.Pt.new(near, 20.0), ui.canvas.Pt.new(near, tall + 2.0), st)
+        }
+        v.decorative()
+    }
+}
+
+priv fn draw_link<M>(mut v: ui.View<M>, r: ui.Rect, title: str, host: str, photo: str, p: kit.Palette) {
+    let top = ui.CornerRadii { tl: ROUND, tr: ROUND, br: 0.0, bl: 0.0 }
+    let clip = ui.Style { radii: .Some(top), squircle: false, clip_children: true }
+    kit.place_styled(mut v, "photo", ui.Rect.new(r.x, r.y, r.w, LINK_PHOTO), clip) { mut v =>
+        v.picture("picture", ui.Size { w: r.w, h: LINK_PHOTO }, ui.Picture { name: "messages:$photo:whole:${r.w}" }, ui.StyleId.none())
+    }
+    let bold = ui.Font.sized(12.0, ui.FACE_SEMIBOLD)
+    let words = kit.shorten(mut v, title, bold, r.w - PAD_X * 2.0, .End)
+    kit.place_text(mut v, "title", words, ui.Rect.new(r.x + PAD_X, r.y + LINK_PHOTO + 8.0, r.w - PAD_X * 2.0 + 2.0, 16.0), bold, p.label)
+    let plain = ui.Font.sized(11.0, ui.FACE_REGULAR)
+    kit.place_text(mut v, "host", host, ui.Rect.new(r.x + PAD_X, r.y + LINK_PHOTO + 25.0, r.w - PAD_X * 2.0, 14.0), plain, p.secondary)
+}
+
+/// Three dots in a thought, while somebody writes.
+priv fn draw_dots<M>(mut v: ui.View<M>, c: Chat, r: ui.Rect, d: Dots, top: f32, view: f32, p: kit.Palette) {
+    let Dots { who, since, .. } = d
+    let come = ui.clamp01(along(since, v.now_ns))
+    let g = v.open_stack("dots", ui.Box { h: .Fill, style: v.style(ui.Style { opacity: ui.clamp01(come * 1.5), blocks_input: false }) })
+    if c.is_group() { face(mut v, "face", who, MARGIN, r.bottom() + 5.0 - SMALL_FACE, SMALL_FACE) }
+    Fill.Gray.bubble(r, false, false, top, view, p.dark).draw(mut v, "bubble")
+    let fill = Fill.Gray.at(0.0, 1.0, p.dark)
+    kit.place(mut v, "on", ui.Rect.new(r.x - 6.0, r.y, r.w + 6.0, r.h + 8.0)) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(5.0, r.h - 9.0, 10.0, 10.0), fill, radius: 5.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(1.0, r.h + 1.0, 4.5, 4.5), fill, radius: 2.25 })
+    }
+    kit.place(mut v, "moving", r) { mut v =>
+        for i in 0..3 {
+            let on = dot_at(i, since, v.now_ns)
+            let ink = if p.dark { ui.Color.from_rgb(0xFFFFFF, 0.28 + 0.36 * on) } else { ui.Color.from_rgb(0x000000, 0.22 + 0.32 * on) }
+            let side: f32 = 7.0
+            let x = r.w / 2.0 + (i.to_f32() - 1.0) * 10.5 - side / 2.0
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, (r.h - side) / 2.0, side, side), fill: ink, radius: side / 2.0 })
+        }
+    }
+    v.end(move g)
+    v.describe_name("${first_name(who)} is typing")
+}

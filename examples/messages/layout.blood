@@ -1,0 +1,197 @@
+/// Where everything in a row of the transcript goes: a message with all that is over and under it.
+namespace messages
+
+/// Content begins below the name on the toolbar. The scroller goes up to the toolbar, so the first row has the rest.
+priv const TOP: f32 = 84.0
+/// Under the last bubble: its tail, and the room to the field and its edge.
+priv const END: f32 = kit.transcript.TAIL + EDGE
+/// The small faces beside a group's bubbles, and where its bubbles begin.
+const SMALL_FACE: f32 = 28.0
+const GROUP_LEAD: f32 = 35.0
+const NAME_H: f32 = 16.0
+const SMALL_LINE: f32 = 13.0
+const STATUS_H: f32 = 16.5
+/// A reaction reaches this far over its bubble.
+const TAP_OVER: f32 = 22.4
+const LARGE_PT: f32 = 40.0
+const LARGE_LINE: f32 = 48.0
+const LINK_W: f32 = 260.0
+const LINK_PHOTO: f32 = 136.0
+const LINK_H: f32 = LINK_PHOTO + 48.0
+/// A message that is answered shows again over the answer, as a small outlined bubble.
+const QUOTE_LINE: f32 = 11.0
+const QUOTE_PAD: f32 = 6.0
+/// From a bubble to the "2 Replies" under it, and all of its room.
+const REPLIES_Y: f32 = 4.5
+const REPLIES_H: f32 = REPLIES_Y + SMALL_LINE
+const DOTS_W: f32 = 52.0
+
+/// How a message stands among the others.
+struct Around {
+    line: Line
+    first: bool
+    last: bool
+    /// It has "Delivered" or "Read" under it, or the one before has.
+    status: bool
+    after_status: bool
+    /// How many answers it has.
+    replies: u64
+    /// The message it answers, and whether the one before answers that too and so has it over it.
+    to: Option<u64>
+    follows: bool
+}
+struct Placed {
+    line: Line
+    r: ui.Rect
+    /// The top of the time and of the name over it.
+    stamp: Option<f32>
+    name: Option<f32>
+    quote: Option<Quote>
+    /// Where the line that leads from the message over it, which it answers, begins.
+    thread: Option<f32>
+    replies: u64
+    status: bool
+    flow: ui.TextFlow
+    large: bool
+    /// How tall the row is.
+    h: f32
+}
+struct Quote { i: u64, r: ui.Rect, flow: ui.TextFlow, replies: u64 }
+
+fn note_font(large: bool) -> (ui.Font, f32) {
+    if large { (ui.Font.sized(LARGE_PT, ui.FACE_REGULAR), LARGE_LINE) } else { (bubble_font(), LINE_H) }
+}
+
+/// Which note says how it was sent: the last one of ours, if it knows.
+fn status_at(notes: Vec<Note>) -> Option<u64> {
+    let i = notes.len()
+    while i > 0 {
+        i -= 1
+        if notes[i].from == ME { return if notes[i].sent is .Quiet { .None } else { .Some(i) } }
+    }
+    .None
+}
+
+fn find_note(notes: Vec<Note>, id: u64) -> Option<u64> {
+    for i in 0..notes.len() { if notes[i].id == id { return .Some(i) } }
+    .None
+}
+
+const QUOTE_X: f32 = 8.5
+fn quote_font() -> ui.Font { ui.Font.sized(10.0, ui.FACE_REGULAR) }
+
+/// How all messages of a chat stand. No text is measured for it.
+fn around(c: Chat) -> Vec<Around> {
+    let n = c.notes.len()
+    let status: Option<u64> = if c.sms { .None } else { status_at(c.notes) }
+    let heads = heads_of(c.notes)
+    let all: Vec<Around> = Vec.with_capacity<Around>(n)
+    for i in 0..n {
+        let line = line_of(if i > 0 { .Some(heads[i - 1]) } else { .None }, heads[i], if i + 1 < n { .Some(heads[i + 1]) } else { .None })
+        let to: Option<u64> = if c.notes[i].reply is .Some(id) { find_note(c.notes, id) } else { .None }
+        all.push(Around {
+            line, first: i == 0, last: i + 1 == n && c.dots is .None, status: status == .Some(i), after_status: i > 0 && status == .Some(i - 1)
+            replies: replies_to(c.notes, c.notes[i].id), to, follows: i > 0 && to is .Some(q) && heads[i - 1].thread == c.notes[q].id
+        })
+    }
+    all
+}
+
+/// The rows of the transcript: the messages, and the dots of whoever writes. A stamp has all that makes a row taller.
+fn rows_of(c: Chat, all: Vec<Around>) -> Vec<kit.transcript.Row> {
+    let rows: Vec<kit.transcript.Row> = Vec.with_capacity<kit.transcript.Row>(all.len() + 1)
+    for i in 0..all.len() {
+        let a = all[i]
+        let stamp = (a.line.gap * 2.0).to_u64()
+        for yes in [a.line.stamp, a.line.first, a.first, a.last, a.status, a.after_status, a.replies > 0, a.follows, c.notes[i].tap is .Some(_)] {
+            stamp = stamp * 2 + if yes { 1 } else { 0 }
+        }
+        rows.push(kit.transcript.Row { id: c.notes[i].id, stamp })
+    }
+    // The answer takes the place of the dots and has their id. No message has this stamp.
+    if c.dots is .Some(d) { rows.push(kit.transcript.Row { id: d.id, stamp: 1 << 40 }) }
+    rows
+}
+
+/// The box of the dots in their row, as far down as the answer will be. The row ends `END` under it.
+fn dots_box(c: Chat, all: Vec<Around>) -> ui.Rect {
+    let gap = if !all.is_empty() && all[all.len() - 1].status { GAP_RUN } else { GAP_TURN }
+    ui.Rect.new(MARGIN + if c.is_group() { GROUP_LEAD } else { 0.0 }, gap, DOTS_W, ROUND * 2.0)
+}
+fn dots_h(c: Chat, all: Vec<Around>) -> f32 { dots_box(c, all).bottom() + END }
+
+/// How large a message is, and its words.
+priv fn body_of<M>(mut v: ui.View<M>, note: Note, w: f32, lead: f32) -> (f32, f32, ui.TextFlow) {
+    let large = note.is_large()
+    let (font, line_h) = note_font(large)
+    let words = match note.body { .Text(t) => t.clone(), _ => "" }
+    let flow = v.text_flow(words, font, line_h, text_room(w, lead))
+    let wide: f32 = 0.0
+    for l in flow.lines { wide = std.num.max(wide, l.x + l.w) }
+    let (bw, bh) = match note.body {
+        .Text(_) => if large { (wide.ceil(), LARGE_LINE) } else {
+            let size = kit.transcript.bubble_size(wide, flow.lines.len())
+            (size.w, size.h)
+        }
+        .Photo { w: pw, h: ph, .. } => {
+            let fit = std.num.min(1.0, (w - MARGIN * 2.0 - lead) / pw)
+            ((pw * fit).floor(), (ph * fit).floor())
+        }
+        .Link { .. } => (std.num.min(LINK_W, w - MARGIN * 2.0 - lead), LINK_H)
+    }
+    flow.width = std.num.max(1.0, wide.ceil() + 1.0)
+    (bw, bh, move flow)
+}
+/// What is under a bubble in its row.
+priv fn Around.under(a: Around) -> f32 {
+    (if a.replies > 0 { REPLIES_H } else { 0.0 }) + (if a.status { STATUS_H } else { 0.0 }) + if a.last { END } else { 0.0 }
+}
+
+/// Lays message `i` out in a row `w` wide.
+fn lay<M>(mut v: ui.View<M>, c: Chat, all: Vec<Around>, i: u64, w: f32) -> Placed {
+    let note = c.notes[i]
+    let a = all[i]
+    let line = a.line
+    let mine = note.from == ME
+    let lead = if c.is_group() { GROUP_LEAD } else { 0.0 }
+    let y = if a.first { TOP - giftapfel.BAR } else { 0.0 }
+    y += if a.after_status && line.gap == GAP_TURN { GAP_RUN } else { line.gap }
+    let stamp: Option<f32> = .None
+    if line.stamp {
+        if i > 0 { y += 22.0 }
+        stamp = .Some(y)
+        y += if i == 0 { SMALL_LINE * 2.0 } else { SMALL_LINE }
+        y += 8.0
+    }
+    let quote: Option<Quote> = .None
+    let thread: Option<f32> = .None
+    if a.to is .Some(q) {
+        let theirs = (c.notes[q].from == ME) != mine
+        if !a.follows {
+            let flow = v.text_flow(c.notes[q].body.words(), quote_font(), QUOTE_LINE, text_room(w, lead))
+            let wide: f32 = 0.0
+            for l in flow.lines { wide = std.num.max(wide, l.x + l.w) }
+            let (qw, qh) = (wide.ceil() + QUOTE_X * 2.0, flow.lines.len().to_f32() * QUOTE_LINE + QUOTE_PAD * 2.0)
+            flow.width = std.num.max(1.0, wide.ceil() + 1.0)
+            let r = ui.Rect.new(if c.notes[q].from == ME { w - MARGIN - qw } else { MARGIN + lead }, y, qw, qh)
+            if theirs { thread = .Some(y + qh / 2.0 + 1.0) }
+            quote = .Some(Quote { i: q, r, flow: move flow, replies: all[q].replies })
+            y += qh + REPLIES_H + 0.5 + GAP_TURN
+        }
+    }
+    let name: Option<f32> = .None
+    if c.is_group() && !mine && line.first {
+        name = .Some(y)
+        y += NAME_H
+    }
+    let (bw, bh, flow) = body_of(mut v, note, w, lead)
+    // A reaction is a part of its bubble: the gap ends over it.
+    if note.tap is .Some(_) && name is .None { y += TAP_OVER }
+    let r = ui.Rect.new(if mine { w - MARGIN - bw } else { MARGIN + lead }, y, bw, bh)
+    Placed { line, r, stamp, name, quote: move quote, thread, replies: a.replies, status: a.status, flow: move flow, large: note.is_large(), h: y + bh + a.under() }
+}
+
+/// Whether message `i` answers the one in the row before it, which somebody else wrote. A line joins the two.
+fn is_joined(c: Chat, all: Vec<Around>, i: u64) -> bool {
+    i < all.len() && all[i].follows && all[i].to == .Some(i - 1) && (c.notes[i - 1].from == ME) != (c.notes[i].from == ME)
+}

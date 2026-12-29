@@ -1,0 +1,147 @@
+namespace messages
+
+const NOW: u64 = 5_000_000_000
+
+fn State.does(mut s: State, move m: Msg) { let _ = on(mut s, move m, ui.Cmds.new<Msg>()) }
+fn State.tail_of(s: State, chat: u64) -> Note { s.chats[chat].notes[s.chats[chat].notes.len() - 1].clone() }
+
+test "a photo is sent, gets there, is read, and gets an answer in place of the dots" {
+    let s = State.new()
+    let n = s.chats[0].notes.len()
+    s.does(.Attach("peaks"))
+    let mine = s.tail_of(0)
+    assert mine.from == ME && mine.sent is .Sending && s.chats[0].notes.len() == n + 1
+    s.does(.Got { chat: 0, note: mine.id })
+    assert s.tail_of(0).sent is .Delivered
+    s.does(.Types(0))
+    assert s.tail_of(0).sent is .Read && s.chats[0].dots is .Some(_)
+    // Two messages in a row get one answer.
+    s.does(.Types(0))
+    s.does(.Answers(0))
+    s.does(.Answers(0))
+    assert s.chats[0].dots is .None && s.tail_of(0).from != ME && s.chats[0].notes.len() == n + 2
+}
+
+test "an answer in another chat makes it unread, and opening it makes it read" {
+    let s = State.new()
+    s.does(.Attach("dunes"))
+    s.does(.Types(0))
+    s.does(.Pick(4))
+    s.does(.Answers(0))
+    assert s.chats[0].unread
+    s.does(.Pick(0))
+    assert !s.chats[0].unread
+}
+
+/// The app in a window of a test.
+struct Window { s: State }
+impl ui.App<Msg> for Window {
+    fn draw(b: Window, mut v: ui.View<Msg>) { draw(b.s, mut v) }
+    fn on(mut b: Window, m: Msg, mut c: ui.Cmds<Msg>) { let _ = on(mut b.s, m.clone(), ui.Cmds.new<Msg>()) }
+}
+priv fn top_of(d: kit.testing.Desk<Window, Msg>, note: u64) -> f32 {
+    let content = ui.key("root").child("chrome").child("window").child("middle").child("content")
+    (d.scene.rect_of(content.child("transcript").child("rows").index(note)) ?? ui.Rect.zero()).y
+}
+
+test "a chat keeps to its end, and one that was scrolled away from it is where it was" {
+    let d = kit.testing.Desk.open(1024.0, 500.0, Window { s: State.new() })
+    let last = d.page.s.tail_of(0).id
+    let low = top_of(d, last)
+    assert low > 300.0
+    d.send(.Wheel { x: 660.0, y: 250.0, dx: 0.0, dy: -200.0, precise: true })
+    d.frames(2)
+    assert !d.page.s.chats[0].scroll.at_end()
+    let (near, there) = (last - 3, top_of(d, last - 3))
+    assert there > 0.0
+    d.page.s.show(1)
+    d.redraw()
+    assert d.page.s.chats[1].scroll.at_end()
+    d.page.s.show(0)
+    d.redraw()
+    assert (top_of(d, near) - there).abs() < 0.6
+}
+
+test "the dots and the answer that takes their place are one row" {
+    let s = State.new()
+    s.does(.Attach("peaks"))
+    s.does(.Types(0))
+    let rows = rows_of(s.chats[0], around(s.chats[0]))
+    s.does(.Answers(0))
+    let then = rows_of(s.chats[0], around(s.chats[0]))
+    assert rows.len() == then.len() && rows[rows.len() - 1].id == then[then.len() - 1].id
+    assert rows[rows.len() - 1].stamp != then[then.len() - 1].stamp
+}
+
+test "the sidebar has the pinned chats in their places and the others from the newest" {
+    let s = State.new()
+    assert s.found(true) == [0, 1, 2]
+    let rows = s.found(false)
+    for k in 1..rows.len() { assert s.chats[rows[k - 1]].last() >= s.chats[rows[k]].last() }
+    s.does(.Search("nora"))
+    assert s.found(true).is_empty() && s.found(false) == [0]
+    s.does(.Search(""))
+    s.does(.OnlyUnread(true))
+    assert s.found(true) == [2] && s.found(false) == [3]
+}
+
+test "a reaction goes on and off, and an answer names its message" {
+    let s = State.new()
+    let id = s.tail_of(0).id
+    s.does(.Tapped(id, .Some(.Haha)))
+    assert s.tail_of(0).tap == .Some(Tap.Haha)
+    s.does(.Tapped(id, .None))
+    assert s.tail_of(0).tap is .None
+    s.does(.Answering(.Some(id)))
+    s.does(.Attach("peaks"))
+    assert s.tail_of(0).reply == .Some(id) && s.answering is .None
+}
+
+test "what gives the field the keyboard names a field that is there" {
+    let (w, shell) = (ui.Scene.new<Msg>(1024.0, 768.0), ui.FakeShell {})
+    let _ = w.step_with(State.new(), mut shell, ui.OutlineText {}, draw)
+    let at = w.rect_of(draft_id()) ?? ui.Rect.zero()
+    assert at.w > 300.0 && at.y > 700.0
+}
+
+/// The top left corner of the menu that is open.
+priv fn menu_at(d: kit.testing.Desk<Window, Msg>) -> (f32, f32) {
+    let layer = ui.key("root").child("menu").child("layer")
+    let r = d.scene.rect_of(layer.child("panel 0").child("at")) ?? ui.Rect.zero()
+    (r.x, r.y)
+}
+priv fn near(a: f32, b: f32) -> bool { (a - b).abs() <= 8.0 }
+
+test "a right click opens the menu of a message, of its photo and of a chat at the pointer" {
+    for (x, y) in [(420.0f32, 605.0f32), (850.0, 350.0), (150.0, 400.0)] {
+        let d = kit.testing.Desk.open(1024.0, 768.0, Window { s: State.new() })
+        d.right_click_at(x, y)
+        d.frames(3)
+        assert d.page.s.menu.is_open()
+        let (left, top) = menu_at(d)
+        assert near(left, x) && near(top, y)
+    }
+}
+
+test "the menus of the toolbar open under their buttons" {
+    for name in ["New Message", "Filter"] {
+        let d = kit.testing.Desk.open(1024.0, 768.0, Window { s: State.new() })
+        let button = d.place(name)
+        d.click(name)
+        d.frames(3)
+        let (left, top) = menu_at(d)
+        assert near(left, button.x) && near(top, button.y + button.h)
+    }
+}
+
+test "a choice from a menu does what it says, and calling opens an alert" {
+    let d = kit.testing.Desk.open(1024.0, 768.0, Window { s: State.new() })
+    let pinned = [c.pinned for c in d.page.s.chats]
+    d.right_click_at(150.0, 400.0)
+    d.frames(3)
+    d.click("Pin")
+    assert !d.page.s.menu.is_open()
+    assert [c.pinned for c in d.page.s.chats] != pinned
+    d.click("FaceTime")
+    assert d.page.s.told.is_open()
+}

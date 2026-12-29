@@ -1,0 +1,156 @@
+/// The made-up chats that the window opens with.
+namespace messages
+
+/// Collects the notes of one chat.
+struct Pen { notes: Vec<Note> = [], next: u64 }
+
+priv fn Pen.add(mut p: Pen, from: u64, at: i64, move body: Body) {
+    p.notes.push(Note { id: p.next, from, at, body: move body })
+    p.next += 1
+}
+priv fn Pen.say(mut p: Pen, from: u64, at: i64, text: str) { p.add(from, at, .Text(text.clone())) }
+priv fn Pen.photo(mut p: Pen, from: u64, at: i64, name: str, w: f32, h: f32) { p.add(from, at, .Photo { name: name.clone(), w, h }) }
+priv fn Pen.tap(mut p: Pen, tap: Tap) { p.notes[p.notes.len() - 1].tap = .Some(tap) }
+priv fn Pen.answers(mut p: Pen, back: u64) { let n = p.notes.len(); p.notes[n - 1].reply = .Some(p.notes[n - 1 - back].id) }
+priv fn Pen.sent(mut p: Pen, sent: Sent) { p.notes[p.notes.len() - 1].sent = sent }
+
+priv fn pen(chat: u64) -> Pen { Pen { next: chat * 1000 + 1 } }
+priv fn chat(who: u64, move p: Pen) -> Chat {
+    Chat { name: full_name(who), people: [who], notes: move p.notes, draft: ui.TextArea.of(""), scroll: kit.transcript.State.new() }
+}
+priv fn group(who: u64, move people: Vec<u64>, move p: Pen) -> Chat {
+    Chat { name: full_name(who), people: move people, group: who, notes: move p.notes, draft: ui.TextArea.of(""), scroll: kit.transcript.State.new() }
+}
+
+fn opening_chats() -> Vec<Chat> {
+    let all: Vec<Chat> = []
+
+    let p = pen(1)
+    let y = -DAY
+    p.say(1, y + 1090, "Did the seeds arrive?")
+    p.say(ME, y + 1092, "They did! Eleven little bags, all labeled by hand")
+    p.say(ME, y + 1092, "The one that says “surprise” worries me a bit")
+    p.say(1, y + 1095, "It should 😄")
+    p.say(1, y + 1096, "Put that one by the fence, where it has something to hold on to. It gets tall, and it doesn’t ask first.")
+    p.tap(.Haha)
+    p.say(ME, y + 1101, "Noted. I’ll warn the neighbors")
+    p.say(1, 498, "Morning! The bakery on the corner has the plum cake again")
+    p.say(1, 498, "I got two")
+    p.tap(.Heart)
+    p.say(ME, 503, "You are the best person I know")
+    p.say(ME, 503, "Look what came up overnight")
+    p.photo(ME, 503, "dunes", 300.0, 225.0)
+    p.say(1, 509, "Wait, that’s from the walk! When did you go?")
+    p.say(ME, 511, "Before six. The light only does this for about ten minutes, and then it’s just sand")
+    p.tap(.Heart)
+    p.say(1, 566, "Next time you wake me up")
+    p.say(1, 566, "I mean it")
+    p.say(ME, 569, "Deal. Bring the cake")
+    p.sent(.Read)
+    let c = chat(1, move p)
+    c.pinned = true
+    all.push(move c)
+
+    let p = pen(2)
+    p.say(3, 380, "Who has the long rope?")
+    p.say(4, 383, "I do, it’s drying on the balcony")
+    p.say(ME, 385, "I can bring the van, there’s room for five")
+    p.tap(.Up)
+    p.say(5, 390, "Five and the rope, or five including the rope?")
+    p.tap(.Haha)
+    p.say(3, 391, "The rope gets its own seat")
+    p.say(3, 391, "It has worked harder than any of us")
+    p.say(ME, 400, "Leaving at 7:30 from the station. Coffee is on me if nobody is late")
+    p.say(4, 402, "🎉")
+    p.say(5, 404, "7:30 works")
+    p.answers(2)
+    p.photo(3, 540, "peaks", 300.0, 200.0)
+    p.say(3, 540, "The north side is dry. I checked with the hut this morning, and they say it stays like this until Sunday.")
+    p.say(4, 543, "Perfect")
+    let c = group(CLIMBING, [3, 4, 5], move p)
+    c.pinned = true
+    all.push(move c)
+
+    let p = pen(3)
+    p.say(2, 300, "Mom wants to know if you eat fish now")
+    p.say(ME, 310, "Tell her yes, but not the one with the eyes")
+    p.say(7, 312, "They all have eyes")
+    p.say(2, 313, "She heard that. It’s soup now")
+    let c = group(FAMILY, [2, 7], move p)
+    c.pinned = true
+    c.unread = true
+    all.push(move c)
+
+    let p = pen(4)
+    p.say(4, 520, "Are you at your desk?")
+    p.say(ME, 522, "In ten minutes, why?")
+    p.say(4, 524, "Nothing bad. I found a way to make the list twice as fast, and I want to see your face")
+    let c = chat(4, move p)
+    c.unread = true
+    all.push(move c)
+
+    let p = pen(5)
+    p.say(ME, 470, "Hello, is the green bike ready?")
+    p.say(BIKES, 485, "Yes, it is ready. New chain and both brakes. We are open until 6:00 PM.")
+    p.say(ME, 486, "Great, I’ll come by after work")
+    p.say(ME, 486, "Do you also have a bell? The old one lost its voice")
+    p.say(BIKES, 492, "We have three. One of them is very loud.")
+    let c = chat(BIKES, move p)
+    c.sms = true
+    all.push(move c)
+
+    let p = pen(6)
+    p.say(5, y + 700, "This is the talk I told you about")
+    p.add(5, y + 700, .Link { title: "Why maps are drawn with north at the top", host: "slowatlas.example", photo: "map" })
+    p.say(ME, y + 730, "Watched it twice. I turned the map in the hallway upside down")
+    p.say(5, y + 740, "Now you have to leave it like that")
+    all.push(chat(5, move p))
+
+    let p = pen(7)
+    p.say(9, y + 600, "We’re at chapter nine, no spoilers please")
+    p.say(7, y + 610, "The lighthouse did it")
+    p.say(9, y + 611, "LENA")
+    p.say(ME, y + 640, "Same place on Tuesday? I’ll bring the good chairs")
+    all.push(group(BOOKS, [7, 9, 1], move p))
+
+    let p = pen(8)
+    p.say(ME, -2 * DAY + 900, "Thank you for the ladder, it’s back in your garage")
+    p.say(6, -2 * DAY + 930, "No hurry. Keep it if you still have the ceiling to do")
+    all.push(chat(6, move p))
+
+    let p = pen(9)
+    p.say(7, -3 * DAY + 800, "I put your name on the list for the boat. Bring something warm, it gets cold when the sun is gone")
+    all.push(chat(7, move p))
+
+    let p = pen(10)
+    p.say(9, -4 * DAY + 1000, "Your umbrella is here")
+    p.say(ME, -4 * DAY + 1010, "It likes it there")
+    all.push(chat(9, move p))
+
+    let p = pen(11)
+    p.say(8, -9 * DAY + 610, "The keys are with the woman on the second floor")
+    all.push(chat(8, move p))
+
+    let p = pen(12)
+    p.say(2, -12 * DAY + 560, "Your turn to call grandpa")
+    p.say(ME, -12 * DAY + 570, "Did it! We talked about pigeons for an hour")
+    all.push(chat(2, move p))
+
+    let p = pen(13)
+    p.say(3, -16 * DAY + 560, "Found your blue notebook. I only read the first page, and the drawing on it")
+    all.push(chat(3, move p))
+    all
+}
+
+/// What people answer to whatever you write.
+priv const ANSWERS: [str; 8] = [
+    "Ha, I was about to write the same"
+    "Sounds good to me"
+    "Wait, really? Tell me everything when I see you"
+    "👍"
+    "Give me a minute, I’m carrying a plant that is taller than I am and I can’t see where I’m going"
+    "Yes!"
+    "I’ll think about it on the way home"
+    "😄"
+]
+fn answer(i: u64) -> str { ANSWERS[i % ANSWERS.len].clone() }

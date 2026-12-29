@@ -1,0 +1,23 @@
+namespace messages
+
+test "a bubble takes two thirds of the transcript at most" {
+    assert text_room(704.0, 0.0) == 407.0
+    assert text_room(704.0, 35.0) < text_room(704.0, 0.0)
+    assert text_room(10.0, 0.0) == 60.0
+}
+
+test "blue gets deeper on its way down the window, green and gray stay" {
+    assert Fill.Blue.at(0.0, 700.0, false).g > Fill.Blue.at(700.0, 700.0, false).g
+    assert Fill.Green.at(0.0, 700.0, false).g == Fill.Green.at(700.0, 700.0, false).g
+}
+
+test "the outline of a small bubble stays in its box but for the tail" {
+    let (w, h): (f32, f32) = (120.0, 34.0)
+    let low: f32 = 0.0
+    for p in outline(w, h) {
+        assert p.x > -0.01 && p.x < w + 0.01 && p.y > -0.01
+        if p.y > h + 0.01 { assert p.x < 14.0 }
+        low = std.num.max(low, p.y)
+    }
+    assert low > h + 3.0 && low < h + kit.transcript.TAIL
+}

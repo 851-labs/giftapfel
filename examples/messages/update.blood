@@ -1,0 +1,132 @@
+/// What every message to the app does.
+namespace messages
+
+fn State.find(s: State, note: u64) -> Option<u64> { find_note(s.chats[s.open].notes, note) }
+
+/// Opens a chat where it was left.
+fn State.show(mut s: State, i: u64) {
+    if i == s.open { return }
+    s.open = i
+    s.chats[i].unread = false
+    // One that was left at its end opens there, without anything coming in.
+    if s.chats[i].scroll.at_end() { s.chats[i].scroll = kit.transcript.State.new() }
+    s.picked_in = 0
+    s.answering = .None
+}
+
+priv fn State.new_id(mut s: State) -> u64 {
+    s.next += 1
+    s.next - 1
+}
+
+/// Puts a note of `from` at the end of a chat.
+fn State.add(mut s: State, chat: u64, id: u64, from: u64, move body: Body, now: u64) {
+    let at = std.num.max(OPENED, s.chats[chat].last())
+    let sent: Sent = if from == ME { .Sending } else { .Quiet }
+    let reply: Option<u64> = if from == ME { s.answering } else { .None }
+    s.chats[chat].notes.push(Note { id, from, at, body: move body, reply, sent, born: now })
+    if chat != s.open { s.chats[chat].unread = true }
+}
+
+/// Sends one of ours, which shows the end of the chat, and has somebody answer.
+priv fn State.send(mut s: State, move body: Body, mut c: ui.Cmds<Msg>) {
+    let chat = s.open
+    s.chats[chat].scroll.to_end(c.now())
+    let note = s.new_id()
+    s.add(chat, note, ME, move body, c.now())
+    s.answering = .None
+    c.after(std.time.millis(600), .Got { chat, note })
+    c.after(std.time.millis(1500), .Types(chat))
+}
+
+fn on(mut s: State, move m: Msg, move c: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let now = c.now()
+    match move m {
+        .Chrome(m) => s.chrome.on(m, now)
+        .Pick(i) => s.show(i)
+        .Pin(i) => s.chats[i].pinned = !s.chats[i].pinned
+        .Mark(i) => s.chats[i].unread = !s.chats[i].unread
+        .Quiet(i, x) => s.chats[i].quiet = x
+        .Receipts(i, x) => s.chats[i].receipts = x
+        .Shared(i, x) => s.chats[i].shared = x
+        .Focus(i, x) => s.chats[i].focus = x
+        .Tab(n) => s.tab = n
+        .Translated(x) => s.chats[s.open].translated = x
+        .Scroll(m) => s.chats[s.open].scroll.on(move m, now)
+        .Draft(m) => {
+            let i = s.open
+            s.picked_in = 0
+            let out = c.scope(Msg.Draft) { mut c => s.chats[i].draft.on(move m, mut c) }
+            if out is .Submit {
+                let words = s.chats[i].draft.shown().trim().clone()
+                if !words.is_empty() {
+                    s.chats[i].draft.reset("")
+                    s.send(.Text(move words), mut c)
+                }
+            }
+        }
+        .Words(id, m) => {
+            // A right click on the words is one on the bubble, whose menu has more than Copy.
+            if m.act is .Menu { x, y, .. } { return on(mut s, .Open(.Note(id), at_point(x, y)), move c) }
+            if s.picked_in != id {
+                s.picked_in = id
+                s.picked.reset(match s.find(id) { .Some(i) => s.chats[s.open].notes[i].body.words(), .None => "" })
+            }
+            let _ = c.scope({ (move m: ui.AreaMsg) -> Msg => .Words(id, move m) }) { mut c => s.picked.on(move m, mut c) }
+        }
+        .Write => {
+            s.picked_in = 0
+            c.focus(draft_id())
+        }
+        .Put(text) => {
+            let i = s.open
+            let words = "${s.chats[i].draft.shown()}$text"
+            s.chats[i].draft.reset(words)
+            c.focus(draft_id())
+        }
+        .Attach(name) => {
+            let tall = if name == "peaks" { 200.0 } else { 225.0 }
+            s.send(.Photo { name: move name, w: 300.0, h: tall }, mut c)
+        }
+        .Open(who, m) => {
+            s.menu_of = who
+            let _ = s.menu.on(m, s.items().nodes(), mut c, { m => .Menu(m) })
+        }
+        .Menu(m) => {
+            let menu = s.items()
+            if s.menu.on(m, menu.nodes(), mut c, { m => .Menu(m) }) is .Some(id) && menu.take(id) is .Some(chosen) {
+                return on(mut s, move chosen, move c)
+            }
+        }
+        .Tapped(id, tap) => { if s.find(id) is .Some(i) { s.chats[s.open].notes[i].tap = tap } }
+        .Copy(id) => { if s.find(id) is .Some(i) { c.copy_text(s.chats[s.open].notes[i].body.words()) } }
+        .Answering(id) => {
+            s.answering = id
+            c.focus(draft_id())
+        }
+        .Search(text) => s.search = move text
+        .OnlyUnread(x) => s.unread_only = x
+        .Call => s.told.open()
+        .Told(m) => { let _ = s.told.on(m, mut c) }
+        .Got { chat, note } => {
+            if find_note(s.chats[chat].notes, note) is .Some(i) { if s.chats[chat].notes[i].sent is .Sending { s.chats[chat].notes[i].sent = .Delivered } }
+        }
+        .Types(chat) => {
+            let n = s.chats[chat].notes.len()
+            for i in 0..n { if s.chats[chat].notes[i].from == ME && !(s.chats[chat].notes[i].sent is .Quiet) { s.chats[chat].notes[i].sent = .Read } }
+            // Somebody who writes already answers all of it.
+            if s.chats[chat].dots is .Some(_) { return c }
+            let who = s.chats[chat].people[s.chats[chat].answers % s.chats[chat].people.len()]
+            s.chats[chat].dots = .Some(Dots { who, since: now, id: s.new_id() })
+            c.after(std.time.millis(2200), .Answers(chat))
+        }
+        .Answers(chat) => {
+            let .Some(d) = s.chats[chat].dots else { return c }
+            s.chats[chat].dots = .None
+            let words = answer(chat + s.chats[chat].answers)
+            s.chats[chat].answers += 1
+            s.add(chat, d.id, d.who, .Text(move words), now)
+        }
+    }
+    c
+}
