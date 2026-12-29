@@ -76,6 +76,11 @@ pub fn Shell.dress_all<WinId, Msg>(mut sh: Shell<WinId, Msg>, look: ui.Appearanc
     for i in 0..sh.wanted.len() { sh.wanted[i].spec.look = look }
 }
 
+/// The window asked for first opens as large as this.
+pub fn Shell.size_first<WinId, Msg>(mut sh: Shell<WinId, Msg>, size: ui.Size) {
+    if !sh.wanted.is_empty() { sh.wanted[0].spec.size = size }
+}
+
 /// ⌘Q, the Dock and logging out send `msg` instead of ending the app, to the window in front. The app answers with
 /// `Cmds.quit`, now or later. While it has yet to decide, `deciding` is true and macOS waits. Once it is false without
 /// a `Cmds.quit`, the app goes on and logging out stops.

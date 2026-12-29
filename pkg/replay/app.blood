@@ -55,9 +55,54 @@ pub fn run<S: std.Storable, Msg: std.Clone + std.Storable>(
     0
 }
 
-/// One turn of a window of an app with several, for `Runner.next`: with `begin` and `replay.start.runner`, such an app
-/// runs as `examples/mail/main.blood` does. The windows beside the `first` one tell the tools about themselves.
-pub fn turn<Msg>(mut k: replay.tools.Tools, first: bool, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
+/// The same for an app with several windows: `windows` names those that the state wants, as in `ui.app.Shell`, and
+/// `draw` gets the id of the one to draw. The app ends once it wants none. The options are for the first one.
+@inline
+pub fn run_windows<Id: std.Eq + std.Copy + std.Storable, S: std.Storable, Msg: std.Clone + std.Storable>(
+    title: str, move state: S, windows: fn(S, mut ui.app.Shell<Id, Msg>) -> ()
+    draw: fn(Id, S, mut ui.View<Msg>) -> (), on: fn(mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>
+) -> u8 needs {
+        std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock
+        ui.WindowHost, ui.ProbeHost, ui.PaneArrival, ui.PrivateBoard, replay.drive.Socket
+    } {
+    let (tools, look) = match move begin(title) { .Ok(b) => move b, .Err(code) => return code }
+    defer replay.tools.close_unseen()
+    let r = replay.start.runner<Id, Msg>(tools)
+    let s = Several<S> { state: move state, tools: move tools, look }
+    let any = false
+    while r.next(
+        mut s, { s, mut ask => s.ask(windows, mut ask) }, { id, s, mut v => s.draw(draw, id, mut v) }
+        { mut s, move m, move c => s.hear(on, move m, move c) }, turn_next
+    ) {
+        any = true
+        s.began = false
+    }
+    r.close()
+    if any { 0 } else { 2 }
+}
+
+/// `began` says that the first window had its turn.
+priv struct Several<S> { state: S, tools: replay.tools.Tools, look: ui.Appearance, began: bool = false }
+
+// The compiler can't expand one block in another, so the blocks of `run_windows` call these.
+priv fn Several.ask<S, Id, Msg>(s: Several<S>, windows: fn(S, mut ui.app.Shell<Id, Msg>) -> (), mut ask: ui.app.Shell<Id, Msg>) {
+    windows(s.state, mut ask)
+    ask.dress_all(s.look)
+    if s.tools.unseen.size is .Some(size) { ask.size_first(size) }
+}
+priv fn Several.draw<S, Id, Msg>(s: Several<S>, draw: fn(Id, S, mut ui.View<Msg>) -> (), id: Id, mut v: ui.View<Msg>) { draw(id, s.state, mut v) }
+priv fn Several.hear<S: std.Storable, Msg: std.Storable>(
+    mut s: Several<S>, on: fn(mut S, move Msg, move ui.Cmds<Msg>) -> ui.Cmds<Msg>, move m: Msg, move c: ui.Cmds<Msg>
+) -> ui.Cmds<Msg> { on(mut s.state, move m, move c) }
+priv fn turn_next<Id, S, Msg>(mut s: Several<S>, _id: Id, mut sh: ui.Window, mut w: ui.Scene<Msg>, move t: ui.Turn) -> (bool, u64)
+    needs { ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let first = !s.began
+    s.began = true
+    turn(mut s.tools, first, mut sh, mut w, t)
+}
+
+/// One turn of a window. Those beside the `first` one tell the tools about themselves.
+priv fn turn<Msg>(mut k: replay.tools.Tools, first: bool, mut sh: ui.Window, mut w: ui.Scene<Msg>, t: ui.Turn) -> (bool, u64)
     needs { ui.WindowHost, ui.ProbeHost, replay.drive.Socket, std.sys.Process, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if !first {
         k.beside(sh, mut w)
